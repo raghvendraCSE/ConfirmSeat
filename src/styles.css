@@ -1,0 +1,71 @@
+/* ConfirmSeat custom styles extracted from the original HTML. */
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    @keyframes pulse-subtle {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.7; }
+    }
+    .animate-pulse-subtle {
+      animation: pulse-subtle 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+  /* Mobile-first comfort and responsive safeguards */
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; }
+  body { margin: 0; min-width: 320px; overflow-x: hidden; }
+  *, *::before, *::after { box-sizing: border-box; }
+  img, video, canvas, svg { max-width: 100%; }
+  input, select, textarea, button { font: inherit; }
+  input, select, textarea { max-width: 100%; }
+  button, a, input, select, textarea { touch-action: manipulation; }
+  button { min-height: 40px; }
+  :focus-visible { outline: 3px solid #14B8A6; outline-offset: 2px; }
+  .custom-scrollbar { scrollbar-width: thin; }
+  @media (max-width: 767px) {
+    body { font-size: 14px; }
+    main { padding-left: 12px !important; padding-right: 12px !important; }
+    header .max-w-7xl { height: auto !important; min-height: 64px; padding-top: 8px; padding-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+    header .max-w-7xl > div:first-child { min-width: 0; flex: 1 1 auto; }
+    header .max-w-7xl > div:first-child .font-extrabold { font-size: 16px; }
+    header .max-w-7xl > div:first-child span { max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    header .max-w-7xl > div:nth-of-type(2) { max-width: 100%; flex-wrap: wrap; }
+    header nav { display: none !important; }
+    .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+    table { min-width: 640px; }
+    input, select, textarea { font-size: 16px !important; } /* prevents iOS input zoom */
+    button { min-height: 44px; }
+    .rounded-3xl { border-radius: 1.15rem; }
+    .p-6, .sm\:p-7 { padding: 1rem !important; }
+    .text-5xl { font-size: 2rem !important; line-height: 1.15 !important; }
+    .text-3xl { font-size: 1.6rem !important; line-height: 1.2 !important; }
+    .fixed.bottom-20 { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+    pre, code { overflow-wrap: anywhere; }
+  }
+  @media (max-width: 420px) {
+    header .max-w-7xl { padding-left: 10px !important; padding-right: 10px !important; }
+    header .max-w-7xl > div:first-child .w-10 { width: 2.25rem; height: 2.25rem; flex: 0 0 auto; }
+    header .max-w-7xl > div:first-child { gap: 8px; }
+    .grid.grid-cols-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .text-2xl { overflow-wrap: anywhere; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  }
+
+  

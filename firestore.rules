@@ -1,0 +1,104 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
+    }
+    function isApprovedOperator() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/operatorApplications/$(request.auth.uid))
+        && get(/databases/$(database)/documents/operatorApplications/$(request.auth.uid)).data.status == 'APPROVED';
+    }
+
+    match /admins/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if false; // Bootstrap/manage admins manually in Firebase Console.
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly([
+          'fullName', 'email', 'phone', 'photoURL', 'profilePhoto',
+          'updatedAt', 'createdAt', 'legacyImportedAt'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    match /operatorApplications/{uid} {
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.status == 'PENDING';
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'rejectionReason', 'reviewedAt', 'reviewedBy'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    match /trips/{tripId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin() || (
+        isApprovedOperator() && request.resource.data.operatorId == request.auth.uid
+      );
+      allow delete: if isAdmin() || (isApprovedOperator() && resource.data.operatorId == request.auth.uid);
+    }
+
+    match /vehicles/{vehicleId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin() || (
+        isApprovedOperator() && request.resource.data.operatorId == request.auth.uid
+      );
+      allow delete: if isAdmin() || (isApprovedOperator() && resource.data.operatorId == request.auth.uid);
+    }
+
+    match /bookings/{bookingId} {
+      allow create: if signedIn() && request.resource.data.passengerId == request.auth.uid;
+      allow read: if signedIn() && (
+        resource.data.passengerId == request.auth.uid ||
+        resource.data.operatorId == request.auth.uid || isAdmin()
+      );
+      allow update: if signedIn() && (
+        isAdmin() ||
+        (resource.data.passengerId == request.auth.uid
+          && request.resource.data.passengerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'refundAmount', 'updatedAt'
+          ])) ||
+        (resource.data.operatorId == request.auth.uid
+          && request.resource.data.operatorId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'balanceStatus', 'operatorReportedCollected', 'balanceCollectedAt', 'updatedAt'
+          ]))
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /userSettings/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /supportTickets/{ticketId} {
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /sosIncidents/{incidentId} {
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

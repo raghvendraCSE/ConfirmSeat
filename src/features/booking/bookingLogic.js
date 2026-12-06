@@ -1,0 +1,64 @@
+import { AUTHORIZED_STOPS, INITIAL_TRIPS } from '../../data/seedData.js';
+import { isValidAadhaar, isValidReg, isValidDl } from '../operator/operatorLogic.js';
+
+    // Helper: Calculate fare between 2 stops
+export const calculateFare = (trip, origId, destId) => {
+      const orig = AUTHORIZED_STOPS.find(s => s.id === origId) || AUTHORIZED_STOPS[0];
+      const dest = AUTHORIZED_STOPS.find(s => s.id === destId) || AUTHORIZED_STOPS[8];
+      const dist = Math.abs(dest.km - orig.km);
+      const rawFare = (dist * (trip.farePerKm || 1.2)) + (trip.baseFare || 50);
+      return Math.round(rawFare / 10) * 10; // Rounded to nearest ₹10
+    };
+
+    // --- SEGMENT OVERLAP LOGIC (THE HEART OF CONFIRM SEAT) ---
+    // Two bookings [A, B] and [C, D] overlap if and only if: Max(A, C) < Min(B, D)
+export const doSegmentsOverlap = (start1, end1, start2, end2) => {
+      return Math.max(start1, start2) < Math.min(end1, end2);
+    };
+
+    // Calculate occupied seat numbers for a specific segment on a trip
+export const getOccupiedSeatsForSegment = (tripId, fromSeq, toSeq, bookings, activeLocks) => {
+      const occupied = new Set();
+      const now = Date.now();
+
+      // Check confirmed bookings
+      bookings.filter(b => b.tripId === tripId && b.status === 'CONFIRMED').forEach(b => {
+        if (doSegmentsOverlap(fromSeq, toSeq, b.originSeq, b.destSeq)) {
+          b.seats.forEach(s => occupied.add(s));
+        }
+      });
+
+      // Check active locks (valid within 10 min window)
+      activeLocks.filter(l => l.tripId === tripId && l.expiresAt > now).forEach(l => {
+        if (doSegmentsOverlap(fromSeq, toSeq, l.originSeq, l.destSeq)) {
+          l.seats.forEach(s => occupied.add(s));
+        }
+      });
+
+      return Array.from(occupied);
+    };
+
+
+    // --- REAL SELF-TESTS (run live against the booking logic) ---
+export const runTests = () => {
+      const trip = { farePerKm: 1.15, baseFare: 60 };
+      const lockTest = [{ tripId: 'T', seats: [4], originSeq: 0, destSeq: 3, expiresAt: Date.now() + 60000 }];
+      const expiredLock = [{ tripId: 'T', seats: [4], originSeq: 0, destSeq: 3, expiresAt: Date.now() - 1 }];
+      const bk = [{ tripId: 'T', status: 'CONFIRMED', seats: [1, 2], originSeq: 0, destSeq: 3 }];
+      return [
+        { title: 'Overlapping segments block the same seat', desc: 'Stops 0→3 and 2→5 overlap.', pass: doSegmentsOverlap(0, 3, 2, 5) === true },
+        { title: 'Adjacent segments do not overlap', desc: 'Stops 0→3 and 3→8 can reuse a seat.', pass: doSegmentsOverlap(0, 3, 3, 8) === false },
+        { title: 'Seat reused after drop-off', desc: 'Seats 1,2 booked 0→3 are free for 3→8.', pass: getOccupiedSeatsForSegment('T', 3, 8, bk, []).length === 0 },
+        { title: 'Booked seat blocked on overlapping trip leg', desc: 'Seats 1,2 are occupied for 1→4.', pass: getOccupiedSeatsForSegment('T', 1, 4, bk, []).join() === '1,2' },
+        { title: 'Active seat lock blocks seat', desc: 'A live lock marks the seat occupied.', pass: getOccupiedSeatsForSegment('T', 0, 3, [], lockTest).includes(4) },
+        { title: 'Expired seat lock releases seat', desc: 'An expired lock no longer blocks.', pass: getOccupiedSeatsForSegment('T', 0, 3, [], expiredLock).length === 0 },
+        { title: 'Fare rounds to nearest ₹10', desc: 'LKO→GZP fare is a multiple of 10.', pass: calculateFare(trip, 'LKO', 'GZP') % 10 === 0 },
+        { title: 'Fare grows with distance', desc: 'LKO→GZP costs more than LKO→SLN.', pass: calculateFare(trip, 'LKO', 'GZP') > calculateFare(trip, 'LKO', 'SLN') },
+        { title: 'Aadhaar checksum rejects bad numbers', desc: 'Obvious invalid numbers fail.', pass: isValidAadhaar('123456789012') === false && isValidAadhaar('000000000000') === false },
+        { title: 'Vehicle registration format check', desc: 'UP 32 CZ 8920 valid, garbage invalid.', pass: isValidReg('UP 32 CZ 8920') && !isValidReg('HELLO') },
+        { title: 'Driving licence format check', desc: 'UP3220110012345 valid, short invalid.', pass: isValidDl('UP3220110012345') && !isValidDl('UP12') },
+        { title: 'Seed trips are not in the past', desc: 'Demo trips are scheduled for tomorrow.', pass: INITIAL_TRIPS.every(t => t.date >= new Date().toISOString().slice(0, 10)) }
+      ];
+    };
+
+
