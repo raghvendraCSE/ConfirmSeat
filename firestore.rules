@@ -1,102 +1,380 @@
 rules_version = '2';
+
+// ConfirmSeat — MERGED Firestore rules (9 Dec 2026).
+// Base: repo's firestore.rules (104 lines, Raghvendra's candidate).
+// Each collection upgraded to the strictest allow lines among the repo's
+// firestore.rules, the repo's firestore.rules.test (emulator-tested candidate)
+// and the PWA work copy's rules — EXCEPT where the strictest line would break
+// the app's actual writes (noted inline). Live Firestore currently runs the
+// PWA copy's 305-line rules, NOT this file. Per Raghvendra's MIGRATION_NOTES,
+// do NOT deploy this file until it passes the emulator tests in
+// scripts/firestore-rules.test.mjs.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    function verifiedUser() {
+      return signedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(uid) {
+      return verifiedUser() && request.auth.uid == uid;
+    }
     function isAdmin() {
-      return signedIn()
+      return verifiedUser()
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
     }
     function isApprovedOperator() {
-      return signedIn()
+      return verifiedUser()
         && exists(/databases/$(database)/documents/operatorApplications/$(request.auth.uid))
         && get(/databases/$(database)/documents/operatorApplications/$(request.auth.uid)).data.status == 'APPROVED';
     }
+    function isApprovedOperatorUid(uid) {
+      return exists(/databases/$(database)/documents/operatorApplications/$(uid))
+        && get(/databases/$(database)/documents/operatorApplications/$(uid)).data.status == 'APPROVED';
+    }
+
+    // Recharge bound (24h): activeUntil may only be set to a moment within
+    // the next 24 hours. This stops an operator giving themself a far-future
+    // activation — or anyone else's — from a client.
+    function validRecharge() {
+      return ('activeUntil' in request.resource.data)
+        && request.resource.data.activeUntil is number
+        && request.resource.data.activeUntil >= request.time.toMillis()
+        && request.resource.data.activeUntil <= request.time.toMillis() + 24 * 60 * 60 * 1000;
+    }
+
+    // Profile fields a client may ever put on a users doc (repo .test).
+    function validProfile() {
+      return request.resource.data.keys().hasOnly([
+        'fullName', 'email', 'phone', 'photoURL', 'profilePhoto',
+        'createdAt', 'updatedAt', 'legacyImportedAt'
+      ])
+      && (!('email' in request.resource.data)
+        || request.resource.data.email == request.auth.token.email)
+      && (!('fullName' in request.resource.data)
+        || request.resource.data.fullName is string)
+      && (!('phone' in request.resource.data)
+        || request.resource.data.phone is string)
+      && (!('photoURL' in request.resource.data)
+        || request.resource.data.photoURL is string)
+      && (!('profilePhoto' in request.resource.data)
+        || request.resource.data.profilePhoto is string);
+    }
+
+    // Full shape of a users doc on update. role / activeUntil / businessName
+    // may be PRESENT, but the update rules decide WHO may CHANGE each field —
+    // a client can never change role, and can only change activeUntil via
+    // validRecharge().
+    function validUserDoc() {
+      return request.resource.data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'phone', 'photoURL', 'profilePhoto',
+          'updatedAt', 'role', 'activeUntil', 'businessName',
+          'legacyImportedAt', 'createdAt'
+        ])
+        && (!('uid' in request.resource.data) || request.resource.data.uid is string)
+        && (!('email' in request.resource.data) || request.resource.data.email is string)
+        && (!('fullName' in request.resource.data) || request.resource.data.fullName is string)
+        && (!('phone' in request.resource.data) || request.resource.data.phone is string)
+        && (!('photoURL' in request.resource.data) || request.resource.data.photoURL is string)
+        && (!('profilePhoto' in request.resource.data) || request.resource.data.profilePhoto is string)
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp)
+        && (!('role' in request.resource.data) || request.resource.data.role in ['PASSENGER', 'OPERATOR', 'ADMIN'])
+        && (!('activeUntil' in request.resource.data) || request.resource.data.activeUntil is number)
+        && (!('businessName' in request.resource.data) || request.resource.data.businessName is string);
+    }
+
+    // Booking create shape (repo .test arithmetic + PWA 'id' key).
+    // NOTE: no trip cross-check (get on trips/{tripId}) — the repo's own
+    // emulator test creates a booking without seeding its trip, and legacy
+    // imported bookings may reference trips that no longer exist.
+    function validBookingCreate() {
+      return request.resource.data.keys().hasOnly([
+        'id', 'passengerId', 'operatorId', 'tripId', 'vehicleId',
+        'passengerName', 'passengerPhone', 'passengerEmail',
+        'seats', 'originId', 'destinationId', 'originSeq', 'destSeq',
+        'totalFare', 'advancePaid', 'balanceDue', 'paymentStatus',
+        'balanceStatus', 'balanceMethod', 'operatorReportedCollected',
+        'bookingTime', 'groupSize', 'status', 'legacyImportedAt', 'legacyImportedBy'
+      ])
+      && request.resource.data.passengerId == request.auth.uid
+      && request.resource.data.operatorId is string
+      && request.resource.data.tripId is string
+      && request.resource.data.vehicleId is string
+      && request.resource.data.seats is list
+      && request.resource.data.seats.size() > 0
+      && request.resource.data.groupSize == request.resource.data.seats.size()
+      && request.resource.data.originSeq is int
+      && request.resource.data.destSeq is int
+      && request.resource.data.originSeq < request.resource.data.destSeq
+      && request.resource.data.totalFare is number
+      && request.resource.data.advancePaid == 20 * request.resource.data.groupSize
+      && request.resource.data.balanceDue == request.resource.data.totalFare - request.resource.data.advancePaid
+      && request.resource.data.paymentStatus == 'ADVANCE_PAID'
+      && request.resource.data.balanceStatus == 'PENDING'
+      && (request.resource.data.status == 'CONFIRMED'
+        || (('legacyImportedAt' in request.resource.data)
+          && request.resource.data.status in ['CONFIRMED', 'CANCELLED']))
+      && request.resource.data.operatorReportedCollected == false;
+    }
 
     match /admins/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow write: if false; // Bootstrap/manage admins manually in Firebase Console.
+      allow get: if verifiedUser() && (request.auth.uid == uid || isAdmin());
+      allow list, create, update, delete: if false;
     }
 
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow create, update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly([
-          'fullName', 'email', 'phone', 'photoURL', 'profilePhoto',
-          'updatedAt', 'createdAt', 'legacyImportedAt'
-        ]);
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      // Create: either a profile (profile fields only) or a bare activation
+      // mirror (activeUntil + updatedAt, inside the 24h recharge bound).
+      allow create: if isOwner(uid) && validProfile();
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['activeUntil', 'updatedAt'])
+        && validRecharge();
+      // Update (own doc): profile fields, businessName, or a recharge may
+      // change. role can NEVER change via a client write; activeUntil only
+      // inside the 24h recharge bound.
+      allow update: if isOwner(uid) && validUserDoc()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'fullName', 'phone', 'photoURL', 'profilePhoto', 'updatedAt',
+          'businessName', 'activeUntil'
+        ])
+        && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'fullName', 'phone', 'photoURL', 'profilePhoto', 'updatedAt', 'businessName'
+          ])
+          || validRecharge()
+        );
+      // Admins may set role (and nothing else) on any user doc.
+      allow update: if isAdmin() && validUserDoc()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updatedAt'])
+        && request.resource.data.role in ['PASSENGER', 'OPERATOR', 'ADMIN'];
       allow delete: if isAdmin();
+    }
+
+    // Public operator activation status: readable by all signed-in users
+    // (passengers need it to know whether a trip's operator is active);
+    // writable only by the operator themself, only these fields, and
+    // activeUntil only inside the 24h recharge bound.
+    match /operatorStatus/{operatorId} {
+      allow get, list: if signedIn();
+      allow create, update: if verifiedUser()
+        && request.auth.uid == operatorId
+        && request.resource.data.operatorId == operatorId
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'activeUntil', 'businessName', 'updatedAt'
+        ])
+        && request.resource.data.activeUntil is number
+        && request.resource.data.activeUntil >= request.time.toMillis()
+        && request.resource.data.activeUntil <= request.time.toMillis() + 24 * 60 * 60 * 1000
+        && request.resource.data.businessName is string
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      allow delete: if false;
     }
 
     match /operatorApplications/{uid} {
-      allow create: if signedIn() && request.auth.uid == uid
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      // NOTE: no email == token.email check here (repo .test had it) — the
+      // app lowercases the form email before writing, while the auth token
+      // keeps the case typed at sign-up, so the check could reject a real
+      // application.
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'phone', 'operatorProfile',
+          'status', 'rejectionReason', 'createdAt', 'reviewedAt'
+        ])
         && request.resource.data.uid == uid
-        && request.resource.data.status == 'PENDING';
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.operatorProfile is map;
       allow update: if isAdmin()
+        && resource.data.status == 'PENDING'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'rejectionReason', 'reviewedAt', 'reviewedBy'
-        ]);
-      allow delete: if isAdmin();
+        ])
+        && request.resource.data.status in ['APPROVED', 'REJECTED']
+        && request.resource.data.reviewedBy == request.auth.uid;
+      allow delete: if false;
     }
 
+    // Public trip fields only. Reads use plain signedIn() (not verifiedUser):
+    // the app's trips listener is unfiltered and runs for every signed-in
+    // user, including phone-auth users who have no verified email.
+    // NOTE: create allows non-SCHEDULED statuses only for legacy imports
+    // (legacyImportedAt present) — old trips already in progress/completed
+    // must be importable.
     match /trips/{tripId} {
-      allow read: if signedIn();
-      allow create, update: if isAdmin() || (
-        isApprovedOperator() && request.resource.data.operatorId == request.auth.uid
-      );
-      allow delete: if isAdmin() || (isApprovedOperator() && resource.data.operatorId == request.auth.uid);
+      allow get, list: if signedIn();
+      allow create: if isApprovedOperator()
+        && request.resource.data.operatorId == request.auth.uid
+        && request.resource.data.id == tripId
+        && (request.resource.data.status == 'SCHEDULED'
+          || (('legacyImportedAt' in request.resource.data)
+            && request.resource.data.status in ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED']))
+        && request.resource.data.keys().hasOnly([
+          'id', 'vehicleId', 'operatorId', 'operatorName', 'vehicleModel', 'regNo',
+          'originId', 'destinationId', 'departureTime', 'estimatedArrivalTime',
+          'date', 'farePerKm', 'baseFare', 'acceptedPaymentMethods', 'status',
+          'safetyInspectionCompleted', 'legacyImportedAt', 'legacyImportedBy'
+        ]);
+      allow update: if verifiedUser()
+        && resource.data.operatorId == request.auth.uid
+        && (
+          // Start: SCHEDULED -> IN_PROGRESS
+          (resource.data.status == 'SCHEDULED'
+            && request.resource.data.status == 'IN_PROGRESS'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'startedAt'])
+            && request.resource.data.startedAt is timestamp)
+          ||
+          // End: IN_PROGRESS -> COMPLETED (kept for parity; the app ends
+          // trips via the confirmTripCompletion Cloud Function instead).
+          (resource.data.status == 'IN_PROGRESS'
+            && request.resource.data.status == 'COMPLETED'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt'])
+            && request.resource.data.completedAt is timestamp)
+        );
+      allow delete: if false;
     }
 
+    // Private vehicle records. Reads use plain signedIn(): the app's
+    // vehicles listener is unfiltered and runs for every signed-in user;
+    // the PWA rules' owner/admin-only read would deny it for passengers.
+    // NOTE: create allows non-PENDING statuses only for legacy imports —
+    // already-approved vehicles must be importable.
     match /vehicles/{vehicleId} {
-      allow read: if signedIn();
-      allow create, update: if isAdmin() || (
-        isApprovedOperator() && request.resource.data.operatorId == request.auth.uid
-      );
-      allow delete: if isAdmin() || (isApprovedOperator() && resource.data.operatorId == request.auth.uid);
+      allow get, list: if signedIn();
+      allow create: if isApprovedOperator()
+        && request.resource.data.operatorId == request.auth.uid
+        && request.resource.data.id == vehicleId
+        && (request.resource.data.status == 'PENDING'
+          || (('legacyImportedAt' in request.resource.data)
+            && request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED']))
+        && request.resource.data.keys().hasOnly([
+          'id', 'operatorId', 'operatorName', 'regNo', 'category', 'model', 'year',
+          'approvedCapacity', 'capacity', 'layoutType', 'rcOwner', 'permitNo',
+          'permitValidUpto', 'fitnessValidUpto', 'insuranceValidUpto', 'documents',
+          'status', 'rating', 'submittedAt',
+          'legacyImportedAt', 'legacyImportedBy'
+        ]);
+      allow create: if isAdmin()
+        && request.resource.data.id == vehicleId
+        && request.resource.data.status == 'APPROVED'
+        && isApprovedOperatorUid(request.resource.data.operatorId);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'documents'])
+        && request.resource.data.status in ['APPROVED', 'REJECTED']
+        && request.resource.data.documents is map;
+      allow update: if isApprovedOperator()
+        && resource.data.operatorId == request.auth.uid
+        && request.resource.data.operatorId == resource.data.operatorId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'operatorName', 'regNo', 'category', 'model', 'approvedCapacity', 'layoutType'
+        ]);
+      allow delete: if false;
     }
 
+    // Each user/operator sees only their own bookings; admin can reconcile all.
+    // NOTE: no balanceStatus value constraint on the operator update — the
+    // repo's own emulator test reports "PAID", the app writes "COLLECTED".
     match /bookings/{bookingId} {
-      allow create: if signedIn() && request.resource.data.passengerId == request.auth.uid;
-      allow read: if signedIn() && (
-        resource.data.passengerId == request.auth.uid ||
-        resource.data.operatorId == request.auth.uid || isAdmin()
+      allow get, list: if verifiedUser() && (
+        resource.data.passengerId == request.auth.uid
+        || resource.data.operatorId == request.auth.uid
+        || isAdmin()
       );
-      allow update: if signedIn() && (
-        isAdmin() ||
+      allow create: if verifiedUser() && validBookingCreate();
+      allow update: if verifiedUser() && (
         (resource.data.passengerId == request.auth.uid
-          && request.resource.data.passengerId == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'refundAmount', 'updatedAt'
-          ])) ||
+          && resource.data.status == 'CONFIRMED'
+          && request.resource.data.status == 'CANCELLED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'refundAmount', 'cancelledAt', 'updatedAt'])
+          && (!('refundAmount' in request.resource.data) || request.resource.data.refundAmount is number)
+          && (!('cancelledAt' in request.resource.data) || request.resource.data.cancelledAt is timestamp))
+        ||
         (resource.data.operatorId == request.auth.uid
-          && request.resource.data.operatorId == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'balanceStatus', 'operatorReportedCollected', 'balanceCollectedAt', 'updatedAt'
-          ]))
+          && resource.data.status == 'CONFIRMED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balanceStatus', 'operatorReportedCollected', 'balanceCollectedAt', 'updatedAt'])
+          && request.resource.data.operatorReportedCollected == true
+          && (!('balanceCollectedAt' in request.resource.data) || request.resource.data.balanceCollectedAt is timestamp))
+        || isAdmin()
       );
-      allow delete: if isAdmin();
+      allow delete: if false;
     }
 
+    // App settings. Keys are deliberately unrestricted (repo 104-line
+    // version): the app writes bookingUpdates/productAnnouncements and the
+    // legacy import writes arbitrary legacy settings keys, both outside the
+    // repo .test whitelist.
     match /userSettings/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
       allow delete: if signedIn() && request.auth.uid == uid;
     }
 
+    // Support tickets: the owner creates (OPEN only); only an admin may
+    // reply or change status. NOTE: no 'id' key requirement — cloudData's
+    // write-through strips the id before writing.
     match /supportTickets/{ticketId} {
-      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
-      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
+      allow get, list: if verifiedUser() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isOwner(request.resource.data.userId)
+        && request.resource.data.keys().hasOnly([
+          'userId', 'userName', 'userEmail', 'userPhone', 'userRole',
+          'category', 'priority', 'subject', 'description', 'bookingId',
+          'status', 'adminReply', 'createdAt', 'updatedAt',
+          'legacyImportedAt', 'legacyImportedBy'
+        ])
+        && request.resource.data.status == 'OPEN'
+        && request.resource.data.adminReply == ''
+        && request.resource.data.userRole in ['PASSENGER', 'OPERATOR', 'ADMIN']
+        && request.resource.data.createdAt is string
+        && request.resource.data.updatedAt is string;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt'])
+        && request.resource.data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED'];
+      allow delete: if false;
     }
 
+    // SOS incidents: the owner creates (OPEN only); only an admin may
+    // change status.
     match /sosIncidents/{incidentId} {
-      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
-      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
+      allow get, list: if verifiedUser() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isOwner(request.resource.data.userId)
+        && request.resource.data.keys().hasOnly([
+          'userId', 'userName', 'userPhone', 'userEmail', 'userRole',
+          'type', 'description', 'tripId', 'location', 'status',
+          'createdAt', 'updatedAt', 'legacyImportedAt', 'legacyImportedBy'
+        ])
+        && request.resource.data.status == 'OPEN'
+        && request.resource.data.userRole in ['PASSENGER', 'OPERATOR']
+        && request.resource.data.createdAt is string
+        && request.resource.data.updatedAt is string;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED'];
+      allow delete: if false;
     }
 
+    // Real-time seat locks: every signed-in passenger can SEE live locks
+    // (so occupied seats show correctly); only the owner can create/delete.
+    match /seatLocks/{lockId} {
+      allow get, list: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.lockId == lockId
+        && request.resource.data.keys().hasOnly([
+          'lockId', 'tripId', 'seats', 'originSeq', 'destSeq',
+          'userId', 'expiresAt', 'createdAt'
+        ])
+        && request.resource.data.seats is list
+        && request.resource.data.expiresAt is timestamp;
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+      allow update: if false;
+    }
+
+    // All other collections remain closed until a specific schema and workflow are defined.
     match /{document=**} {
       allow read, write: if false;
     }

@@ -14,6 +14,10 @@ import {
   sendEmailVerification,
   signOut,
   updateProfile,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithPhoneNumber,
+  RecaptchaVerifier,
 } from "firebase/auth";
 
 import { auth, db, authReady } from "./lib/firebase.js";
@@ -27,6 +31,8 @@ import {
   onSnapshot,
   updateDoc,
   serverTimestamp,
+  query,
+  where,
 } from "firebase/firestore";
 import {
   getOperatorApplication,
@@ -40,7 +46,6 @@ import {
   DEMO_DATE,
   INITIAL_VEHICLES,
   INITIAL_TRIPS,
-  INITIAL_BOOKINGS,
   ADMIN_EMAIL,
   OP_VEHICLE_TYPES,
   OP_DL_TYPES,
@@ -62,6 +67,38 @@ import {
 } from "./data/index.js";
 
 import AppFooter from "./components/AppFooter.jsx";
+import {
+  LegalPageShell,
+  TermsOfUse,
+  TermsOfService,
+  PrivacyPolicy,
+  Disclaimer,
+} from "./components/LegalPages.jsx";
+import { subscribeOperatorStatus } from "./lib/operatorStatus.js";
+import {
+  isRazorpayConfigured,
+  openRazorpayCheckout,
+} from "./lib/razorpay.js";
+import {
+  ACTIVATION_RECHARGE_RUPEES,
+  computeNewActiveUntil,
+  formatActivationRemaining,
+  isActivationExpired,
+  isOperatorActive,
+  mirrorActivationToFirestore,
+} from "./lib/activation.js";
+import {
+  createBookingFirestore,
+  cancelBookingFirestore,
+  markBalanceCollectedFirestore,
+} from "./lib/bookings.js";
+import {
+  subscribeRemoteSeatLocks,
+  createRemoteSeatLock,
+  releaseRemoteSeatLock,
+  createBookingHoldLock,
+  releaseBookingHoldLock,
+} from "./lib/seatLocks.js";
 import "./styles.css";
 
 function App() {
@@ -118,8 +155,18 @@ function App() {
 
   const [bookings, setBookings] = useState([]);
   const [seatLocks, setSeatLocks] = useState([]); // [{ tripId, seats: [], originSeq, destSeq, expiresAt, lockId }]
+  const [remoteSeatLocks, setRemoteSeatLocks] = useState([]); // live locks from other users (Firestore)
+  const ownRemoteLockRef = useRef(null); // lockId of this user's own remote 10-min lock
   const [auditLogs, setAuditLogs] = useState([]);
   const [supportTickets, setSupportTickets] = useState([]);
+  // Operator 24h activation — ₹30 recharge. Ticking clock so the
+  // remaining-time countdown on the dashboard refreshes live.
+  const [activationProcessing, setActivationProcessing] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const interval = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(interval);
+  }, []);
   const [supportForm, setSupportForm] = useState({
     category: "Booking problem",
     priority: "Normal",
@@ -129,6 +176,7 @@ function App() {
   });
   const [supportFilter, setSupportFilter] = useState("ALL");
   const [sosIncidents, setSosIncidents] = useState([]);
+
   const [sosForm, setSosForm] = useState({
     type: "Safety concern",
     description: "",
@@ -217,6 +265,26 @@ function App() {
       unsubscribeVehicles();
     };
   }, [currentUser?.id]);
+
+  // REAL-TIME SEAT LOCKS (Firestore) — merged with local locks below.
+  // If Firestore is unreachable, remoteSeatLocks stays [] and local locks
+  // keep booking working (offline fallback).
+  useEffect(() => {
+    const unsubscribe = subscribeRemoteSeatLocks((locks) => {
+      const mine = ownRemoteLockRef.current;
+      setRemoteSeatLocks(locks.filter((l) => l.lockId !== mine));
+    });
+    return unsubscribe;
+  }, []);
+
+  // Effective locks = local locks + live remote locks from other users.
+  const effectiveSeatLocks = useMemo(() => {
+    const seen = new Set(seatLocks.map((l) => l.lockId));
+    return [
+      ...seatLocks,
+      ...remoteSeatLocks.filter((l) => !seen.has(l.lockId)),
+    ];
+  }, [seatLocks, remoteSeatLocks]);
 
   // Cloud migration and cross-device synchronization for legacy app collections.
   const cloudReadyRef = useRef(false);
@@ -388,7 +456,15 @@ function App() {
       cancelled = true;
     };
   }, [currentUser?.id]);
-  // Operator requests are sourced from Firestore only.
+  // Operator activation status, read from the cloud (Phase 2 migration).
+  // Passengers need every operator's activeUntil to decide trip visibility,
+  // and users/{uid} docs are private — so activation lives in the public
+  // operatorStatus collection (activeUntil + businessName only, readable by
+  // all signed-in users). Replaces the old confirmseat_users local list.
+  const [operatorStatusList, setOperatorStatusList] = useState([]);
+  useEffect(() => {
+    return subscribeOperatorStatus(setOperatorStatusList, () => {});
+  }, []);
   const [firestoreOperatorRequests, setFirestoreOperatorRequests] = useState(
     [],
   );
@@ -427,6 +503,9 @@ function App() {
     );
     return unsubscribe;
   }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
+  // (Phase 2 migration: the old confirmseat_users local list is gone. User
+  // metadata lives in Firestore — profile in users/{uid}, operator approval
+  // in operatorApplications/{uid}, activation in operatorStatus/{uid}.)
   const [authMode, setAuthMode] = useState("login");
   const [authPurpose, setAuthPurpose] = useState("PASSENGER"); // PASSENGER or OPERATOR
   const [authForm, setAuthForm] = useState({
@@ -436,8 +515,37 @@ function App() {
     password: "",
     confirmPassword: "",
   });
-  const [profileForm, setProfileForm] = useState({ fullName: "", phone: "" });
-  const [profilePhoto, setProfilePhoto] = useState("");
+  // Combined Login / Sign Up (MakeMyTrip pattern): passenger signs in with
+  // mobile OTP first, with Email and Google as options in the same modal.
+  // "mobile" | "email"
+  const [authMethod, setAuthMethod] = useState("email");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [phoneOtp, setPhoneOtp] = useState("");
+  // "number" | "otp" | "name" (name step only for a brand-new mobile account)
+  const [phoneStep, setPhoneStep] = useState("number");
+  const [phoneName, setPhoneName] = useState("");
+  const [phoneConfirmation, setPhoneConfirmation] = useState(null);
+  const recaptchaRef = useRef(null);
+  const [profileForm, setProfileForm] = useState(() => {
+    try {
+      const u = JSON.parse(
+        localStorage.getItem("confirmseat_session") || "null",
+      );
+      return { fullName: u?.fullName || "", phone: u?.phone || "" };
+    } catch {
+      return { fullName: "", phone: "" };
+    }
+  });
+  const [profilePhoto, setProfilePhoto] = useState(() => {
+    try {
+      return (
+        JSON.parse(localStorage.getItem("confirmseat_session") || "null")
+          ?.profilePhoto || ""
+      );
+    } catch {
+      return "";
+    }
+  });
   // Keep the displayed photo tied to the currently signed-in account.
   // Without this sync, React can retain the previous account's photo after switching IDs.
   useEffect(() => {
@@ -470,6 +578,8 @@ function App() {
         phone: savedProfile.phone,
         profilePhoto: savedProfile.profilePhoto,
       };
+      localStorage.setItem("confirmseat_session", JSON.stringify(updatedUser));
+
       setCurrentUser(updatedUser);
       setProfilePhoto(photoURL);
       showToast("Profile photo uploaded and saved successfully.", "success");
@@ -904,6 +1014,12 @@ function App() {
     setAuthError("");
     setEmailVerificationPending(false);
     setPendingVerificationEmail("");
+    setAuthMethod("email");
+    setPhoneNumber("");
+    setPhoneOtp("");
+    setPhoneName("");
+    setPhoneStep("number");
+    setPhoneConfirmation(null);
     setOpStep(1);
     setCurrentView("AUTH");
   };
@@ -1131,6 +1247,8 @@ function App() {
         return;
       }
       if (opStep === 1) {
+        // Duplicate-email protection comes from Firebase Auth itself
+        // (auth/email-already-in-use) at account creation — no local list.
       }
       setOpStep(opStep + 1);
       return;
@@ -1385,6 +1503,347 @@ function App() {
     }
   };
 
+  // ---- Combined Login / Sign Up: mobile OTP + Google (Firebase) ----
+  // Phone Auth and Google sign-in must be ENABLED in the Firebase console
+  // (Authentication > Sign-in method) for project confirmseat-e39a8, and
+  // the app's domain must be listed under Authorized domains. Until then
+  // these buttons show a clear "not enabled yet" error instead of failing
+  // silently. The email/password flow below is untouched and keeps working.
+  const getRecaptcha = () => {
+    if (recaptchaRef.current) return recaptchaRef.current;
+    const verifier = new RecaptchaVerifier(auth, "recaptcha-container", {
+      size: "invisible",
+    });
+    recaptchaRef.current = verifier;
+    return verifier;
+  };
+
+  const resetRecaptcha = () => {
+    try {
+      recaptchaRef.current?.clear();
+    } catch {
+      // Verifier was never rendered; nothing to clear.
+    }
+    recaptchaRef.current = null;
+  };
+
+  const handleSendPhoneOtp = async () => {
+    const digits = phoneNumber
+      .replace(/\D/g, "")
+      .replace(/^91/, "")
+      .slice(-10);
+    if (digits.length !== 10) {
+      setAuthError("Enter a valid 10-digit mobile number.");
+      return;
+    }
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      const confirmation = await signInWithPhoneNumber(
+        auth,
+        "+91" + digits,
+        getRecaptcha(),
+      );
+      setPhoneConfirmation(confirmation);
+      setPhoneStep("otp");
+      showToast("OTP sent to +91 " + digits + ".", "success");
+    } catch (err) {
+      resetRecaptcha();
+      if (err.code === "auth/invalid-phone-number")
+        setAuthError("Enter a valid 10-digit mobile number.");
+      else if (err.code === "auth/operation-not-allowed")
+        setAuthError(
+          "Mobile OTP sign-in is not enabled in Firebase Authentication yet. Enable Phone sign-in in the Firebase console, then try again.",
+        );
+      else if (err.code === "auth/too-many-requests")
+        setAuthError("Too many attempts. Please wait a while and try again.");
+      else if (err.code === "auth/captcha-check-failed")
+        setAuthError(
+          "The security check failed. Reload the page and try again.",
+        );
+      else if (!navigator.onLine)
+        setAuthError(
+          "You appear to be offline. Connect to the internet and try again.",
+        );
+      else
+        setAuthError(
+          err.message || "Could not send the OTP. Please try again.",
+        );
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleVerifyPhoneOtp = async () => {
+    if (!phoneConfirmation) {
+      setAuthError("Send the OTP first.");
+      return;
+    }
+    if (phoneOtp.trim().length !== 6) {
+      setAuthError("Enter the 6-digit OTP.");
+      return;
+    }
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      const credential = await phoneConfirmation.confirm(phoneOtp.trim());
+      const phone = credential.user.phoneNumber || "";
+      // Existing mobile account? Check the Firestore profile, not a local
+      // list. No profile (or an unreadable one) means a new account: ask
+      // for a name once, then create it.
+      let existingProfile = null;
+      try {
+        existingProfile = await loadUserProfile(credential.user.uid);
+      } catch {
+        existingProfile = null;
+      }
+      if (existingProfile?.fullName) {
+        await finishExternalSignIn(credential.user, { phone });
+      } else {
+        // New mobile account: ask for a name once, then create it.
+        setPhoneStep("name");
+      }
+    } catch (err) {
+      if (err.code === "auth/invalid-verification-code")
+        setAuthError("Incorrect OTP. Check the SMS and try again.");
+      else if (err.code === "auth/code-expired")
+        setAuthError("This OTP has expired. Send a new OTP and try again.");
+      else if (!navigator.onLine)
+        setAuthError(
+          "You appear to be offline. Connect to the internet and try again.",
+        );
+      else
+        setAuthError(
+          err.message || "Could not verify the OTP. Please try again.",
+        );
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleFinishPhoneSignup = async () => {
+    if (!phoneName.trim()) {
+      setAuthError("Enter your full name.");
+      return;
+    }
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      const firebaseUser = auth.currentUser;
+      if (!firebaseUser) {
+        setAuthError("Your OTP session expired. Send a new OTP and try again.");
+        setPhoneStep("number");
+        return;
+      }
+      await finishExternalSignIn(firebaseUser, {
+        fullName: phoneName.trim(),
+        phone: phoneNumber,
+      });
+    } catch (err) {
+      setAuthError(err.message || "Could not create your account.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      const provider = new GoogleAuthProvider();
+      const credential = await signInWithPopup(auth, provider);
+      await finishExternalSignIn(credential.user, {
+        fullName: credential.user.displayName || "",
+        phone: credential.user.phoneNumber || "",
+      });
+    } catch (err) {
+      if (
+        err.code === "auth/popup-closed-by-user" ||
+        err.code === "auth/cancelled-popup-request"
+      ) {
+        setAuthError("");
+      } else if (err.code === "auth/operation-not-allowed")
+        setAuthError(
+          "Google sign-in is not enabled in Firebase Authentication yet. Enable the Google provider in the Firebase console, then try again.",
+        );
+      else if (err.code === "auth/popup-blocked")
+        setAuthError(
+          "The Google sign-in popup was blocked. Allow popups for this site and try again.",
+        );
+      else if (!navigator.onLine)
+        setAuthError(
+          "You appear to be offline. Connect to the internet and try again.",
+        );
+      else
+        setAuthError(
+          err.message || "Google sign-in failed. Please try again.",
+        );
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  // Shared finish step for mobile-OTP and Google sign-in: load the Firestore
+  // profile (users/{uid}) or create a PASSENGER profile for a first-time
+  // user, then resolve the role exactly like the email login does (admin
+  // doc, then operator application status) and build the session. Operators
+  // cannot sign up through this path — they must use the operator
+  // application flow.
+  const finishExternalSignIn = async (firebaseUser, details = {}) => {
+    // Role comes from Firestore (admin doc, then operator application).
+    // The profile comes from the Firestore users doc, loaded below.
+    let user = null;
+    try {
+      const existingProfile = await loadUserProfile(firebaseUser.uid);
+      if (existingProfile) {
+        user = {
+          id: firebaseUser.uid,
+          fullName: existingProfile.fullName || "",
+          email: (firebaseUser.email || "").toLowerCase(),
+          phone: existingProfile.phone || "",
+          role: "PASSENGER",
+          profilePhoto:
+            existingProfile.photoURL || existingProfile.profilePhoto || "",
+        };
+      }
+    } catch (profileReadError) {
+      console.warn(
+        "Could not load Firestore profile for external sign-in:",
+        profileReadError,
+      );
+    }
+    let operatorApplication = null;
+    try {
+      operatorApplication = await getOperatorApplication(firebaseUser.uid);
+    } catch (applicationReadError) {
+      console.warn(
+        "Could not verify the operator application from Firestore:",
+        applicationReadError,
+      );
+    }
+    const adminSnapshot = await getDoc(
+      doc(db, "admins", firebaseUser.uid),
+    ).catch(() => null);
+    const isAdmin =
+      !!adminSnapshot?.exists() && adminSnapshot.data()?.enabled === true;
+    const role = isAdmin
+      ? "ADMIN"
+      : operatorApplication?.status === "APPROVED"
+        ? "OPERATOR"
+        : operatorApplication?.status === "PENDING"
+          ? "OPERATOR_PENDING"
+          : "PASSENGER";
+    if (!user) {
+      const name = (
+        details.fullName ||
+        firebaseUser.displayName ||
+        (firebaseUser.email || "").split("@")[0] ||
+        "Passenger"
+      ).trim();
+      user = {
+        id: firebaseUser.uid,
+        fullName: name,
+        email: (firebaseUser.email || "").toLowerCase(),
+        phone: details.phone || firebaseUser.phoneNumber || "",
+        role: "PASSENGER",
+        profilePhoto: firebaseUser.photoURL || "",
+        createdAt: new Date().toISOString(),
+      };
+      try {
+        await saveUserProfile(firebaseUser.uid, {
+          fullName: user.fullName,
+          phone: user.phone,
+          photoURL: user.profilePhoto,
+        });
+      } catch (profileSaveError) {
+        console.warn(
+          "Firebase account created, but Firestore profile save failed:",
+          profileSaveError,
+        );
+      }
+    }
+    if (authPurpose === "OPERATOR" && role !== "OPERATOR") {
+      await signOut(auth).catch(() => {});
+      setAuthError(
+        role === "OPERATOR_PENDING"
+          ? "Your operator access request is pending admin approval."
+          : "This account is not approved for operator access. Use Passenger Login or request operator access.",
+      );
+      return;
+    }
+    if (authPurpose === "PASSENGER" && role === "OPERATOR_PENDING") {
+      await signOut(auth).catch(() => {});
+      setAuthError(
+        "Your account is awaiting operator approval. Choose Operator Login to check access status.",
+      );
+      return;
+    }
+    let cloudProfile = null;
+    try {
+      cloudProfile = await loadUserProfile(firebaseUser.uid);
+    } catch (profileError) {
+      console.warn(
+        "Could not load Firestore profile; using account fallback:",
+        profileError,
+      );
+    }
+    const session = {
+      id: firebaseUser.uid,
+      fullName:
+        cloudProfile?.fullName ||
+        user?.fullName ||
+        firebaseUser.displayName ||
+        (firebaseUser.email || "").split("@")[0] ||
+        "Passenger",
+      email: user.email || firebaseUser.email || "",
+      phone: cloudProfile?.phone || user?.phone || "",
+      profilePhoto:
+        cloudProfile?.photoURL ||
+        cloudProfile?.profilePhoto ||
+        user?.profilePhoto ||
+        firebaseUser.photoURL ||
+        "",
+      businessName:
+        operatorApplication?.operatorProfile?.businessName || "",
+      role,
+    };
+    localStorage.setItem("confirmseat_session", JSON.stringify(session));
+    setCurrentUser(session);
+    setProfilePhoto(session.profilePhoto || "");
+    setProfileForm({
+      fullName: session.fullName || "",
+      phone: session.phone || "",
+    });
+    setCurrentRole(role);
+    setPassengerDetails((prev) => ({
+      ...prev,
+      fullName: session.fullName,
+      email: session.email,
+      phone: session.phone,
+    }));
+    setPhoneStep("number");
+    setPhoneOtp("");
+    setPhoneName("");
+    setPhoneConfirmation(null);
+    setCurrentView(
+      role === "OPERATOR"
+        ? "OPERATOR_DASH"
+        : role === "ADMIN"
+          ? "ADMIN_DASH"
+          : "HOME",
+    );
+    showToast(
+      role === "OPERATOR"
+        ? "Welcome to the Operator Portal, " + session.fullName + "."
+        : "Welcome, " + session.fullName + ".",
+      "success",
+    );
+  };
+
   const handleLogout = async () => {
     try {
       await signOut(auth);
@@ -1437,6 +1896,8 @@ function App() {
       };
 
       // Update the existing local session only after Firestore succeeds.
+      localStorage.setItem("confirmseat_session", JSON.stringify(updatedUser));
+
       setCurrentUser(updatedUser);
       setPassengerDetails((prev) => ({
         ...prev,
@@ -1459,6 +1920,7 @@ function App() {
     setToastMsg({ text: msg, type });
     setTimeout(() => setToastMsg(null), 4000);
   };
+
 
   // Periodic Seat Lock Expiry Checker (toast is fired outside the state updater)
   const seatLocksRef = useRef([]);
@@ -1496,6 +1958,8 @@ function App() {
             ),
         ),
       );
+      releaseRemoteSeatLock(ownRemoteLockRef.current);
+      ownRemoteLockRef.current = null;
     }
   }, [currentView]);
 
@@ -1507,6 +1971,8 @@ function App() {
         if (prev <= 1) {
           clearInterval(timer);
           setSelectedSeats([]);
+          releaseRemoteSeatLock(ownRemoteLockRef.current);
+          ownRemoteLockRef.current = null;
           showToast(
             "Your 10-minute seat lock has expired. Please select seats again.",
             "error",
@@ -1530,6 +1996,19 @@ function App() {
   const isReverseTrip = fromStop.sequence >= toStop.sequence;
 
   // Filter Available Trips with Segment-Based Availability & Group Size Criteria
+  // OPERATOR 24H ACTIVATION — a trip is visible to passengers only while
+  // its operator is active. Trips whose operator record is unknown
+  // (seed/demo trips) stay visible. Defined before searchResults because
+  // the useMemo below calls it during render.
+  const isTripOperatorActive = (trip) => {
+    if (!trip?.operatorId) return true;
+    const operator = operatorStatusList.find(
+      (u) => u.operatorId === trip.operatorId || u.id === trip.operatorId,
+    );
+    if (!operator) return true;
+    return isOperatorActive(operator, nowTick);
+  };
+
   const searchResults = useMemo(() => {
     if (isReverseTrip) return [];
 
@@ -1556,6 +2035,17 @@ function App() {
         const vehicle = vehicles.find((v) => v.id === t.vehicleId);
         return vehicle && vehicle.status === "APPROVED";
       })
+      // Journey date: only trips running on the date the passenger picked.
+      // Trips without a date (legacy/seed) still show; a cleared date
+      // input also falls back to showing all upcoming trips.
+      .filter(
+        (t) =>
+          !searchQuery.date || !t.date || t.date === searchQuery.date,
+      )
+      // Operator activation: only trips of currently-active operators are
+      // shown to passengers. Expired/inactive operators are hidden here;
+      // existing confirmed bookings are NOT affected (they stand).
+      .filter((t) => isTripOperatorActive(t))
       .map((t) => {
         const vehicle = vehicles.find((v) => v.id === t.vehicleId);
         const capacity = vehicle ? vehicle.approvedCapacity : 12;
@@ -1564,7 +2054,7 @@ function App() {
           fromStop.sequence,
           toStop.sequence,
           bookings,
-          seatLocks,
+          effectiveSeatLocks,
         );
         const availableSeatsCount = Math.max(0, capacity - occupied.length);
         const totalTripFare = calculateFare(t, fromStop.id, toStop.id);
@@ -1595,6 +2085,8 @@ function App() {
     fromStop,
     toStop,
     isReverseTrip,
+    operatorStatusList,
+    nowTick,
   ]);
 
   // Handle Initiating Seat Selection
@@ -1617,7 +2109,7 @@ function App() {
       fromStop.sequence,
       toStop.sequence,
       bookings,
-      seatLocks,
+      effectiveSeatLocks,
     );
     if (occupied.includes(seatNum)) {
       showToast(
@@ -1657,7 +2149,7 @@ function App() {
       fromStop.sequence,
       toStop.sequence,
       bookings,
-      seatLocks,
+      effectiveSeatLocks,
     );
     const collision = selectedSeats.some((s) => occupied.includes(s));
     if (collision) {
@@ -1679,6 +2171,21 @@ function App() {
     };
 
     setSeatLocks((prev) => [...prev, lockObj]);
+    // Mirror the lock to Firestore so other users see the seats live.
+    // Failure is safe: the local lock still holds this user's seats.
+    createRemoteSeatLock({
+      tripId: lockObj.tripId,
+      seats: lockObj.seats,
+      originSeq: lockObj.originSeq,
+      destSeq: lockObj.destSeq,
+      userId: currentUser?.id,
+    })
+      .then((remoteLockId) => {
+        ownRemoteLockRef.current = remoteLockId;
+      })
+      .catch((err) => {
+        console.warn("Remote seat lock failed, local lock still active:", err);
+      });
     setActiveLockTimer(600); // 600 seconds
     setCurrentView("CHECKOUT");
     showToast(
@@ -1687,11 +2194,81 @@ function App() {
     );
   };
 
+  // OPERATOR 24H ACTIVATION (₹30 recharge) — see src/lib/activation.js.
+  // The activation is published to the cloud (operatorStatus + users mirror).
+  // If the cloud write fails, the operator is NOT active — the failure is
+  // shown instead of pretending the recharge worked.
+  const completeOperatorActivation = async (paymentId) => {
+    if (!currentUser) return;
+    // Countdown starts exactly at this recharge moment (restarts even if
+    // the operator is still active from a previous recharge).
+    const newActiveUntil = computeNewActiveUntil(Date.now());
+    setActivationProcessing(true);
+    const published = await mirrorActivationToFirestore(
+      currentUser.id,
+      newActiveUntil,
+      currentUser.businessName || "",
+    );
+    setActivationProcessing(false);
+    if (!published) {
+      showToast(
+        "Recharge received, but activation could not be saved to the cloud. Check your connection and try again — your trips stay hidden until it saves.",
+        "error",
+      );
+      return;
+    }
+    setCurrentUser({ ...currentUser, activeUntil: newActiveUntil });
+    const expiryLabel = new Date(newActiveUntil).toLocaleString(
+      "en-IN",
+      { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" },
+    );
+    showToast(`Activation successful! You are active until ${expiryLabel}.`, "success");
+  };
+
+  // ₹30 recharge for 24h operator activation — same Razorpay test-mode /
+  // simulated pattern as the passenger advance (the passenger advance).
+  const handleOperatorRecharge = async () => {
+    if (!currentUser || activationProcessing) return;
+    if (!isRazorpayConfigured()) {
+      setActivationProcessing(true);
+      completeOperatorActivation(null);
+      return;
+    }
+    setActivationProcessing(true);
+    try {
+      await openRazorpayCheckout({
+        amountRupees: ACTIVATION_RECHARGE_RUPEES,
+        description: "ConfirmSeat operator activation — 24 hours",
+        prefill: {
+          name: currentUser.businessName || currentUser.fullName || "",
+          email: currentUser.email || "",
+          phone: currentUser.phone || "",
+        },
+        onSuccess: (response) => {
+          completeOperatorActivation(response?.razorpay_payment_id || null);
+        },
+        onDismiss: () => {
+          setActivationProcessing(false);
+          showToast("Payment was not completed. Your activation is unchanged.", "warning");
+        },
+      });
+    } catch (err) {
+      console.warn(
+        "Razorpay checkout failed, falling back to demo recharge:",
+        err,
+      );
+      showToast(
+        "Razorpay could not be opened — continuing with demo recharge.",
+        "warning",
+      );
+      completeOperatorActivation(null);
+    }
+  };
   // Execute ₹20 Advance Payment (Sandbox Verification Engine)
   const executeAdvancePayment = (simulateFailure = false) => {
     setPaymentSimState("PROCESSING");
 
-    setTimeout(() => {
+    setTimeout(async () => {
       if (simulateFailure) {
         setPaymentSimState("FAILED");
         showToast(
@@ -1737,8 +2314,40 @@ function App() {
         status: "CONFIRMED",
       };
 
-      // Commit booking and purge locks
-      setBookings((prev) => [newBooking, ...prev]);
+      // Cloud commit (Phase 1 migration). Hold the seats for other passengers
+      // first, then write the booking doc. If either step fails the booking
+      // is aborted — the user stays on checkout with their 10-minute lock
+      // intact and sees an error. The bookings listener adds the confirmed
+      // booking to state; nothing is committed locally.
+      try {
+        const departureMillis = Date.parse(
+          `${selectedTrip.date || ""}T${selectedTrip.departureTime || "00:00"}:00`,
+        );
+        await createBookingHoldLock({
+          tripId: selectedTrip.id,
+          seats: selectedSeats,
+          originSeq: fromStop.sequence,
+          destSeq: toStop.sequence,
+          userId: currentUser.id,
+          bookingId,
+          expiresAtMillis: departureMillis,
+        });
+        await createBookingFirestore(newBooking);
+      } catch (error) {
+        console.error("Could not save booking to Firestore:", error);
+        await releaseBookingHoldLock(bookingId);
+        setPaymentSimState("FAILED");
+        showToast(
+          "Booking could not be saved — check your connection and try again. No seat was confirmed.",
+          "error",
+        );
+        return;
+      }
+
+      // Release the 10-minute remote lock — the long-lived hold now blocks
+      // these seats for other passengers until departure.
+      releaseRemoteSeatLock(ownRemoteLockRef.current);
+      ownRemoteLockRef.current = null;
       setSeatLocks((prev) =>
         prev.filter(
           (l) =>
@@ -1769,21 +2378,26 @@ function App() {
     }, 1200);
   };
 
-  // Cancel a Booking with Refund Policy Rules
-  const handleCancelBooking = (bookingId) => {
+  // Cancel a Booking with Refund Policy Rules (Firestore, Phase 1).
+  const handleCancelBooking = async (bookingId) => {
     const bkg = bookings.find((b) => b.id === bookingId);
     if (!bkg) return;
 
     // Refund policy: Advance of ₹20 has operator processing terms
     const refundAmt = Math.max(0, bkg.advancePaid - 10 * bkg.groupSize); // ₹10 convenience retention per policy demo
 
-    setBookings((prev) =>
-      prev.map((b) =>
-        b.id === bookingId
-          ? { ...b, status: "CANCELLED", refundAmount: refundAmt }
-          : b,
-      ),
-    );
+    try {
+      await cancelBookingFirestore(bookingId, refundAmt);
+    } catch (error) {
+      console.error("Could not cancel booking in Firestore:", error);
+      showToast(
+        "Cancellation could not be saved — check your connection and try again.",
+        "error",
+      );
+      return;
+    }
+    // Release the seat hold so the seats free up for other passengers.
+    await releaseBookingHoldLock(bookingId);
 
     const logEntry = {
       id: "LOG-" + Date.now(),
@@ -1798,8 +2412,8 @@ function App() {
     );
   };
 
-  // Support Center: local demo storage. Production deployments should use Firestore + security rules.
-  const handleSupportSubmit = (event) => {
+  // Support Center: Firestore (Phase 3 migration).
+  const handleSupportSubmit = async (event) => {
     event.preventDefault();
     if (!currentUser) {
       openAuth("login");
@@ -1847,7 +2461,7 @@ function App() {
     showToast("Support request submitted: " + ticket.id, "success");
   };
 
-  const handleSupportTicketUpdate = (ticketId, status) => {
+  const handleSupportTicketUpdate = async (ticketId, status) => {
     const existing = supportTickets.find((t) => t.id === ticketId);
     if (!existing) return;
     const reply = (
@@ -1879,8 +2493,8 @@ function App() {
     showToast("Support ticket updated.", "success");
   };
 
-  // SOS / emergency incident reporting. Prototype storage is local to this browser.
-  const handleSosSubmit = (event) => {
+  // SOS / emergency incident reporting. Firestore (Phase 3 migration).
+  const handleSosSubmit = async (event) => {
     event.preventDefault();
     if (!currentUser) {
       openAuth("login");
@@ -2049,6 +2663,7 @@ function App() {
     }
   };
 
+
   const confirmStartTrip = async () => {
     const tripId = tripStartCandidate?.id;
     if (!tripId) return;
@@ -2165,21 +2780,18 @@ function App() {
     );
   };
 
-  // Operator Action: Report Balance Payment Collected On-Board
-  const handleOperatorCollectBalance = (bookingId) => {
-    setBookings((prev) =>
-      prev.map((b) => {
-        if (b.id === bookingId) {
-          return {
-            ...b,
-            balanceStatus: "COLLECTED",
-            operatorReportedCollected: true,
-            balanceCollectedAt: new Date().toLocaleTimeString(),
-          };
-        }
-        return b;
-      }),
-    );
+  // Operator Action: Report Balance Payment Collected On-Board (Firestore, Phase 1).
+  const handleOperatorCollectBalance = async (bookingId) => {
+    try {
+      await markBalanceCollectedFirestore(bookingId);
+    } catch (error) {
+      console.error("Could not record balance collection in Firestore:", error);
+      showToast(
+        "Balance could not be recorded — check your connection and try again.",
+        "error",
+      );
+      return;
+    }
 
     const logEntry = {
       id: "LOG-" + Date.now(),
@@ -2250,6 +2862,7 @@ function App() {
         ...prev.filter((x) => x.id !== newVeh.id),
         newVeh,
       ]);
+
     }
 
     setAuditLogs((prev) => [
@@ -2277,10 +2890,27 @@ function App() {
     setCurrentView("ADMIN_DASH");
   };
 
-  // Admin Action: Verify Vehicle Document & Approve Vehicle
-  const handleAdminVehicleDecision = (vehId, approved) => {
+  // Admin Action: Verify Vehicle Document & Approve Vehicle (Firestore, Phase 4).
+  const handleAdminVehicleDecision = async (vehId, approved) => {
+    const docState = approved ? "VERIFIED" : "REJECTED";
     try {
-    } catch {}
+      await updateDoc(doc(db, "vehicles", vehId), {
+        status: approved ? "APPROVED" : "REJECTED",
+        documents: {
+          rc: docState,
+          fitness: docState,
+          permit: docState,
+          insurance: docState,
+        },
+      });
+    } catch (error) {
+      console.error("Could not save vehicle decision to Firestore:", error);
+      showToast(
+        "Vehicle decision could not be saved — check your connection and admin access, then try again.",
+        "error",
+      );
+      return;
+    }
     setVehicles((prev) =>
       prev.map((v) => {
         if (v.id === vehId) {
@@ -3083,24 +3713,20 @@ function App() {
                 <h1 className="text-2xl font-extrabold">
                   {authMode === "forgot"
                     ? "Reset your password"
-                    : authMode === "signup"
-                      ? authPurpose === "OPERATOR"
-                        ? "Request Operator Access"
-                        : "Create your account"
+                    : authMode === "signup" && authPurpose === "OPERATOR"
+                      ? "Request Operator Access"
                       : authPurpose === "OPERATOR"
                         ? "Operator Login"
-                        : "Passenger Login"}
+                        : "Login / Sign Up"}
                 </h1>
                 <p className="text-sm text-slate-200 mt-1">
                   {authMode === "forgot"
                     ? "Enter your registered email and we’ll send you a secure password-reset link."
-                    : authMode === "signup"
-                      ? authPurpose === "OPERATOR"
-                        ? "Submit an operator access request. Admin approval is required."
-                        : "Sign up to reserve seats and manage your journeys."
+                    : authMode === "signup" && authPurpose === "OPERATOR"
+                      ? "Submit an operator access request. Admin approval is required."
                       : authPurpose === "OPERATOR"
                         ? "Sign in with an approved operator account to manage trips and bookings."
-                        : "Log in to search trips and manage your bookings."}
+                        : "Book bus seats with your mobile number, Google, or email. New here? Your account is created automatically."}
                 </p>
               </div>
               <div className="p-6 sm:p-7">
@@ -3183,7 +3809,9 @@ function App() {
                         Operator
                       </button>
                     </div>
-                    {authMode !== "forgot" && (
+                    {authMode !== "forgot" &&
+                      (authPurpose === "OPERATOR" ||
+                        authMethod === "email") && (
                       <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl mb-6">
                         <button
                           type="button"
@@ -3209,6 +3837,182 @@ function App() {
                     )}
                     {authMode === "signup" && authPurpose === "OPERATOR" ? (
                       renderOperatorSignupForm()
+                    ) : authPurpose === "PASSENGER" &&
+                      authMethod === "mobile" &&
+                      authMode !== "forgot" ? (
+                      <div className="space-y-4">
+                        {phoneStep === "number" && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              handleSendPhoneOtp();
+                            }}
+                            className="space-y-4"
+                          >
+                            <div>
+                              <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                                Mobile Number
+                              </label>
+                              <div className="flex gap-2">
+                                <span className="shrink-0 border border-slate-300 rounded-xl px-3 py-3 text-sm font-bold text-slate-700 bg-slate-50">
+                                  +91
+                                </span>
+                                <input
+                                  required
+                                  type="tel"
+                                  inputMode="numeric"
+                                  autoComplete="tel"
+                                  value={phoneNumber}
+                                  onChange={(e) =>
+                                    setPhoneNumber(e.target.value)
+                                  }
+                                  className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                                  placeholder="98765 43210"
+                                />
+                              </div>
+                            </div>
+                            {authError && (
+                              <div
+                                role="alert"
+                                className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs p-3"
+                              >
+                                <i className="fa-solid fa-circle-exclamation mr-1.5"></i>
+                                {authError}
+                              </div>
+                            )}
+                            <button
+                              disabled={authBusy}
+                              type="submit"
+                              className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm shadow-md"
+                            >
+                              {authBusy ? "Please wait…" : "Continue"}
+                            </button>
+                          </form>
+                        )}
+                        {phoneStep === "otp" && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              handleVerifyPhoneOtp();
+                            }}
+                            className="space-y-4"
+                          >
+                            <p className="text-sm text-slate-600">
+                              We sent a 6-digit OTP to{" "}
+                              <strong>
+                                +91{" "}
+                                {phoneNumber
+                                  .replace(/\D/g, "")
+                                  .replace(/^91/, "")
+                                  .slice(-10)}
+                              </strong>
+                              . Enter it below.
+                            </p>
+                            <div>
+                              <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                                OTP
+                              </label>
+                              <input
+                                required
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                maxLength={6}
+                                value={phoneOtp}
+                                onChange={(e) =>
+                                  setPhoneOtp(
+                                    e.target.value.replace(/\D/g, ""),
+                                  )
+                                }
+                                className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                                placeholder="••••••"
+                              />
+                            </div>
+                            {authError && (
+                              <div
+                                role="alert"
+                                className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs p-3"
+                              >
+                                <i className="fa-solid fa-circle-exclamation mr-1.5"></i>
+                                {authError}
+                              </div>
+                            )}
+                            <button
+                              disabled={authBusy}
+                              type="submit"
+                              className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm shadow-md"
+                            >
+                              {authBusy ? "Please wait…" : "Verify OTP"}
+                            </button>
+                            <div className="flex justify-between">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPhoneStep("number");
+                                  setPhoneOtp("");
+                                  setAuthError("");
+                                }}
+                                className="text-xs font-bold text-slate-500 hover:text-brand-teal"
+                              >
+                                Change number
+                              </button>
+                              <button
+                                type="button"
+                                disabled={authBusy}
+                                onClick={handleSendPhoneOtp}
+                                className="text-xs font-bold text-brand-teal hover:underline disabled:opacity-60"
+                              >
+                                Resend OTP
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                        {phoneStep === "name" && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              handleFinishPhoneSignup();
+                            }}
+                            className="space-y-4"
+                          >
+                            <p className="text-sm text-slate-600">
+                              Your number is verified. Tell us your name to
+                              create your account.
+                            </p>
+                            <div>
+                              <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                                Full name
+                              </label>
+                              <input
+                                required
+                                autoComplete="name"
+                                value={phoneName}
+                                onChange={(e) =>
+                                  setPhoneName(e.target.value)
+                                }
+                                className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                                placeholder="Your full name"
+                              />
+                            </div>
+                            {authError && (
+                              <div
+                                role="alert"
+                                className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs p-3"
+                              >
+                                <i className="fa-solid fa-circle-exclamation mr-1.5"></i>
+                                {authError}
+                              </div>
+                            )}
+                            <button
+                              disabled={authBusy}
+                              type="submit"
+                              className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm shadow-md"
+                            >
+                              {authBusy ? "Please wait…" : "Create account"}
+                            </button>
+                          </form>
+                        )}
+                      </div>
                     ) : (
                       <form onSubmit={handleAuthSubmit} className="space-y-4">
                         {authMode === "signup" && (
@@ -3345,7 +4149,51 @@ function App() {
                         </button>
                       </form>
                     )}
-                    {authMode === "login" && (
+                    <p className="text-[10px] sm:whitespace-nowrap leading-snug text-slate-400 mt-4 text-center">
+                      By proceeding, you agree to ConfirmSeat&rsquo;s{" "}
+                      <button
+                        type="button"
+                        onClick={() => setCurrentView("TERMS_OF_USE")}
+                        className="text-brand-teal font-bold hover:underline"
+                      >
+                        Terms of use
+                      </button>
+                      ,{" "}
+                      <button
+                        type="button"
+                        onClick={() => setCurrentView("TERMS_OF_SERVICE")}
+                        className="text-brand-teal font-bold hover:underline"
+                      >
+                        Terms of services
+                      </button>{" "}
+                      and{" "}
+                      <button
+                        type="button"
+                        onClick={() => setCurrentView("PRIVACY_POLICY")}
+                        className="text-brand-teal font-bold hover:underline"
+                      >
+                        Privacy
+                      </button>
+                      .
+                    </p>
+                    {authMode !== "forgot" && (
+                      <p className="text-center text-xs text-slate-500 mt-2">
+                        or{" "}
+                        <button
+                          type="button"
+                          onClick={handleGoogleSignIn}
+                          disabled={authBusy}
+                          className="font-bold text-brand-teal hover:underline disabled:opacity-60"
+                        >
+                          {authMode === "signup"
+                            ? "sign up with Google"
+                            : "sign in with Google"}
+                        </button>
+                      </p>
+                    )}
+                    {authMode === "login" &&
+                      (authPurpose === "OPERATOR" ||
+                        authMethod === "email") && (
                       <button
                         type="button"
                         onClick={() => {
@@ -3381,13 +4229,6 @@ function App() {
                         Back to login
                       </button>
                     )}
-                    <p className="text-[11px] leading-relaxed text-slate-400 mt-5">
-                      <i className="fa-solid fa-shield-halved mr-1"></i>Firebase
-                      handles email/password sign-in and password-reset links.
-                      This prototype still stores profile and role metadata
-                      locally; secure production role approval requires a
-                      trusted backend.
-                    </p>
                     <button
                       onClick={() => setCurrentView("HOME")}
                       className="w-full mt-4 text-xs font-bold text-slate-500 hover:text-brand-teal"
@@ -3848,7 +4689,7 @@ function App() {
                           fromStop.sequence,
                           toStop.sequence,
                           bookings,
-                          seatLocks,
+                          effectiveSeatLocks,
                         ).includes(seatNum);
                         const isSelected = selectedSeats.includes(seatNum);
 
@@ -4977,7 +5818,7 @@ function App() {
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-5">
                 <p className="text-sm text-slate-500">
-                  Bookings in this session's local data
+                  Bookings on this account (cloud)
                 </p>
                 <p className="text-lg font-extrabold mt-1">
                   {
@@ -5156,6 +5997,123 @@ function App() {
         {currentUser?.role === "OPERATOR" &&
           (currentView === "OPERATOR_DASH" || currentRole === "OPERATOR") && (
             <div className="space-y-6">
+              {/* Operator Activation — ₹30 recharge for 24h visibility.
+                  Status is read from the live operatorStatus listener
+                  (myStatus), so it is correct right after sign-in — the
+                  session's optimistic activeUntil is only a fallback. */}
+              {(() => {
+                const myStatus =
+                  operatorStatusList.find(
+                    (u) =>
+                      u.operatorId === currentUser.id || u.id === currentUser.id,
+                  ) || null;
+                const statusSource =
+                  myStatus ||
+                  (currentUser.activeUntil
+                    ? { activeUntil: currentUser.activeUntil }
+                    : null);
+                const operatorActive = isOperatorActive(statusSource, nowTick);
+                const operatorExpired = isActivationExpired(statusSource, nowTick);
+                const expiryLabel = statusSource?.activeUntil
+                  ? new Date(statusSource.activeUntil).toLocaleString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })
+                  : null;
+                return (
+                  <div
+                    className={`rounded-2xl border p-5 shadow-sm flex flex-col md:flex-row md:items-center gap-4 ${
+                      operatorActive
+                        ? "bg-emerald-50/70 border-emerald-200"
+                        : "bg-amber-50/70 border-amber-200"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 flex-1">
+                      <div
+                        className={`w-11 h-11 shrink-0 rounded-xl flex items-center justify-center text-white shadow-md ${
+                          operatorActive
+                            ? "bg-emerald-600 shadow-emerald-500/30"
+                            : "bg-amber-500 shadow-amber-500/30"
+                        }`}
+                      >
+                        <i
+                          className={`fa-solid ${
+                            operatorActive ? "fa-circle-check" : "fa-bolt"
+                          } text-lg`}
+                        ></i>
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-extrabold text-brand-navy text-base">
+                            Operator Activation
+                          </h3>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${
+                              operatorActive
+                                ? "bg-emerald-600 text-white"
+                                : "bg-amber-500 text-white"
+                            }`}
+                          >
+                            {operatorActive
+                              ? "Active"
+                              : operatorExpired
+                                ? "Activation Expired"
+                                : "Inactive"}
+                          </span>
+                        </div>
+                        {operatorActive && expiryLabel && (
+                          <p className="text-sm text-slate-700 mt-1">
+                            Active until:{" "}
+                            <strong>{expiryLabel}</strong>
+                            {" • "}
+                            Time remaining:{" "}
+                            <strong>
+                              {formatActivationRemaining(statusSource, nowTick)}
+                            </strong>
+                          </p>
+                        )}
+                        {operatorExpired && expiryLabel && (
+                          <p className="text-sm text-slate-700 mt-1">
+                            Active until:{" "}
+                            <strong>{expiryLabel}</strong>
+                          </p>
+                        )}
+                        <p className="text-xs text-slate-600 mt-1">
+                          {operatorActive
+                            ? "Your trips are visible to passengers. Recharging again restarts the 24-hour countdown from that moment."
+                            : operatorExpired
+                              ? "Your 24-hour activation has expired. Recharge ₹30 to go live again."
+                              : "Your trips are hidden from passengers right now. Recharge ₹30 to stay active for 24 hours and receive bookings."}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-col items-stretch md:items-end gap-2 shrink-0">
+                      <button
+                        onClick={handleOperatorRecharge}
+                        disabled={activationProcessing}
+                        className="bg-[#008CFF] hover:bg-[#0066CC] disabled:opacity-60 text-white font-bold text-sm px-5 py-3 rounded-xl shadow-md shadow-blue-500/30 whitespace-nowrap"
+                      >
+                        {activationProcessing
+                          ? "Processing payment…"
+                          : "₹30 Recharge — Stay Active 24 Hours"}
+                      </button>
+                      {operatorActive && (
+                        <span className="text-[11px] text-slate-500 md:text-right">
+                          Already active? Recharging restarts the 24-hour countdown from the new recharge time.
+                        </span>
+                      )}
+                      {!isRazorpayConfigured() && (
+                        <span className="text-[11px] text-slate-500 md:text-right">
+                          Demo payment — no Razorpay key configured. Recharge is simulated for this demo.
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Operator Overview Header */}
               <div className="bg-brand-navy rounded-2xl text-white p-6 shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div>
@@ -5299,7 +6257,7 @@ function App() {
                   )}
                 </div>
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
                     const regNo = formatReg(vehicleForm.regNo);
                     const year = Number(vehicleForm.year),
@@ -5394,6 +6352,22 @@ function App() {
                       rating: 0,
                       submittedAt: new Date().toISOString(),
                     };
+                    // Save to Firestore first (Phase 4) — the vehicles
+                    // listener adds it to state. A failed write shows an
+                    // error and submits nothing.
+                    try {
+                      await setDoc(doc(db, "vehicles", item.id), item);
+                    } catch (error) {
+                      console.error(
+                        "Could not submit vehicle to Firestore:",
+                        error,
+                      );
+                      showToast(
+                        "Vehicle could not be submitted — check your connection and operator approval, then try again.",
+                        "error",
+                      );
+                      return;
+                    }
                     setVehicles((prev) => [...prev, item]);
                     setAuditLogs((prev) => [
                       {
@@ -6471,8 +7445,7 @@ function App() {
                     Booking Overview
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Review bookings recorded in this browser. This is not a
-                    shared live database.
+                    Bookings stored in Firestore — a shared live database.
                   </p>
                 </div>
                 {bookings.length === 0 ? (
@@ -6732,10 +7705,8 @@ function App() {
                   </div>
                 )}
                 <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                  Support tickets are stored in your ConfirmSeat Firestore account.
-                  will not sync between separate phones or browsers. Use
-                  Firestore and strict security rules before launching real
-                  customer support.
+                  Tickets are stored in Firestore and sync between phones and
+                  browsers. Replies from the admin appear here.
                 </p>
               </div>
 
@@ -6917,6 +7888,42 @@ function App() {
               </div>
             </div>
           </div>
+        )}
+        {currentView === "TERMS_OF_USE" && (
+          <LegalPageShell
+            title="Terms of Use"
+            updated="9 December 2026"
+            onBack={() => setCurrentView("HOME")}
+          >
+            <TermsOfUse onNavigate={setCurrentView} />
+          </LegalPageShell>
+        )}
+        {currentView === "TERMS_OF_SERVICE" && (
+          <LegalPageShell
+            title="Terms of Service"
+            updated="9 December 2026"
+            onBack={() => setCurrentView("HOME")}
+          >
+            <TermsOfService />
+          </LegalPageShell>
+        )}
+        {currentView === "PRIVACY_POLICY" && (
+          <LegalPageShell
+            title="Privacy Policy"
+            updated="9 December 2026"
+            onBack={() => setCurrentView("HOME")}
+          >
+            <PrivacyPolicy />
+          </LegalPageShell>
+        )}
+        {currentView === "DISCLAIMER" && (
+          <LegalPageShell
+            title="Disclaimer"
+            updated="9 December 2026"
+            onBack={() => setCurrentView("HOME")}
+          >
+            <Disclaimer />
+          </LegalPageShell>
         )}
       </main>
 
