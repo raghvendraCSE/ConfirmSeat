@@ -1,16 +1,25 @@
 
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
+  runTransaction,
   setDoc,
   serverTimestamp,
   query,
   where,
+  writeBatch,
 } from "firebase/firestore";
 
 import { db } from "./firebase.js";
+import {
+  SEAT_LOCK_COLLECTION,
+  SEAT_MAP_COLLECTION,
+  seatClaimKeys,
+} from "./seatLocks.js";
 
 const LEGACY_KEYS = {
   bookings: "confirmseat_bookings",
@@ -19,6 +28,144 @@ const LEGACY_KEYS = {
   trips: "confirmseat_operator_trips",
   vehicles: "confirmseat_operator_vehicles",
 };
+
+// ---------------------------------------------------------------------------
+// Field allowlists. These MUST match firestore.rules. A booking write that
+// carries any other field is rejected by the rules, so every booking payload
+// is filtered through these lists before it is sent (this is the
+// field-filtering approach of the reference bookings module, ported here).
+// ---------------------------------------------------------------------------
+export const BOOKING_CREATE_FIELDS = [
+  "passengerId",
+  "operatorId",
+  "tripId",
+  "vehicleId",
+  "passengerName",
+  "passengerPhone",
+  "passengerEmail",
+  "seats",
+  "originId",
+  "destinationId",
+  "originSeq",
+  "destSeq",
+  "totalFare",
+  "advancePaid",
+  "balanceDue",
+  "paymentStatus",
+  "balanceStatus",
+  "balanceMethod",
+  "operatorReportedCollected",
+  "bookingTime",
+  "groupSize",
+  "razorpayPaymentId",
+  "paymentMode",
+  "status",
+];
+
+// Fields that may change after creation (cancellation / balance collection).
+const BOOKING_UPDATE_FIELDS = [
+  "refundAmount",
+  "balanceCollectedAt",
+  "updatedAt",
+];
+
+const BOOKING_ALLOWED_FIELDS = [...BOOKING_CREATE_FIELDS, ...BOOKING_UPDATE_FIELDS];
+
+// Sensitive vehicle fields live in vehicleDocuments/{vehicleId}, readable only
+// by the owning operator and admins. vehicles/{id} stays readable by every
+// signed-in user (passengers need it to search trips) and carries none of them.
+export const VEHICLE_PRIVATE_FIELDS = [
+  "rcOwner",
+  "permitNo",
+  "permitValidUpto",
+  "fitnessValidUpto",
+  "insuranceValidUpto",
+];
+
+function pick(source, fields) {
+  const out = {};
+  fields.forEach((field) => {
+    if (source[field] !== undefined) out[field] = source[field];
+  });
+  return out;
+}
+
+function isPlainObject(value) {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    Object.getPrototypeOf(value) === Object.prototype
+  );
+}
+
+// Firestore rejects undefined values; drop them (plain objects/arrays only,
+// Timestamps and other SDK objects are left untouched).
+function stripUndefined(value) {
+  if (Array.isArray(value)) return value.map(stripUndefined);
+  if (isPlainObject(value)) {
+    const out = {};
+    Object.keys(value).forEach((key) => {
+      if (value[key] !== undefined) out[key] = stripUndefined(value[key]);
+    });
+    return out;
+  }
+  return value;
+}
+
+function stableStringify(value) {
+  if (value && typeof value.toMillis === "function") return String(value.toMillis());
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (isPlainObject(value)) {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value === undefined ? null : value);
+}
+
+// What actually gets written for a record: { main, details }.
+// - bookings: only allowlisted fields, no id field.
+// - vehicles: the id field is KEPT (rules require id == vehicleId) and the
+//   private fields are split into `details`.
+// - trips: the id field is kept too.
+function buildCloudPayload(name, item) {
+  const { id, ...rest } = item;
+  if (name === "bookings") {
+    return { main: stripUndefined(pick(rest, BOOKING_ALLOWED_FIELDS)), details: null };
+  }
+  if (name === "vehicles") {
+    const details = stripUndefined({
+      ...pick(rest, VEHICLE_PRIVATE_FIELDS),
+    });
+    const main = { ...rest, id: String(id) };
+    VEHICLE_PRIVATE_FIELDS.forEach((field) => delete main[field]);
+    const hasDetails = Object.keys(details).length > 0;
+    return {
+      main: stripUndefined(main),
+      details: hasDetails
+        ? { ...details, operatorId: rest.operatorId || "", updatedAt: serverTimestamp() }
+        : null,
+    };
+  }
+  if (name === "trips") {
+    return { main: stripUndefined({ ...rest, id: String(id) }), details: null };
+  }
+  return { main: stripUndefined(rest), details: null };
+}
+
+// Last known cloud state per record, used to skip unchanged records so a
+// harmless no-op never produces a write (and so one stale record can never
+// block the ones after it).
+const syncedSignatures = new Map();
+
+function signatureOf(name, item) {
+  return stableStringify(buildCloudPayload(name, item).main);
+}
+
+function rememberSynced(name, item) {
+  if (item?.id) syncedSignatures.set(`${name}/${item.id}`, signatureOf(name, item));
+}
 
 // Safely read legacy arrays without silently discarding corrupted data.
 function readLegacyArray(key) {
@@ -72,12 +219,12 @@ export function subscribeCloudCollection(name, onData, onError, user) {
   return onSnapshot(
     source,
     (snapshot) => {
-      onData(
-        snapshot.docs.map((entry) => ({
-          ...entry.data(),
-          id: entry.id,
-        }))
-      );
+      const records = snapshot.docs.map((entry) => ({
+        ...entry.data(),
+        id: entry.id,
+      }));
+      records.forEach((record) => rememberSynced(name, record));
+      onData(records);
     },
     onError
   );
@@ -167,6 +314,13 @@ export async function migrateLegacyBrowserData(user) {
       const documentId = String(item.id);
       const documentRef = doc(db, collectionName, documentId);
 
+      // Legacy bookings carry no seat claims or payment proof, so the rules
+      // (rightly) refuse to create them. Keep them in the browser recovery copy.
+      if (collectionName === "bookings") {
+        skipped++;
+        continue;
+      }
+
       try {
         let exists = false;
 
@@ -206,10 +360,33 @@ export async function migrateLegacyBrowserData(user) {
           payload.operatorId = uid;
         }
 
-        await setDoc(documentRef, payload);
+        if (collectionName === "vehicles") {
+          const built = buildCloudPayload("vehicles", { ...payload, id: documentId });
+          // Server timestamps are re-added by the builder; keep import markers.
+          await setDoc(documentRef, { ...built.main, status: payload.status });
+          if (built.details) {
+            await setDoc(doc(db, "vehicleDocuments", documentId), built.details, {
+              merge: true,
+            });
+          }
+        } else if (collectionName === "trips") {
+          await setDoc(documentRef, { ...payload, id: documentId });
+        } else {
+          await setDoc(documentRef, payload);
+        }
 
         imported++;
       } catch (error) {
+        // A vehicle the rules refuse to recreate (for example one that was
+        // already approved locally) stays in the browser recovery copy.
+        if (
+          collectionName === "vehicles" &&
+          (error?.code === "permission-denied")
+        ) {
+          skipped++;
+          console.warn(`Legacy vehicles/${documentId} was not imported (rules).`);
+          continue;
+        }
         rejected++;
 
         errors.push({
@@ -426,9 +603,16 @@ export async function migrateLegacyBrowserData(user) {
 }
 
 // Save application records to Firestore with ownership checks.
+// - Booking payloads are filtered to the rules allowlist.
+// - Bookings are never CREATED here (see createBookingWithSeats), only updated.
+// - A denied or failed write is logged and skipped; the loop continues so one
+//   bad record can never block the records after it (e.g. a cancellation).
+// Returns { saved, failed, skipped }; never throws for a single record.
 export async function saveCloudRecords(name, records, user) {
+  const result = { saved: 0, failed: 0, skipped: 0 };
+
   if (!user?.id || !Array.isArray(records)) {
-    return;
+    return result;
   }
 
   const isAdmin = user.role === "ADMIN";
@@ -473,14 +657,220 @@ export async function saveCloudRecords(name, records, user) {
       }
     }
 
-    const payload = { ...item };
+    const cacheKey = `${name}/${item.id}`;
 
-    delete payload.id;
+    // Bookings that never came from (or were created in) the cloud cannot be
+    // created by a generic write; the rules require seat claims + payment proof.
+    if (name === "bookings" && !syncedSignatures.has(cacheKey)) {
+      console.warn(`Booking ${item.id} is not in the cloud; it was not written.`);
+      result.skipped++;
+      continue;
+    }
 
-    await setDoc(
-      doc(db, name, String(item.id)),
-      payload,
+    const built = buildCloudPayload(name, item);
+    const signature = stableStringify(built.main);
+
+    if (syncedSignatures.get(cacheKey) === signature) {
+      result.skipped++;
+      continue;
+    }
+
+    try {
+      await setDoc(doc(db, name, String(item.id)), built.main, { merge: true });
+
+      if (built.details) {
+        await setDoc(doc(db, "vehicleDocuments", String(item.id)), built.details, {
+          merge: true,
+        });
+      }
+
+      syncedSignatures.set(cacheKey, signature);
+      result.saved++;
+    } catch (error) {
+      result.failed++;
+      console.warn(
+        `Cloud write ${name}/${item.id} failed (${error?.code || "unknown"}); continuing.`,
+        error
+      );
+    }
+  }
+
+  return result;
+}
+
+// Creates a CONFIRMED booking and claims its seats in ONE transaction, so a
+// paid booking either fully saves or does not exist. Only allowlisted fields
+// are sent. Throws SEAT_ALREADY_BOOKED / SEAT_LOCK_COLLISION when the seats are
+// gone, BOOKING_ALREADY_EXISTS on a duplicate id, or the Firestore error.
+export async function createBookingWithSeats(booking, user) {
+  if (!user?.id || booking?.passengerId !== user.id || !booking?.id) {
+    throw new Error("BOOKING_OWNER_MISMATCH");
+  }
+
+  const bookingId = String(booking.id);
+  const payload = pick(booking, BOOKING_CREATE_FIELDS);
+  const missing = BOOKING_CREATE_FIELDS.filter((field) => payload[field] === undefined);
+  if (missing.length) {
+    throw new Error(`BOOKING_FIELDS_MISSING: ${missing.join(", ")}`);
+  }
+
+  const keys = seatClaimKeys(payload.seats, payload.originSeq, payload.destSeq);
+  const bookingRef = doc(db, "bookings", bookingId);
+  const mapRef = doc(db, SEAT_MAP_COLLECTION, payload.tripId);
+  const lockRef = doc(db, SEAT_LOCK_COLLECTION, payload.tripId);
+
+  await runTransaction(db, async (tx) => {
+    const bookingSnap = await tx.get(bookingRef);
+    const mapSnap = await tx.get(mapRef);
+    const lockSnap = await tx.get(lockRef);
+
+    if (bookingSnap.exists()) {
+      throw new Error("BOOKING_ALREADY_EXISTS");
+    }
+
+    const claims = mapSnap.exists() ? mapSnap.data().claims || {} : {};
+    if (keys.some((key) => Object.prototype.hasOwnProperty.call(claims, key))) {
+      throw new Error("SEAT_ALREADY_BOOKED");
+    }
+
+    // Another passenger's live hold on the same seats/segment also blocks us.
+    const now = Date.now();
+    const holds = lockSnap.exists() ? lockSnap.data().holds || {} : {};
+    const heldByOther = Object.entries(holds).some(([holder, hold]) => {
+      if (holder === user.id || !hold || Number(hold.expiresAt) <= now) return false;
+      const overlaps =
+        Math.max(payload.originSeq, hold.originSeq) <
+        Math.min(payload.destSeq, hold.destSeq);
+      return (
+        overlaps &&
+        Array.isArray(hold.seats) &&
+        hold.seats.some((seat) => payload.seats.includes(seat))
+      );
+    });
+    if (heldByOther) {
+      throw new Error("SEAT_LOCK_COLLISION");
+    }
+
+    const claimMap = {};
+    keys.forEach((key) => {
+      claimMap[key] = bookingId;
+    });
+
+    tx.set(bookingRef, payload);
+
+    // Add ONLY this booking's claim keys. An existing seat map is changed with
+    // explicit field paths (claims.<seat>_<unit>), so other bookings' claims
+    // are never touched; a missing seat map is created with just these keys.
+    if (mapSnap.exists()) {
+      const additions = {
+        lastBookingId: bookingId,
+        updatedAt: serverTimestamp(),
+      };
+      keys.forEach((key) => {
+        additions[`claims.${key}`] = bookingId;
+      });
+      tx.update(mapRef, additions);
+    } else {
+      tx.set(mapRef, {
+        tripId: payload.tripId,
+        claims: claimMap,
+        lastBookingId: bookingId,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  });
+
+  rememberSynced("bookings", { ...payload, id: bookingId });
+}
+
+// Cancels a CONFIRMED booking and frees its seat claims in ONE transaction.
+// Only the passenger who owns the booking may do this (see firestore.rules).
+// NOTE: this records refundAmount; it does not move money. A real refund needs
+// a server-side Razorpay refund call (follow-up).
+export async function cancelBookingWithSeats(booking, refundAmount, user) {
+  if (!user?.id || !booking?.id || booking.passengerId !== user.id) {
+    throw new Error("BOOKING_OWNER_MISMATCH");
+  }
+
+  const bookingId = String(booking.id);
+  const bookingRef = doc(db, "bookings", bookingId);
+  const mapRef = doc(db, SEAT_MAP_COLLECTION, booking.tripId);
+  const keys = seatClaimKeys(booking.seats, booking.originSeq, booking.destSeq);
+
+  await runTransaction(db, async (tx) => {
+    const bookingSnap = await tx.get(bookingRef);
+    const mapSnap = await tx.get(mapRef);
+
+    if (!bookingSnap.exists()) {
+      throw new Error("BOOKING_NOT_FOUND");
+    }
+    if (bookingSnap.data().status !== "CONFIRMED") {
+      throw new Error("BOOKING_NOT_CANCELLABLE");
+    }
+
+    const claims = mapSnap.exists() ? mapSnap.data().claims || {} : {};
+    const ownsAllClaims = keys.every((key) => claims[key] === bookingId);
+
+    tx.update(bookingRef, {
+      status: "CANCELLED",
+      refundAmount,
+      updatedAt: serverTimestamp(),
+    });
+
+    // Bookings made before seat claims existed have nothing to release.
+    if (ownsAllClaims) {
+      const release = {
+        lastBookingId: bookingId,
+        updatedAt: serverTimestamp(),
+      };
+      keys.forEach((key) => {
+        release[`claims.${key}`] = deleteField();
+      });
+      tx.update(mapRef, release);
+    }
+  });
+
+  rememberSynced("bookings", {
+    ...booking,
+    status: "CANCELLED",
+    refundAmount,
+  });
+}
+
+// ADMIN ONE-OFF: moves RC owner / permit numbers out of the publicly readable
+// vehicles/{id} documents into vehicleDocuments/{id}. Run once from the admin
+// session after deploying the new rules; it is not called anywhere by default.
+export async function moveLegacyVehicleSecrets(user) {
+  if (user?.role !== "ADMIN") {
+    throw new Error("Only an administrator can run this.");
+  }
+
+  const snapshot = await getDocs(collection(db, "vehicles"));
+  let moved = 0;
+
+  for (const entry of snapshot.docs) {
+    const data = entry.data();
+    const secrets = pick(data, VEHICLE_PRIVATE_FIELDS);
+    if (!Object.keys(secrets).length) continue;
+
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, "vehicleDocuments", entry.id),
+      {
+        ...secrets,
+        operatorId: data.operatorId || "",
+        updatedAt: serverTimestamp(),
+      },
       { merge: true }
     );
+    const removal = { id: entry.id };
+    VEHICLE_PRIVATE_FIELDS.forEach((field) => {
+      removal[field] = deleteField();
+    });
+    batch.update(entry.ref, removal);
+    await batch.commit();
+    moved++;
   }
+
+  return { moved };
 }
