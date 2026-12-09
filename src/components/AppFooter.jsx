@@ -11,7 +11,11 @@ export default function AppFooter({ onNavigate }) {
               <div className="text-[11px] text-slate-500 text-center">
                 Purvanchal Expressway Passenger Transit Network • Uttar Pradesh • India
               </div>
-              <div className="flex space-x-4">
+              <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
+                <button onClick={() => onNavigate('TERMS_OF_USE')} className="hover:text-white">Terms of Use</button>
+                <button onClick={() => onNavigate('TERMS_OF_SERVICE')} className="hover:text-white">Terms of Service</button>
+                <button onClick={() => onNavigate('PRIVACY_POLICY')} className="hover:text-white">Privacy Policy</button>
+                <button onClick={() => onNavigate('DISCLAIMER')} className="hover:text-white">Disclaimer</button>
                 <button onClick={() => onNavigate('POLICIES')} className="hover:text-white">Safety Policy</button>
                 <button onClick={() => onNavigate('TESTS')} className="hover:text-white">Self-tests</button>
               </div>
