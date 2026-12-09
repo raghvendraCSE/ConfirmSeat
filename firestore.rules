@@ -1,5 +1,12 @@
 rules_version = '2';
 
+// ConfirmSeat — MERGED Firestore rules (10 Dec 2026, v2).
+// v2 = the 9 Dec merged rules (every protection kept) PLUS: booking field
+// allowlist + payment proof + seat-claim checks, seatMaps + seatLocks/{tripId}
+// models, vehicleDocuments privacy split, operatorStatus payment id.
+// Changes against the 9 Dec file are marked "v2:" inline. NOT emulator-tested.
+//
+// (original header follows)
 // ConfirmSeat — MERGED Firestore rules (9 Dec 2026).
 // Base: repo's firestore.rules (104 lines, Raghvendra's candidate).
 // Each collection upgraded to the strictest allow lines among the repo's
@@ -31,6 +38,19 @@ service cloud.firestore {
     function isApprovedOperatorUid(uid) {
       return exists(/databases/$(database)/documents/operatorApplications/$(uid))
         && get(/databases/$(database)/documents/operatorApplications/$(uid)).data.status == 'APPROVED';
+    }
+
+    // v2: an operator is active only while operatorStatus/{id}.activeUntil is
+    // in the future. No operatorStatus document means NOT active. A trip with
+    // no operator at all (admin-created) is not gated.
+    function operatorIsActive(operatorId) {
+      return operatorId == ''
+        || (exists(/databases/$(database)/documents/operatorStatus/$(operatorId))
+            && get(/databases/$(database)/documents/operatorStatus/$(operatorId)).data.activeUntil > request.time.toMillis());
+    }
+    // v2: Razorpay payment id shape. Client-supplied: friction, NOT verification.
+    function isPaymentId(value) {
+      return value is string && value.matches('pay_[A-Za-z0-9]+');
     }
 
     // Recharge bound (24h): activeUntil may only be set to a moment within
@@ -83,19 +103,77 @@ service cloud.firestore {
         && (!('businessName' in request.resource.data) || request.resource.data.businessName is string);
     }
 
-    // Booking create shape (repo .test arithmetic + PWA 'id' key).
-    // NOTE: no trip cross-check (get on trips/{tripId}) — the repo's own
-    // emulator test creates a booking without seeding its trip, and legacy
-    // imported bookings may reference trips that no longer exist.
-    function validBookingCreate() {
+    // ---- Bookings (v2) --------------------------------------------------
+    // Keep this list identical to BOOKING_CREATE_FIELDS in lib/cloudData.js.
+    function bookingFields() {
+      return [
+        'passengerId', 'operatorId', 'tripId', 'vehicleId', 'passengerName',
+        'passengerPhone', 'passengerEmail', 'seats', 'originId', 'destinationId',
+        'originSeq', 'destSeq', 'totalFare', 'advancePaid', 'balanceDue',
+        'paymentStatus', 'balanceStatus', 'balanceMethod',
+        'operatorReportedCollected', 'bookingTime', 'groupSize',
+        'razorpayPaymentId', 'paymentMode', 'status'
+      ];
+    }
+
+    // New booking: allowlisted fields only, payment proof, valid trip and
+    // active operator, and seat claims written in the SAME transaction/batch
+    // (seatMaps/{tripId} must, after the write, hold this booking's first and
+    // last seat-segment keys).
+    function validNewBooking(bookingId) {
+      let b = request.resource.data;
+      let trip = get(/databases/$(database)/documents/trips/$(b.tripId)).data;
+      let seatMap = getAfter(/databases/$(database)/documents/seatMaps/$(b.tripId)).data;
+      let firstKey = string(b.seats[0]) + '_' + string(b.originSeq);
+      let lastKey = string(b.seats[b.seats.size() - 1]) + '_' + string(b.destSeq - 1);
+      return b.keys().hasAll(bookingFields())
+        && b.keys().hasOnly(bookingFields().concat(['id', 'updatedAt']))
+        && (!('id' in b) || b.id == bookingId)
+        && b.passengerId == request.auth.uid
+        && b.operatorId is string
+        && b.tripId is string
+        && b.vehicleId is string
+        && b.seats is list
+        && b.seats.size() > 0
+        && b.seats.size() <= 12
+        && b.seats.toSet().size() == b.seats.size()
+        && b.originSeq is int
+        && b.destSeq is int
+        && b.destSeq > b.originSeq
+        && b.groupSize == b.seats.size()
+        && b.advancePaid == 20 * b.seats.size()
+        && b.totalFare is number
+        && b.totalFare >= b.advancePaid
+        && b.balanceDue == b.totalFare - b.advancePaid
+        && b.status == 'CONFIRMED'
+        && b.paymentStatus == 'ADVANCE_PAID'
+        && b.balanceStatus == 'PENDING'
+        && b.operatorReportedCollected == false
+        && b.paymentMode == 'RAZORPAY'
+        && isPaymentId(b.razorpayPaymentId)
+        && trip.status == 'SCHEDULED'
+        && trip.get('operatorId', '') == b.operatorId
+        && trip.get('vehicleId', '') == b.vehicleId
+        && operatorIsActive(b.operatorId)
+        && seatMap.lastBookingId == bookingId
+        && seatMap.claims[firstKey] == bookingId
+        && seatMap.claims[lastKey] == bookingId;
+    }
+
+    // Legacy-import allowance (kept from the 9 Dec rules), narrowed in v2 to
+    // CANCELLED bookings: a legacy CONFIRMED booking would need no payment and
+    // no seat claim, which would defeat the payment-proof and seat checks.
+    function validLegacyCancelledBooking() {
       return request.resource.data.keys().hasOnly([
         'id', 'passengerId', 'operatorId', 'tripId', 'vehicleId',
         'passengerName', 'passengerPhone', 'passengerEmail',
         'seats', 'originId', 'destinationId', 'originSeq', 'destSeq',
         'totalFare', 'advancePaid', 'balanceDue', 'paymentStatus',
         'balanceStatus', 'balanceMethod', 'operatorReportedCollected',
-        'bookingTime', 'groupSize', 'status', 'legacyImportedAt', 'legacyImportedBy'
+        'bookingTime', 'groupSize', 'status', 'refundAmount',
+        'legacyImportedAt', 'legacyImportedBy'
       ])
+      && ('legacyImportedAt' in request.resource.data)
       && request.resource.data.passengerId == request.auth.uid
       && request.resource.data.operatorId is string
       && request.resource.data.tripId is string
@@ -111,10 +189,55 @@ service cloud.firestore {
       && request.resource.data.balanceDue == request.resource.data.totalFare - request.resource.data.advancePaid
       && request.resource.data.paymentStatus == 'ADVANCE_PAID'
       && request.resource.data.balanceStatus == 'PENDING'
-      && (request.resource.data.status == 'CONFIRMED'
-        || (('legacyImportedAt' in request.resource.data)
-          && request.resource.data.status in ['CONFIRMED', 'CANCELLED']))
+      && request.resource.data.status == 'CANCELLED'
       && request.resource.data.operatorReportedCollected == false;
+    }
+
+    // ---- Seat claims helpers (v2) ---------------------------------------
+    function claimsBefore() {
+      return resource == null ? {} : resource.data.get('claims', {});
+    }
+    // seatMaps/{tripId}.claims is a map "<seat>_<segmentUnit>" -> bookingId.
+    // Keys can only be ADDED (together with a NEW booking owned by the caller,
+    // exactly seats x segments of them) or REMOVED (together with that same
+    // booking turning CONFIRMED -> CANCELLED). An existing key can never be
+    // overwritten, which is what prevents two bookings on the same seat and
+    // overlapping segment.
+    // Limit: Rules cannot loop, so the rule checks the exact COUNT of keys plus
+    // the first and last key of the booking, not every key. An honest client is
+    // fully protected; a hand-crafted client could still skip middle keys. Full
+    // enforcement needs a server-side booking function.
+    function validSeatMapWrite(tripId) {
+      let after = request.resource.data;
+      let bookingPath = /databases/$(database)/documents/bookings/$(after.lastBookingId);
+      let bk = getAfter(bookingPath).data;
+      let delta = after.claims.diff(claimsBefore());
+      let expected = bk.seats.size() * (bk.destSeq - bk.originSeq);
+      let firstKey = string(bk.seats[0]) + '_' + string(bk.originSeq);
+      let lastKey = string(bk.seats[bk.seats.size() - 1]) + '_' + string(bk.destSeq - 1);
+      return verifiedUser()
+        && after.keys().hasOnly(['tripId', 'claims', 'lastBookingId', 'updatedAt'])
+        && after.tripId == tripId
+        && bk.tripId == tripId
+        && bk.passengerId == request.auth.uid
+        && (
+          (
+            !exists(bookingPath)
+            && bk.status == 'CONFIRMED'
+            && delta.affectedKeys() == delta.addedKeys()
+            && delta.addedKeys().size() == expected
+            && after.claims[firstKey] == after.lastBookingId
+            && after.claims[lastKey] == after.lastBookingId
+          ) || (
+            exists(bookingPath)
+            && get(bookingPath).data.status == 'CONFIRMED'
+            && bk.status == 'CANCELLED'
+            && delta.affectedKeys() == delta.removedKeys()
+            && delta.removedKeys().size() == expected
+            && claimsBefore()[firstKey] == after.lastBookingId
+            && claimsBefore()[lastKey] == after.lastBookingId
+          )
+        );
     }
 
     match /admins/{uid} {
@@ -158,15 +281,18 @@ service cloud.firestore {
     // activeUntil only inside the 24h recharge bound.
     match /operatorStatus/{operatorId} {
       allow get, list: if signedIn();
-      allow create, update: if verifiedUser()
+      // v2: approved operators only, Razorpay payment id required, and 5 min of
+      // grace on the 24h bound for client/server clock skew.
+      allow create, update: if isApprovedOperator()
         && request.auth.uid == operatorId
         && request.resource.data.operatorId == operatorId
         && request.resource.data.keys().hasOnly([
-          'operatorId', 'activeUntil', 'businessName', 'updatedAt'
+          'operatorId', 'activeUntil', 'businessName', 'razorpayPaymentId', 'updatedAt'
         ])
+        && isPaymentId(request.resource.data.razorpayPaymentId)
         && request.resource.data.activeUntil is number
         && request.resource.data.activeUntil >= request.time.toMillis()
-        && request.resource.data.activeUntil <= request.time.toMillis() + 24 * 60 * 60 * 1000
+        && request.resource.data.activeUntil <= request.time.toMillis() + 24 * 60 * 60 * 1000 + 300000
         && request.resource.data.businessName is string
         && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
       allow delete: if false;
@@ -236,6 +362,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // v2: RC owner / permit / fitness / insurance numbers are NOT allowed on
+    // vehicles/{id} any more (publicly readable); they live in
+    // vehicleDocuments/{id}. Old documents that still carry them must be moved
+    // once with moveLegacyVehicleSecrets() (cloudData.js, admin session).
     // Private vehicle records. Reads use plain signedIn(): the app's
     // vehicles listener is unfiltered and runs for every signed-in user;
     // the PWA rules' owner/admin-only read would deny it for passengers.
@@ -251,8 +381,7 @@ service cloud.firestore {
             && request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED']))
         && request.resource.data.keys().hasOnly([
           'id', 'operatorId', 'operatorName', 'regNo', 'category', 'model', 'year',
-          'approvedCapacity', 'capacity', 'layoutType', 'rcOwner', 'permitNo',
-          'permitValidUpto', 'fitnessValidUpto', 'insuranceValidUpto', 'documents',
+          'approvedCapacity', 'capacity', 'layoutType', 'documents',
           'status', 'rating', 'submittedAt',
           'legacyImportedAt', 'legacyImportedBy'
         ]);
@@ -282,20 +411,30 @@ service cloud.firestore {
         || resource.data.operatorId == request.auth.uid
         || isAdmin()
       );
-      allow create: if verifiedUser() && validBookingCreate();
+      // v2: strict new-booking path (payment proof + seat claims) or a legacy
+      // CANCELLED import.
+      allow create: if verifiedUser()
+        && (validNewBooking(bookingId) || validLegacyCancelledBooking());
       allow update: if verifiedUser() && (
         (resource.data.passengerId == request.auth.uid
           && resource.data.status == 'CONFIRMED'
           && request.resource.data.status == 'CANCELLED'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'refundAmount', 'cancelledAt', 'updatedAt'])
-          && (!('refundAmount' in request.resource.data) || request.resource.data.refundAmount is number)
+          && (!('refundAmount' in request.resource.data)
+            || (request.resource.data.refundAmount is number
+              && request.resource.data.refundAmount >= 0
+              && request.resource.data.refundAmount <= resource.data.advancePaid))
           && (!('cancelledAt' in request.resource.data) || request.resource.data.cancelledAt is timestamp))
         ||
         (resource.data.operatorId == request.auth.uid
           && resource.data.status == 'CONFIRMED'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balanceStatus', 'operatorReportedCollected', 'balanceCollectedAt', 'updatedAt'])
           && request.resource.data.operatorReportedCollected == true
-          && (!('balanceCollectedAt' in request.resource.data) || request.resource.data.balanceCollectedAt is timestamp))
+          // v2: the app stores balanceCollectedAt as a display string, so a
+          // string is accepted as well as a timestamp.
+          && (!('balanceCollectedAt' in request.resource.data)
+            || request.resource.data.balanceCollectedAt is timestamp
+            || request.resource.data.balanceCollectedAt is string))
         || isAdmin()
       );
       allow delete: if false;
@@ -357,21 +496,77 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Real-time seat locks: every signed-in passenger can SEE live locks
-    // (so occupied seats show correctly); only the owner can create/delete.
-    match /seatLocks/{lockId} {
+    // v2: vehicleDocuments/{vehicleId} — RC owner / permit numbers, readable
+    // only by the owning operator and admins.
+    match /vehicleDocuments/{vehicleId} {
+      allow get, list: if verifiedUser()
+        && (resource.data.operatorId == request.auth.uid || isAdmin());
+      allow create: if isAdmin() || (
+        isApprovedOperator()
+        && request.resource.data.operatorId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'rcOwner', 'permitNo', 'permitValidUpto',
+          'fitnessValidUpto', 'insuranceValidUpto', 'updatedAt'
+        ])
+      );
+      allow update: if isAdmin() || (
+        isApprovedOperator()
+        && resource.data.operatorId == request.auth.uid
+        && request.resource.data.operatorId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'rcOwner', 'permitNo', 'permitValidUpto',
+          'fitnessValidUpto', 'insuranceValidUpto', 'updatedAt'
+        ])
+      );
+      allow delete: if false;
+    }
+
+    // v2: seatMaps/{tripId} — permanent claims of confirmed bookings (see
+    // validSeatMapWrite). Every signed-in user can SEE them so occupied seats
+    // show correctly; writes only happen together with a booking.
+    match /seatMaps/{tripId} {
       allow get, list: if signedIn();
+      allow create, update: if validSeatMapWrite(tripId);
+      allow delete: if false;
+    }
+
+    // v2: seatLocks/{tripId} — temporary 10-minute holds, a map keyed by the
+    // holder's uid, so a user can only add, replace or remove THEIR OWN entry.
+    // Holds are advisory; confirmed seats are protected by seatMaps above.
+    // Every signed-in passenger can SEE live holds.
+    match /seatLocks/{tripId} {
+      allow get, list: if signedIn();
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['tripId', 'holds', 'updatedAt'])
+        && request.resource.data.tripId == tripId
+        && request.resource.data.holds.diff(
+             resource == null ? {} : resource.data.get('holds', {})
+           ).affectedKeys().hasOnly([request.auth.uid])
+        && (
+          !(request.auth.uid in request.resource.data.holds)
+          || (
+            request.resource.data.holds[request.auth.uid].userId == request.auth.uid
+            && request.resource.data.holds[request.auth.uid].tripId == tripId
+            && request.resource.data.holds[request.auth.uid].expiresAt is int
+            && request.resource.data.holds[request.auth.uid].expiresAt <= request.time.toMillis() + 660000
+            && request.resource.data.holds[request.auth.uid].seats is list
+            && request.resource.data.holds[request.auth.uid].seats.size() > 0
+            && request.resource.data.holds[request.auth.uid].seats.size() <= 12
+          )
+        );
+      // DEPRECATED (kept from the 9 Dec rules so old-client holds keep working
+      // until they expire): per-lock documents seatLocks/{lockId}. The new
+      // client ignores them. Remove these two lines once old clients are gone.
       allow create: if signedIn()
         && request.resource.data.userId == request.auth.uid
-        && request.resource.data.lockId == lockId
+        && request.resource.data.lockId == tripId
         && request.resource.data.keys().hasOnly([
           'lockId', 'tripId', 'seats', 'originSeq', 'destSeq',
           'userId', 'expiresAt', 'createdAt'
         ])
         && request.resource.data.seats is list
         && request.resource.data.expiresAt is timestamp;
-      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
-      allow update: if false;
+      allow delete: if signedIn() && resource.data.get('userId', '') == request.auth.uid;
     }
 
     // All other collections remain closed until a specific schema and workflow are defined.
