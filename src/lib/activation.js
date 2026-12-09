@@ -2,10 +2,11 @@
 // An operator recharges ₹30 to stay visible/active on the website for
 // 24 hours, so passengers can find their trips and book rides.
 // The activation lives on the operator record as `activeUntil` (ms epoch,
-// or null when never activated). Firestore is the source of truth (Phase 2
-// migration): the public operatorStatus/{uid} doc is what passengers read,
-// and users/{uid} carries a private mirror for admin tooling and the
-// operator's own session restore.
+// or null when never activated). Firestore is the source of truth:
+// the public operatorStatus/{uid} doc is what passengers read to filter
+// trips (users/{uid} docs are private), and the users/{uid} mirror below
+// is best-effort for admin tooling. Neither mirror ever breaks the app
+// if it fails.
 // Payment reuses the existing Razorpay test-mode / simulated pattern
 // from src/lib/razorpay.js — no real-money handling is added here.
 
@@ -57,51 +58,41 @@ export function computeNewActiveUntil(now = Date.now()) {
   return now + ACTIVATION_DURATION_MS;
 }
 
-// Publish an operator activation to the cloud after a recharge.
-// Writes TWO places (both best-effort, but the caller checks the result):
-//   1. operatorStatus/{uid} — the PUBLIC record passengers read to decide
-//      whether the operator's trips are visible. This is the one that matters.
-//   2. users/{uid} — the private per-user mirror (admin tooling, and the
-//      operator's own session restore). The Firestore rules allow the
-//      operator to write ONLY activeUntil (+updatedAt) on their own doc,
-//      and only to a moment within the next 24 hours — role can never be
-//      written by a client, and a far-future activation is impossible.
-// Returns true only when the public operatorStatus write succeeded.
-export async function mirrorActivationToFirestore(
-  uid,
-  activeUntil,
-  businessName = "",
-) {
+// Best-effort mirror of activeUntil to Firestore: the public
+// operatorStatus/{uid} doc (what passengers read to filter trips) and
+// users/{uid} (for admin tooling). Never throws — callers must not break
+// the flow on a mirror failure. Returns true if at least one write landed.
+export async function mirrorActivationToFirestore(uid, activeUntil, businessName = "") {
   try {
     await authReady;
     if (!uid || auth.currentUser?.uid !== uid) return false;
-    let statusOk = false;
-    try {
-      const { setOperatorStatus } = await import("./operatorStatus.js");
-      await setOperatorStatus(uid, {
-        activeUntil,
-        businessName,
-      });
-      statusOk = true;
-    } catch (statusError) {
-      console.warn(
-        "Could not publish operator activation status:",
-        statusError,
-      );
-    }
+    let ok = false;
     try {
       await setDoc(
         doc(db, "users", uid),
         { activeUntil, updatedAt: serverTimestamp() },
         { merge: true },
       );
-    } catch (mirrorError) {
-      console.warn(
-        "Could not mirror operator activation to users doc:",
-        mirrorError,
-      );
+      ok = true;
+    } catch (error) {
+      console.warn("Could not mirror operator activation to users doc:", error);
     }
-    return statusOk;
+    try {
+      await setDoc(
+        doc(db, "operatorStatus", uid),
+        {
+          operatorId: uid,
+          activeUntil,
+          businessName: businessName || "",
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+      ok = true;
+    } catch (error) {
+      console.warn("Could not mirror operator activation to operatorStatus:", error);
+    }
+    return ok;
   } catch (error) {
     console.warn("Could not mirror operator activation to Firestore:", error);
     return false;

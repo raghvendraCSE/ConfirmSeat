@@ -71,24 +71,15 @@ export function subscribeRemoteSeatLocks(onLocks, onError) {
 // Transactional lock creation: reads all live locks for this trip and refuses
 // if any non-expired lock overlaps the requested segment AND shares a seat.
 // Returns the lockId on success; throws on collision or Firestore failure.
-// ignoreUserId: locks owned by this user are skipped (the checkout flow uses
-// this when converting its own 10-minute hold into a booking hold — the two
-// locks overlap by design, same seats, same user).
 export async function createRemoteSeatLock({
   tripId,
   seats,
   originSeq,
   destSeq,
   userId,
-  lockId: forcedLockId,
-  expiresAt: forcedExpiresAt,
-  ignoreUserId,
 }) {
-  const lockId =
-    forcedLockId ||
-    "LOCK-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
-  const expiresAt =
-    forcedExpiresAt || Timestamp.fromMillis(Date.now() + SEAT_LOCK_TTL_MS);
+  const lockId = "LOCK-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+  const expiresAt = Timestamp.fromMillis(Date.now() + SEAT_LOCK_TTL_MS);
 
   await runTransaction(db, async (tx) => {
     const q = query(
@@ -100,7 +91,6 @@ export async function createRemoteSeatLock({
     const clash = snap.docs.some((d) => {
       const l = lockToLocal(d.data());
       if (!l || l.expiresAt <= now) return false;
-      if (ignoreUserId && l.userId === ignoreUserId) return false;
       const overlaps = Math.max(originSeq, l.originSeq) < Math.min(destSeq, l.destSeq);
       return overlaps && l.seats.some((s) => seats.includes(s));
     });
@@ -120,49 +110,6 @@ export async function createRemoteSeatLock({
   });
 
   return lockId;
-}
-
-// Long-lived seat hold for a CONFIRMED booking. A passenger may only list their
-// own bookings (firestore.rules), so confirmed seats would otherwise look free
-// to every other passenger. This hold — visible to all signed-in clients via
-// the seatLocks listener — keeps the seats blocked until the trip departs.
-// lockId is deterministic ("HOLD-" + bookingId) so cancel can release it
-// without storing an extra id on the booking doc (rules forbid extra keys).
-// expiresAtMillis should be the trip departure time; falls back to +24h.
-export async function createBookingHoldLock({
-  tripId,
-  seats,
-  originSeq,
-  destSeq,
-  userId,
-  bookingId,
-  expiresAtMillis,
-}) {
-  const departure = Number(expiresAtMillis);
-  const expiresAt = Timestamp.fromMillis(
-    departure > Date.now() ? departure : Date.now() + 24 * 60 * 60 * 1000,
-  );
-  return createRemoteSeatLock({
-    tripId,
-    seats,
-    originSeq,
-    destSeq,
-    userId,
-    lockId: "HOLD-" + bookingId,
-    expiresAt,
-    ignoreUserId: userId,
-  });
-}
-
-// Best-effort release of a booking hold (passenger cancelled). A missing doc is
-// fine; an unreleased hold self-expires at trip departure.
-export async function releaseBookingHoldLock(bookingId) {
-  if (!bookingId) return;
-  try {
-    await deleteDoc(doc(db, SEAT_LOCK_COLLECTION, "HOLD-" + bookingId));
-  } catch (error) {
-    console.warn("Could not release booking hold lock", bookingId, error);
-  }
 }
 
 // Best-effort release (payment done / user left checkout / timer expired).
