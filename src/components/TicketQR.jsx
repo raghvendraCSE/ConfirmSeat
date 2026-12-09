@@ -1,0 +1,114 @@
+// ConfirmSeat — real QR-code ticket (qrcode package, MIT).
+// The QR encodes real booking data so a conductor can verify the ticket:
+// booking id, route, date, seats, passenger and fare. Download saves the QR
+// as a PNG; Share uses the Web Share API with a clipboard fallback.
+import React, { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
+
+export function ticketQrPayload(booking) {
+  return JSON.stringify({
+    v: 1,
+    app: "ConfirmSeat",
+    id: booking.id,
+    route: `${booking.originId}->${booking.destinationId}`,
+    date: booking.bookingTime,
+    seats: booking.seats,
+    name: booking.passengerName,
+    fare: booking.totalFare,
+    advance: booking.advancePaid,
+  });
+}
+
+export default function TicketQR({ booking, size = 200, t }) {
+  const canvasRef = useRef(null);
+  const [qrError, setQrError] = useState("");
+  const [shared, setShared] = useState(false);
+
+  const payload = ticketQrPayload(booking);
+
+  useEffect(() => {
+    let cancelled = false;
+    setQrError("");
+    if (canvasRef.current) {
+      QRCode.toCanvas(canvasRef.current, payload, {
+        width: size,
+        margin: 1,
+        color: { dark: "#0F172A", light: "#FFFFFF" },
+      }).catch(() => {
+        if (!cancelled) setQrError("QR unavailable");
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [payload, size]);
+
+  const downloadQr = () => {
+    if (!canvasRef.current) return;
+    const a = document.createElement("a");
+    a.href = canvasRef.current.toDataURL("image/png");
+    a.download = `${booking.id}-ticket-qr.png`;
+    a.click();
+  };
+
+  const shareTicket = async () => {
+    const text =
+      `ConfirmSeat ticket ${booking.id} — ${booking.originId} to ` +
+      `${booking.destinationId}, seats ${booking.seats.join(", ")}, ` +
+      `passenger ${booking.passengerName}.`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "ConfirmSeat Ticket", text });
+        return;
+      } catch {
+        return; // user dismissed the share sheet
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setShared(true);
+      setTimeout(() => setShared(false), 2500);
+    } catch {
+      // clipboard unavailable — nothing more we can do
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-center">
+      <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
+        {qrError ? (
+          <div className="w-24 h-24 flex items-center justify-center text-slate-400">
+            <i className="fa-solid fa-qrcode text-6xl"></i>
+          </div>
+        ) : (
+          <canvas ref={canvasRef} width={size} height={size} />
+        )}
+        <div className="text-[9px] font-mono text-slate-400 mt-1 text-center">
+          {t ? t("ticket.qrTitle") : "Conductor Scan"}
+        </div>
+      </div>
+      <div className="flex gap-2 mt-3">
+        <button
+          onClick={downloadQr}
+          className="text-xs font-bold bg-[#008CFF] text-white px-3 py-2 rounded-lg hover:bg-[#0072E6] flex items-center gap-1.5"
+        >
+          <i className="fa-solid fa-download"></i>
+          {t ? t("ticket.download") : "Download QR"}
+        </button>
+        <button
+          onClick={shareTicket}
+          className="text-xs font-bold bg-slate-100 text-slate-700 px-3 py-2 rounded-lg hover:bg-slate-200 flex items-center gap-1.5"
+        >
+          <i className="fa-solid fa-share-nodes"></i>
+          {shared
+            ? t
+              ? t("ticket.copied")
+              : "Copied!"
+            : t
+              ? t("ticket.share")
+              : "Share Ticket"}
+        </button>
+      </div>
+    </div>
+  );
+}

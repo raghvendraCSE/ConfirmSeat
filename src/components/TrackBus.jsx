@@ -1,0 +1,305 @@
+// ConfirmSeat — Track Bus screen (Leaflet + OpenStreetMap, free, no key).
+// Leaflet is lazy-loaded from the unpkg CDN the first time this screen
+// opens (keeps the first paint fast); this component waits for window.L
+// before creating the map. The bus position comes from
+// fetchLiveBusPosition() when a real GPS feed exists, otherwise from the
+// DEMO simulator in src/lib/tracking.js — the screen always says so.
+import React, { useEffect, useRef, useState } from "react";
+import { AUTHORIZED_STOPS } from "../data/seedData.js";
+import {
+  coordsForStop,
+  routePolyline,
+  fetchLiveBusPosition,
+  simulateBusPosition,
+} from "../lib/tracking.js";
+
+function stopShortName(stop) {
+  return stop ? stop.name.split("(")[0].trim() : "";
+}
+
+// Inject Leaflet CSS + JS once, on demand (first Track Bus open only).
+let leafletLoading = false;
+function ensureLeaflet() {
+  if (typeof document === "undefined" || window.L || leafletLoading) return;
+  leafletLoading = true;
+  const css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+  document.head.appendChild(css);
+  const js = document.createElement("script");
+  js.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+  js.async = true;
+  js.onerror = () => {
+    leafletLoading = false; // allow a later retry
+  };
+  document.head.appendChild(js);
+}
+
+export default function TrackBus({ trips, preselectTrip, onBack, t }) {
+  const mapElRef = useRef(null);
+  const mapRef = useRef(null);
+  const busMarkerRef = useRef(null);
+  const [selectedTrip, setSelectedTrip] = useState(preselectTrip || null);
+  const [position, setPosition] = useState(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [liveGps, setLiveGps] = useState(false);
+
+  useEffect(() => {
+    if (preselectTrip) setSelectedTrip(preselectTrip);
+  }, [preselectTrip]);
+
+  const upcomingTrips = (trips || [])
+    .filter((tr) => tr.status === "SCHEDULED")
+    .filter((tr) => !tr.date || tr.date >= new Date().toISOString().slice(0, 10))
+    .slice(0, 12);
+
+  // Create the map once a trip is selected.
+  useEffect(() => {
+    if (!selectedTrip || !mapElRef.current) return;
+    ensureLeaflet();
+    let cancelled = false;
+    let tries = 0;
+    const init = () => {
+      if (cancelled) return;
+      if (!window.L) {
+        tries += 1;
+        if (tries < 25) setTimeout(init, 200); // wait up to ~5s for CDN
+        return;
+      }
+      const L = window.L;
+      const polyline = routePolyline(
+        selectedTrip.originId,
+        selectedTrip.destinationId,
+      );
+      const map = L.map(mapElRef.current).setView(polyline[0], 8);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 18,
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      }).addTo(map);
+      L.polyline(polyline, { color: "#008CFF", weight: 4 }).addTo(map);
+      const origin = AUTHORIZED_STOPS.find((s) => s.id === selectedTrip.originId);
+      const dest = AUTHORIZED_STOPS.find((s) => s.id === selectedTrip.destinationId);
+      AUTHORIZED_STOPS.filter((s) => {
+        if (!origin || !dest) return false;
+        return (
+          s.sequence >= Math.min(origin.sequence, dest.sequence) &&
+          s.sequence <= Math.max(origin.sequence, dest.sequence)
+        );
+      }).forEach((s) => {
+        L.circleMarker(coordsForStop(s.id), {
+          radius: 6,
+          color: "#0F172A",
+          weight: 2,
+          fillColor: "#FFFFFF",
+          fillOpacity: 1,
+        })
+          .addTo(map)
+          .bindTooltip(`${s.sequence}. ${stopShortName(s)} (${s.km} km)`);
+      });
+      const busIcon = L.divIcon({
+        className: "track-bus-icon",
+        html: '<div style="background:#008CFF;color:#fff;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.35);font-size:15px;"><i class="fa-solid fa-bus"></i></div>',
+        iconSize: [34, 34],
+        iconAnchor: [17, 17],
+      });
+      busMarkerRef.current = L.marker(polyline[0], { icon: busIcon }).addTo(map);
+      map.fitBounds(L.latLngBounds(polyline).pad(0.15));
+      mapRef.current = map;
+      setMapReady(true);
+    };
+    init();
+    return () => {
+      cancelled = true;
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        busMarkerRef.current = null;
+        setMapReady(false);
+      }
+    };
+  }, [selectedTrip]);
+
+  // Update the bus position every 5 seconds (live GPS when available, else demo).
+  useEffect(() => {
+    if (!selectedTrip) return;
+    let cancelled = false;
+    const update = async () => {
+      const live = await fetchLiveBusPosition(selectedTrip.id).catch(() => null);
+      if (cancelled) return;
+      if (live && live.lat && live.lng) {
+        setLiveGps(true);
+        const sim = simulateBusPosition(selectedTrip);
+        setPosition({ ...sim, lat: live.lat, lng: live.lng });
+      } else {
+        setLiveGps(false);
+        setPosition(simulateBusPosition(selectedTrip));
+      }
+    };
+    update();
+    const timer = setInterval(update, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [selectedTrip]);
+
+  // Move the marker when the position changes.
+  useEffect(() => {
+    if (position && busMarkerRef.current) {
+      busMarkerRef.current.setLatLng([position.lat, position.lng]);
+    }
+  }, [position]);
+
+  const origin = selectedTrip
+    ? AUTHORIZED_STOPS.find((s) => s.id === selectedTrip.originId)
+    : null;
+  const dest = selectedTrip
+    ? AUTHORIZED_STOPS.find((s) => s.id === selectedTrip.destinationId)
+    : null;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <button
+          onClick={onBack}
+          className="text-xs font-bold text-slate-600 hover:text-brand-navy flex items-center"
+        >
+          <i className="fa-solid fa-chevron-left mr-1"></i>
+          {t ? t("seats.back").replace("Back to Trip Results", "Back") : "Back"}
+        </button>
+        <span className="text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-full">
+          <i className="fa-solid fa-flask mr-1"></i>
+          {liveGps ? "LIVE GPS" : "DEMO — live GPS pending"}
+        </span>
+      </div>
+
+      <div>
+        <h2 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] flex items-center gap-2">
+          <i className="fa-solid fa-location-dot text-[#008CFF]"></i>
+          {t ? t("track.title") : "Track Your Bus — Live"}
+        </h2>
+        <p className="text-xs text-slate-500 mt-1 max-w-2xl">
+          {t ? t("track.demo") : ""}
+        </p>
+      </div>
+
+      {!selectedTrip ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6">
+          <h3 className="font-bold text-brand-navy mb-3">
+            {t ? t("track.pickTrip") : "Choose a trip to track"}
+          </h3>
+          {upcomingTrips.length === 0 ? (
+            <p className="text-sm text-slate-500">
+              {t ? t("track.noTrips") : "No scheduled trips to track right now."}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {upcomingTrips.map((tr) => (
+                <button
+                  key={tr.id}
+                  onClick={() => setSelectedTrip(tr)}
+                  className="text-left bg-slate-50 hover:bg-[#EAF4FF] border border-slate-200 hover:border-[#008CFF] rounded-xl p-4 transition-colors"
+                >
+                  <div className="font-bold text-sm text-[#0F172A]">
+                    {tr.operatorName} ({tr.regNo})
+                  </div>
+                  <div className="text-xs text-slate-500 mt-1">
+                    {stopShortName(AUTHORIZED_STOPS.find((s) => s.id === tr.originId))}{" "}
+                    →{" "}
+                    {stopShortName(AUTHORIZED_STOPS.find((s) => s.id === tr.destinationId))}
+                  </div>
+                  <div className="text-xs font-semibold text-[#008CFF] mt-1">
+                    {tr.date} • {tr.departureTime} → {tr.estimatedArrivalTime}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="font-extrabold text-[#0F172A]">
+                  {selectedTrip.operatorName} ({selectedTrip.regNo})
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  {stopShortName(origin)} → {stopShortName(dest)} •{" "}
+                  {selectedTrip.date} • {selectedTrip.departureTime} →{" "}
+                  {selectedTrip.estimatedArrivalTime}
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedTrip(null)}
+                className="text-xs font-bold text-[#008CFF] border border-[#008CFF]/40 rounded-lg px-3 py-2 hover:bg-[#EAF4FF]"
+              >
+                {t ? t("track.pickTrip") : "Choose a trip to track"}
+              </button>
+            </div>
+
+            {position && (
+              <div className="mt-4">
+                <div className="flex justify-between text-xs font-bold text-slate-600 mb-1.5">
+                  <span>
+                    {selectedTrip.departureTime} {t ? t("track.departed") : "Departed"}
+                  </span>
+                  <span className="text-[#008CFF]">
+                    {Math.round(position.progress * 100)}% •{" "}
+                    {t ? t("track.progress") : "Journey progress"}
+                  </span>
+                  <span>
+                    {selectedTrip.estimatedArrivalTime}{" "}
+                    {t ? t("track.arrival") : "Arrival"}
+                  </span>
+                </div>
+                <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#008CFF] rounded-full transition-all duration-1000"
+                    style={{ width: `${Math.round(position.progress * 100)}%` }}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-x-6 gap-y-1 mt-3 text-sm">
+                  <span className="text-slate-600">
+                    <strong className="text-[#0F172A]">
+                      {t ? t("track.nextStop") : "Next stop:"}
+                    </strong>{" "}
+                    {position.status === "ARRIVED"
+                      ? t
+                        ? t("track.arrived")
+                        : "Arrived at destination"
+                      : stopShortName(position.nextStop)}
+                  </span>
+                  <span className="text-slate-600">
+                    <strong className="text-[#0F172A]">
+                      {t ? t("track.eta") : "ETA:"}
+                    </strong>{" "}
+                    {position.status === "ARRIVED"
+                      ? "—"
+                      : position.status === "NOT_STARTED"
+                        ? t
+                          ? t("track.notStarted")
+                          : "Bus has not departed yet"
+                        : `${position.etaMinutes} min`}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div
+            ref={mapElRef}
+            className="w-full rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
+            style={{ height: 420, background: "#EAF4FF", zIndex: 0 }}
+          />
+          {!mapReady && (
+            <p className="text-xs text-slate-400 text-center -mt-2">
+              {t ? t("track.mapLoading") : "Loading map…"}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
