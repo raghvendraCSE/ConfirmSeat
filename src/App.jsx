@@ -78,34 +78,8 @@ function App() {
   // OPERATOR_DASH, ADMIN_DASH, TESTS, POLICIES
 
   // Global Data State
-  const [vehicles, setVehicles] = useState(() => {
-    try {
-      const savedVehicles = JSON.parse(
-        localStorage.getItem("confirmseat_operator_vehicles") || "[]",
-      );
-      const demoVehicleIds = new Set(["VEH-101", "VEH-102", "VEH-103"]);
-      return [
-        ...INITIAL_VEHICLES,
-        ...savedVehicles.filter((v) => !demoVehicleIds.has(v?.id)),
-      ];
-    } catch {
-      return INITIAL_VEHICLES;
-    }
-  });
-  const [trips, setTrips] = useState(() => {
-    try {
-      const savedTrips = JSON.parse(
-        localStorage.getItem("confirmseat_operator_trips") || "[]",
-      );
-      const demoTripIds = new Set(["TRIP-301", "TRIP-302", "TRIP-303"]);
-      return [
-        ...INITIAL_TRIPS,
-        ...savedTrips.filter((t) => !demoTripIds.has(t?.id)),
-      ];
-    } catch {
-      return INITIAL_TRIPS;
-    }
-  });
+  const [vehicles, setVehicles] = useState(INITIAL_VEHICLES);
+  const [trips, setTrips] = useState(INITIAL_TRIPS);
   const [firestoreDataLoading, setFirestoreDataLoading] = useState(true);
   const [firestoreDataError, setFirestoreDataError] = useState("");
   // Prevent rapid double-submission while Firestore is saving a trip.
@@ -142,27 +116,10 @@ function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const [bookings, setBookings] = useState(() => {
-    try {
-      return (
-        (JSON.parse(localStorage.getItem("confirmseat_bookings") || "null") || INITIAL_BOOKINGS)
-          .filter((b) => !["CS-BKG-8812", "CS-BKG-9921"].includes(b?.id))
-      );
-    } catch {
-      return INITIAL_BOOKINGS;
-    }
-  });
+  const [bookings, setBookings] = useState([]);
   const [seatLocks, setSeatLocks] = useState([]); // [{ tripId, seats: [], originSeq, destSeq, expiresAt, lockId }]
   const [auditLogs, setAuditLogs] = useState([]);
-  const [supportTickets, setSupportTickets] = useState(() => {
-    try {
-      return JSON.parse(
-        localStorage.getItem("confirmseat_support_tickets") || "[]",
-      );
-    } catch {
-      return [];
-    }
-  });
+  const [supportTickets, setSupportTickets] = useState([]);
   const [supportForm, setSupportForm] = useState({
     category: "Booking problem",
     priority: "Normal",
@@ -171,77 +128,13 @@ function App() {
     bookingId: "",
   });
   const [supportFilter, setSupportFilter] = useState("ALL");
-  const [sosIncidents, setSosIncidents] = useState(() => {
-    try {
-      return JSON.parse(
-        localStorage.getItem("confirmseat_sos_incidents") || "[]",
-      );
-    } catch {
-      return [];
-    }
-  });
+  const [sosIncidents, setSosIncidents] = useState([]);
   const [sosForm, setSosForm] = useState({
     type: "Safety concern",
     description: "",
     tripId: "",
     location: "",
   });
-  // Browser-local persistence for this prototype. This does NOT sync users/devices;
-  // production needs Firestore plus server-enforced authorization and transactions.
-  useEffect(() => {
-    try {
-      localStorage.setItem("confirmseat_bookings", JSON.stringify(bookings));
-    } catch (e) {
-      console.warn("Could not persist bookings locally", e);
-    }
-  }, [bookings]);
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        "confirmseat_support_tickets",
-        JSON.stringify(supportTickets),
-      );
-    } catch (e) {
-      console.warn("Could not persist support tickets locally", e);
-    }
-  }, [supportTickets]);
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        "confirmseat_sos_incidents",
-        JSON.stringify(sosIncidents),
-      );
-    } catch (e) {
-      console.warn("Could not persist SOS incidents locally", e);
-    }
-  }, [sosIncidents]);
-  useEffect(() => {
-    try {
-      const extras = vehicles.filter(
-        (v) => !INITIAL_VEHICLES.some((seed) => seed.id === v.id),
-      );
-      localStorage.setItem(
-        "confirmseat_operator_vehicles",
-        JSON.stringify(extras),
-      );
-    } catch (e) {
-      console.warn("Could not persist vehicles locally", e);
-    }
-  }, [vehicles]);
-  useEffect(() => {
-    try {
-      const extras = trips.filter(
-        (t) => !INITIAL_TRIPS.some((seed) => seed.id === t.id),
-      );
-      localStorage.setItem(
-        "confirmseat_operator_trips",
-        JSON.stringify(extras),
-      );
-    } catch (e) {
-      console.warn("Could not persist trips locally", e);
-    }
-  }, [trips]);
-
   useEffect(() => {
     if (!currentUser?.id || !cloudReadyRef.current) return;
     const extras = trips.filter((t) => !INITIAL_TRIPS.some((seed) => seed.id === t.id));
@@ -323,7 +216,7 @@ function App() {
       unsubscribeTrips();
       unsubscribeVehicles();
     };
-  }, []);
+  }, [currentUser?.id]);
 
   // Cloud migration and cross-device synchronization for legacy app collections.
   const cloudReadyRef = useRef(false);
@@ -333,6 +226,8 @@ function App() {
     if (!currentUser?.id) {
       cloudReadyRef.current = false;
       cloudDataStartedRef.current = "";
+      setBookings([]); setSupportTickets([]); setSosIncidents([]);
+      setSettingsPrefs({ bookingUpdates: true, productAnnouncements: false });
       return undefined;
     }
     let active = true;
@@ -352,8 +247,14 @@ function App() {
           setSettingsPrefs((previous) => ({ ...previous, ...cloudSettings }));
         }
         if (!active) return;
-        if (result.imported) {
-          console.info(`ConfirmSeat cloud migration: ${result.imported} imported, ${result.skipped} already in cloud.`);
+        if (result.imported || result.skipped || result.rejected) {
+          console.info("ConfirmSeat cloud migration result:", result);
+        }
+        if (result.complete === false) {
+          throw new Error(`Legacy migration incomplete: ${result.rejected} record(s) could not be imported. Local recovery data has been retained.`);
+        }
+        if (result.settingsSkipped) {
+          console.warn("Legacy browser-wide settings were not assigned to this account because their owner cannot be verified.");
         }
         const subscribe = (name, setter) => subscribeCloudCollection(
           name,
@@ -371,9 +272,8 @@ function App() {
           subscribe("sosIncidents", setSosIncidents),
         ];
         cloudReadyRef.current = true;
-        // Local user metadata is retained as a UI cache; cloud user profiles are authoritative.
         if (currentUser.role === "ADMIN") {
-          unsubscribers.push(subscribe("users", setLocalUsers));
+          unsubscribers.push(subscribe("users", () => {}));
         }
       } catch (error) {
         console.error("ConfirmSeat legacy migration failed:", error);
@@ -488,15 +388,7 @@ function App() {
       cancelled = true;
     };
   }, [currentUser?.id]);
-  // Keep the operator-request list reactive. Reading localStorage directly in JSX
-  // does not trigger a React render when signup writes a new request.
-  const [localUsers, setLocalUsers] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("confirmseat_users") || "[]");
-    } catch {
-      return [];
-    }
-  });
+  // Operator requests are sourced from Firestore only.
   const [firestoreOperatorRequests, setFirestoreOperatorRequests] = useState(
     [],
   );
@@ -535,34 +427,6 @@ function App() {
     );
     return unsubscribe;
   }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
-  const persistLocalUsers = (nextUsers) => {
-    try {
-      localStorage.setItem("confirmseat_users", JSON.stringify(nextUsers));
-      setLocalUsers(nextUsers);
-      window.dispatchEvent(new Event("confirmseat-users-updated"));
-    } catch (error) {
-      console.error("Could not save ConfirmSeat user metadata:", error);
-      throw error;
-    }
-  };
-  useEffect(() => {
-    const refreshUsers = () => {
-      try {
-        setLocalUsers(
-          JSON.parse(localStorage.getItem("confirmseat_users") || "[]"),
-        );
-      } catch {
-        setLocalUsers([]);
-      }
-    };
-    window.addEventListener("confirmseat-users-updated", refreshUsers);
-    window.addEventListener("storage", refreshUsers);
-    refreshUsers();
-    return () => {
-      window.removeEventListener("confirmseat-users-updated", refreshUsers);
-      window.removeEventListener("storage", refreshUsers);
-    };
-  }, []);
   const [authMode, setAuthMode] = useState("login");
   const [authPurpose, setAuthPurpose] = useState("PASSENGER"); // PASSENGER or OPERATOR
   const [authForm, setAuthForm] = useState({
@@ -572,26 +436,8 @@ function App() {
     password: "",
     confirmPassword: "",
   });
-  const [profileForm, setProfileForm] = useState(() => {
-    try {
-      const u = JSON.parse(
-        localStorage.getItem("confirmseat_session") || "null",
-      );
-      return { fullName: u?.fullName || "", phone: u?.phone || "" };
-    } catch {
-      return { fullName: "", phone: "" };
-    }
-  });
-  const [profilePhoto, setProfilePhoto] = useState(() => {
-    try {
-      return (
-        JSON.parse(localStorage.getItem("confirmseat_session") || "null")
-          ?.profilePhoto || ""
-      );
-    } catch {
-      return "";
-    }
-  });
+  const [profileForm, setProfileForm] = useState({ fullName: "", phone: "" });
+  const [profilePhoto, setProfilePhoto] = useState("");
   // Keep the displayed photo tied to the currently signed-in account.
   // Without this sync, React can retain the previous account's photo after switching IDs.
   useEffect(() => {
@@ -624,22 +470,6 @@ function App() {
         phone: savedProfile.phone,
         profilePhoto: savedProfile.profilePhoto,
       };
-      localStorage.setItem("confirmseat_session", JSON.stringify(updatedUser));
-
-      // Keep local demo metadata compatible with the rest of the existing app.
-      try {
-        const users = JSON.parse(
-          localStorage.getItem("confirmseat_users") || "[]",
-        );
-        persistLocalUsers(
-          users.map((u) =>
-            u.id === currentUser.id ? { ...u, ...updatedUser } : u,
-          ),
-        );
-      } catch (storageError) {
-        console.warn("Could not update local profile metadata:", storageError);
-      }
-
       setCurrentUser(updatedUser);
       setProfilePhoto(photoURL);
       showToast("Profile photo uploaded and saved successfully.", "success");
@@ -656,31 +486,20 @@ function App() {
   };
   const [showProfileSettings, setShowProfileSettings] = useState(false);
   const [settingsResetBusy, setSettingsResetBusy] = useState(false);
-  const [settingsPrefs, setSettingsPrefs] = useState(() => {
-    try {
-      return {
-        bookingUpdates: true,
-        productAnnouncements: false,
-        ...JSON.parse(localStorage.getItem("confirmseat_settings") || "{}"),
-      };
-    } catch {
-      return { bookingUpdates: true, productAnnouncements: false };
-    }
-  });
+  const [settingsPrefs, setSettingsPrefs] = useState({ bookingUpdates: true, productAnnouncements: false });
   const updateSettingsPref = async (key, value) => {
     const next = { ...settingsPrefs, [key]: value };
     setSettingsPrefs(next);
-    localStorage.setItem("confirmseat_settings", JSON.stringify(next));
     if (currentUser?.id) {
       try {
         await setDoc(doc(db, "userSettings", currentUser.id), { ...next, uid: currentUser.id }, { merge: true });
         showToast("Setting saved to your ConfirmSeat account.", "success");
       } catch (error) {
         console.error("Cloud settings save failed:", error);
-        showToast("Setting saved locally, but cloud sync failed.", "warning");
+        showToast("Could not save this setting to your account. Please retry.", "error");
       }
     } else {
-      showToast("Setting saved on this browser.", "success");
+      showToast("Please sign in to save account settings.", "warning");
     }
   };
   const sendPasswordResetFromProfile = async () => {
@@ -762,7 +581,6 @@ function App() {
 
           try {
             if (!firebaseUser) {
-              localStorage.removeItem("confirmseat_session");
               setCurrentUser(null);
               setCurrentRole("PASSENGER");
               setCurrentView("HOME");
@@ -787,10 +605,16 @@ function App() {
             const uid = firebaseUser.uid;
             const email = (firebaseUser.email || "").toLowerCase();
 
-            // Admin access comes only from the trusted Firestore record.
+            // Admin scope comes only from the trusted Firestore record.
             const adminSnapshot = await getDoc(doc(db, "admins", uid));
-            const isAdmin =
-              adminSnapshot.exists() && adminSnapshot.data().enabled === true;
+            const isAdmin = adminSnapshot.exists() && adminSnapshot.data().enabled === true;
+            const migrationResult = await migrateLegacyBrowserData({
+              id: uid, email, role: isAdmin ? "ADMIN" : "PASSENGER",
+              fullName: firebaseUser.displayName || email.split("@")[0],
+            });
+            if (migrationResult.complete === false) {
+              throw new Error(`Legacy data migration is incomplete (${migrationResult.rejected} records failed). Your browser recovery data has been retained; retry after checking Firestore rules and connectivity.`);
+            }
 
             let operatorApplication = null;
 
@@ -837,10 +661,6 @@ function App() {
                 operatorApplication?.operatorProfile?.businessName || "",
             };
 
-            localStorage.setItem(
-              "confirmseat_session",
-              JSON.stringify(session),
-            );
 
             setCurrentUser(session);
             setCurrentRole(role);
@@ -869,7 +689,6 @@ function App() {
             setCurrentUser(null);
             setCurrentRole("PASSENGER");
             setCurrentView("HOME");
-            localStorage.removeItem("confirmseat_session");
           } finally {
             if (active) {
               setAuthInitializing(false);
@@ -1093,8 +912,6 @@ function App() {
     const email = (firebaseUser.email || pendingVerificationEmail)
       .trim()
       .toLowerCase();
-    const users = JSON.parse(localStorage.getItem("confirmseat_users") || "[]");
-
     // Save the cloud profile when possible; local metadata remains a demo fallback.
     try {
       await saveUserProfile(firebaseUser.uid, {
@@ -1122,9 +939,6 @@ function App() {
         ? { operatorProfile: buildOperatorProfile() }
         : {}),
     };
-    // Profile/role metadata remains local in this demo. Production role
-    // authorization must be enforced with trusted backend claims/rules.
-    persistLocalUsers([...users, user]);
     if (requestedRole === "OPERATOR_PENDING") {
       try {
         await submitOperatorApplication(user.id, {
@@ -1180,7 +994,6 @@ function App() {
       role: requestedRole,
       profilePhoto: "",
     };
-    localStorage.setItem("confirmseat_session", JSON.stringify(session));
     setCurrentUser(session);
     setProfilePhoto("");
     setProfileForm({
@@ -1318,15 +1131,6 @@ function App() {
         return;
       }
       if (opStep === 1) {
-        const known = JSON.parse(
-          localStorage.getItem("confirmseat_users") || "[]",
-        );
-        if (known.some((u) => (u.email || "").trim().toLowerCase() === email)) {
-          setAuthError(
-            "A local profile with this email already exists. Try logging in, or use a different email.",
-          );
-          return;
-        }
       }
       setOpStep(opStep + 1);
       return;
@@ -1348,9 +1152,6 @@ function App() {
 
     setAuthBusy(true);
     try {
-      const users = JSON.parse(
-        localStorage.getItem("confirmseat_users") || "[]",
-      );
       if (authMode === "signup") {
         if (!authForm.fullName.trim()) {
           setAuthError("Enter your full name.");
@@ -1362,12 +1163,6 @@ function App() {
         }
         if (password !== authForm.confirmPassword) {
           setAuthError("Passwords do not match.");
-          return;
-        }
-        if (users.some((u) => (u.email || "").trim().toLowerCase() === email)) {
-          setAuthError(
-            "A local profile with this email already exists. Try logging in, or use a new Firebase account.",
-          );
           return;
         }
         const credential = await createUserWithEmailAndPassword(
@@ -1435,48 +1230,28 @@ function App() {
           );
           return;
         }
-
-        let user = users.find(
-          (u) => (u.email || "").trim().toLowerCase() === email,
-        );
-        if (!user) {
-          // This Firebase account has no local app metadata. Do not infer
-          // operator approval from Firebase authentication alone.
-          user = {
-            id: credential.user.uid,
-            fullName: credential.user.displayName || email.split("@")[0],
-            email,
-            phone: "",
-            role: "PASSENGER",
-            profilePhoto: "",
-            createdAt: new Date().toISOString(),
-          };
-          users.push(user);
-          persistLocalUsers(users);
+        const adminSnapshot = await getDoc(doc(db, "admins", credential.user.uid));
+        const isAdmin = adminSnapshot.exists() && adminSnapshot.data()?.enabled === true;
+        const migrationResult = await migrateLegacyBrowserData({
+          id: credential.user.uid, email, role: isAdmin ? "ADMIN" : "PASSENGER",
+          fullName: credential.user.displayName || email.split("@")[0],
+        });
+        if (migrationResult.complete === false) {
+          await signOut(auth);
+          throw new Error(`Legacy data migration is incomplete (${migrationResult.rejected} records failed). Your local recovery data has been retained; retry after checking Firestore rules and connectivity.`);
         }
+
+        let user = {
+          id: credential.user.uid,
+          fullName: credential.user.displayName || email.split("@")[0],
+          email, phone: "", role: "PASSENGER", profilePhoto: "",
+        };
         let operatorApplication = null;
         try {
           operatorApplication = await getOperatorApplication(
             credential.user.uid,
           );
-          // Recover an application that was saved locally if Firestore was unavailable
-          // immediately after account creation. This works only in the browser that has
-          // the applicant's local metadata; new submissions go straight to Firestore.
-          if (
-            !operatorApplication &&
-            user?.role === "OPERATOR_PENDING" &&
-            user?.operatorProfile
-          ) {
-            await submitOperatorApplication(credential.user.uid, {
-              fullName: user.fullName,
-              email: user.email,
-              phone: user.phone,
-              operatorProfile: user.operatorProfile,
-            });
-            operatorApplication = await getOperatorApplication(
-              credential.user.uid,
-            );
-          }
+
         } catch (applicationReadError) {
           console.error(
             "Could not verify the operator application from Firestore:",
@@ -1491,13 +1266,6 @@ function App() {
 
           return;
         }
-        const adminSnapshot = await getDoc(
-          doc(db, "admins", credential.user.uid),
-        );
-
-        const isAdmin =
-          adminSnapshot.exists() && adminSnapshot.data()?.enabled === true;
-
         const role = isAdmin
           ? "ADMIN"
           : operatorApplication?.status === "APPROVED"
@@ -1514,11 +1282,7 @@ function App() {
                 ? "Your operator request was not approved: " +
                   (operatorApplication.rejectionReason ||
                     "Please contact support to apply again.")
-                : user?.operatorRejection
-                  ? "Your operator request was not approved: " +
-                    user.operatorRejection.reason +
-                    " Contact support to apply again."
-                  : "This account is not approved for operator access. Use Passenger Login or request operator access.",
+                : "This account is not approved for operator access. Use Passenger Login or request operator access.",
           );
           return;
         }
@@ -1529,14 +1293,13 @@ function App() {
           );
           return;
         }
-        // Prefer the cross-device Firestore profile; fall back to local demo data
-        // if Firestore is temporarily unavailable or rules have not been published.
+        // Firestore is the source of truth for the signed-in profile.
         let cloudProfile = null;
         try {
           cloudProfile = await loadUserProfile(credential.user.uid);
         } catch (profileError) {
           console.warn(
-            "Could not load Firestore profile; using local fallback:",
+            "Could not load the Firestore profile:",
             profileError,
           );
         }
@@ -1544,21 +1307,18 @@ function App() {
           id: credential.user.uid,
           fullName:
             cloudProfile?.fullName ||
-            user?.fullName ||
             credential.user.displayName ||
             email.split("@")[0],
           email,
-          phone: cloudProfile?.phone || user?.phone || "",
+          phone: cloudProfile?.phone || "",
           profilePhoto:
             cloudProfile?.photoURL ||
             cloudProfile?.profilePhoto ||
-            user?.profilePhoto ||
             credential.user.photoURL ||
             "",
-          businessName: user?.operatorProfile?.businessName || "",
+          businessName: operatorApplication?.operatorProfile?.businessName || "",
           role,
         };
-        localStorage.setItem("confirmseat_session", JSON.stringify(session));
         setCurrentUser(session);
         setProfilePhoto(session.profilePhoto || "");
         setProfileForm({
@@ -1632,7 +1392,6 @@ function App() {
       console.error("Firebase sign-out failed:", error);
       // Clear the local session as well, so the UI does not remain on the account.
     }
-    localStorage.removeItem("confirmseat_session");
     setCurrentUser(null);
     setProfilePhoto("");
     setProfileForm({ fullName: "", phone: "" });
@@ -1678,25 +1437,6 @@ function App() {
       };
 
       // Update the existing local session only after Firestore succeeds.
-      localStorage.setItem("confirmseat_session", JSON.stringify(updatedUser));
-
-      try {
-        const users = JSON.parse(
-          localStorage.getItem("confirmseat_users") || "[]",
-        );
-
-        localStorage.setItem(
-          "confirmseat_users",
-          JSON.stringify(
-            users.map((user) =>
-              user.id === currentUser.id ? { ...user, ...updatedUser } : user,
-            ),
-          ),
-        );
-      } catch (storageError) {
-        console.warn("Local demo user list was not updated:", storageError);
-      }
-
       setCurrentUser(updatedUser);
       setPassengerDetails((prev) => ({
         ...prev,
@@ -2097,7 +1837,6 @@ function App() {
     };
     const next = [ticket, ...supportTickets];
     setSupportTickets(next);
-    localStorage.setItem("confirmseat_support_tickets", JSON.stringify(next));
     setSupportForm({
       category: "Booking problem",
       priority: "Normal",
@@ -2128,7 +1867,6 @@ function App() {
         : t,
     );
     setSupportTickets(next);
-    localStorage.setItem("confirmseat_support_tickets", JSON.stringify(next));
     setAuditLogs((prev) => [
       {
         id: "LOG-" + Date.now(),
@@ -2172,7 +1910,6 @@ function App() {
     };
     const next = [incident, ...sosIncidents];
     setSosIncidents(next);
-    localStorage.setItem("confirmseat_sos_incidents", JSON.stringify(next));
     setSosForm({
       type: "Safety concern",
       description: "",
@@ -2203,7 +1940,6 @@ function App() {
         : item,
     );
     setSosIncidents(next);
-    localStorage.setItem("confirmseat_sos_incidents", JSON.stringify(next));
     setAuditLogs((prev) => [
       {
         id: "LOG-" + Date.now(),
@@ -2487,29 +2223,7 @@ function App() {
         return;
       }
     }
-    const latest = JSON.parse(
-      localStorage.getItem("confirmseat_users") || "[]",
-    );
-    const stamp = new Date().toISOString();
-    const updated = latest.map((item) => {
-      if (item.id !== u.id) return item;
-      const profile = item.operatorProfile
-        ? {
-            ...item.operatorProfile,
-            status: approved ? "APPROVED" : "REJECTED",
-            reviewedAt: stamp,
-          }
-        : item.operatorProfile;
-      return approved
-        ? { ...item, role: "OPERATOR", operatorProfile: profile }
-        : {
-            ...item,
-            role: "PASSENGER",
-            operatorProfile: profile,
-            operatorRejection: { reason, at: stamp },
-          };
-    });
-    persistLocalUsers(updated);
+    // Operator approval is stored in operatorApplications/{uid}; do not mutate a browser user list.
 
     if (approved && u.operatorProfile?.vehicle) {
       const v = u.operatorProfile.vehicle;
@@ -2536,13 +2250,6 @@ function App() {
         ...prev.filter((x) => x.id !== newVeh.id),
         newVeh,
       ]);
-      const extras = JSON.parse(
-        localStorage.getItem("confirmseat_operator_vehicles") || "[]",
-      );
-      localStorage.setItem(
-        "confirmseat_operator_vehicles",
-        JSON.stringify([...extras.filter((x) => x.id !== newVeh.id), newVeh]),
-      );
     }
 
     setAuditLogs((prev) => [
@@ -2573,31 +2280,6 @@ function App() {
   // Admin Action: Verify Vehicle Document & Approve Vehicle
   const handleAdminVehicleDecision = (vehId, approved) => {
     try {
-      const extras = JSON.parse(
-        localStorage.getItem("confirmseat_operator_vehicles") || "[]",
-      );
-      if (extras.some((x) => x.id === vehId)) {
-        const docState = approved ? "VERIFIED" : "REJECTED";
-        localStorage.setItem(
-          "confirmseat_operator_vehicles",
-          JSON.stringify(
-            extras.map((x) =>
-              x.id === vehId
-                ? {
-                    ...x,
-                    status: approved ? "APPROVED" : "REJECTED",
-                    documents: {
-                      rc: docState,
-                      fitness: docState,
-                      permit: docState,
-                      insurance: docState,
-                    },
-                  }
-                : x,
-            ),
-          ),
-        );
-      }
     } catch {}
     setVehicles((prev) =>
       prev.map((v) => {
@@ -4850,7 +4532,7 @@ function App() {
               )}
             </div>
             <p className="text-xs text-slate-500">
-              Prototype limitation: SOS reports use localStorage and do not
+              SOS reports are stored in your ConfirmSeat Firestore account.
               automatically reach the admin on another device. Production
               requires Firestore, authenticated server-side authorization, and
               an operational monitoring/response process.
@@ -6021,7 +5703,7 @@ function App() {
                     const tripRef = doc(db, "trips", newTrip.id);
                     await setDoc(tripRef, newTrip);
 
-                    // Do not append to React state or localStorage here.
+                    // Do not append to React state here; Firestore is authoritative.
                     // The Firestore onSnapshot listener is the single source of
                     // truth and will add this trip exactly once when it arrives.
 
@@ -6502,20 +6184,10 @@ function App() {
                   Operator Access Requests
                 </h3>
                 <p className="text-xs text-slate-500 mt-1 mb-4">
-                  Review submitted operator details before approving. New
-                  applications are stored in Firestore; legacy local-only
-                  requests may still appear only in this browser.
+                  Review operator applications stored in your ConfirmSeat cloud database.
                 </p>
                 {(() => {
-                  const mergedRequests = [
-                    ...firestoreOperatorRequests,
-                    ...localUsers.filter(
-                      (u) =>
-                        !firestoreOperatorRequests.some(
-                          (remote) => remote.id === u.id,
-                        ),
-                    ),
-                  ];
+                  const mergedRequests = firestoreOperatorRequests;
                   const pending = mergedRequests.filter(
                     (u) => u.role === "OPERATOR_PENDING",
                   );
@@ -7060,7 +6732,7 @@ function App() {
                   </div>
                 )}
                 <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                  Prototype limitation: tickets are stored in localStorage and
+                  Support tickets are stored in your ConfirmSeat Firestore account.
                   will not sync between separate phones or browsers. Use
                   Firestore and strict security rules before launching real
                   customer support.
