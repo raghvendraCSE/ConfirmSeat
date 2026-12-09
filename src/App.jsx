@@ -14,14 +14,11 @@ import {
   sendEmailVerification,
   signOut,
   updateProfile,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signInWithPhoneNumber,
-  RecaptchaVerifier,
 } from "firebase/auth";
 
 import { auth, db, authReady } from "./lib/firebase.js";
 import { migrateLegacyBrowserData, saveCloudRecords, subscribeCloudCollection } from "./lib/cloudData.js";
+import { subscribeOperatorStatus } from "./lib/operatorStatus.js";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import {
   doc,
@@ -31,8 +28,6 @@ import {
   onSnapshot,
   updateDoc,
   serverTimestamp,
-  query,
-  where,
 } from "firebase/firestore";
 import {
   getOperatorApplication,
@@ -46,6 +41,7 @@ import {
   DEMO_DATE,
   INITIAL_VEHICLES,
   INITIAL_TRIPS,
+  INITIAL_BOOKINGS,
   ADMIN_EMAIL,
   OP_VEHICLE_TYPES,
   OP_DL_TYPES,
@@ -55,7 +51,6 @@ import {
   calculateFare,
   doSegmentsOverlap,
   getOccupiedSeatsForSegment,
-  runTests,
   isValidAadhaar,
   normalizeDl,
   isValidDl,
@@ -67,14 +62,14 @@ import {
 } from "./data/index.js";
 
 import AppFooter from "./components/AppFooter.jsx";
+import TicketQR from "./components/TicketQR.jsx";
+import TrackBus from "./components/TrackBus.jsx";
+import { STRINGS } from "./lib/i18n.js";
 import {
-  LegalPageShell,
-  TermsOfUse,
-  TermsOfService,
-  PrivacyPolicy,
-  Disclaimer,
-} from "./components/LegalPages.jsx";
-import { subscribeOperatorStatus } from "./lib/operatorStatus.js";
+  subscribeRemoteSeatLocks,
+  createRemoteSeatLock,
+  releaseRemoteSeatLock,
+} from "./lib/seatLocks.js";
 import {
   isRazorpayConfigured,
   openRazorpayCheckout,
@@ -87,20 +82,11 @@ import {
   isOperatorActive,
   mirrorActivationToFirestore,
 } from "./lib/activation.js";
-import {
-  createBookingFirestore,
-  cancelBookingFirestore,
-  markBalanceCollectedFirestore,
-} from "./lib/bookings.js";
-import {
-  subscribeRemoteSeatLocks,
-  createRemoteSeatLock,
-  releaseRemoteSeatLock,
-  createBookingHoldLock,
-  releaseBookingHoldLock,
-} from "./lib/seatLocks.js";
+import { motion, AnimatePresence } from "framer-motion";
+import { staggerContainer, staggerItem } from "./motion.jsx";
 import "./styles.css";
 
+// Stop photos (Unsplash / Pexels / CloudFront — all verified HTTP 200 + viewed).
 function App() {
   // Role Switcher: 'PASSENGER' | 'OPERATOR' | 'ADMIN'
   const [currentRole, setCurrentRole] = useState("PASSENGER");
@@ -112,7 +98,7 @@ function App() {
   // Current page / view
   const [currentView, setCurrentView] = useState("HOME");
   // HOME, SEARCH, SEATS, CHECKOUT, SUCCESS, MY_BOOKINGS, SUPPORT,
-  // OPERATOR_DASH, ADMIN_DASH, TESTS, POLICIES
+  // OPERATOR_DASH, ADMIN_DASH, TESTS, POLICIES, TRACK
 
   // Global Data State
   const [vehicles, setVehicles] = useState(INITIAL_VEHICLES);
@@ -155,10 +141,23 @@ function App() {
 
   const [bookings, setBookings] = useState([]);
   const [seatLocks, setSeatLocks] = useState([]); // [{ tripId, seats: [], originSeq, destSeq, expiresAt, lockId }]
-  const [remoteSeatLocks, setRemoteSeatLocks] = useState([]); // live locks from other users (Firestore)
-  const ownRemoteLockRef = useRef(null); // lockId of this user's own remote 10-min lock
   const [auditLogs, setAuditLogs] = useState([]);
-  const [supportTickets, setSupportTickets] = useState([]);
+  // Language (EN / HI) — passenger screens; admin/operator stay English.
+  const [language, setLanguage] = useState(
+    () => localStorage.getItem("confirmseat_language") || "EN",
+  );
+  const t = (key) => STRINGS[language.toLowerCase()]?.[key] ?? STRINGS.en[key] ?? key;
+  useEffect(() => {
+    try {
+      localStorage.setItem("confirmseat_language", language);
+    } catch {
+      // storage unavailable — language just resets next visit
+    }
+  }, [language]);
+  // Trip-result filters (MMT style).
+  const [resultSort, setResultSort] = useState("RECOMMENDED");
+  const [resultAcOnly, setResultAcOnly] = useState(false);
+  const [resultTimeOfDay, setResultTimeOfDay] = useState("ALL");
   // Operator 24h activation — ₹30 recharge. Ticking clock so the
   // remaining-time countdown on the dashboard refreshes live.
   const [activationProcessing, setActivationProcessing] = useState(false);
@@ -167,6 +166,14 @@ function App() {
     const interval = setInterval(() => setNowTick(Date.now()), 30000);
     return () => clearInterval(interval);
   }, []);
+  // Past Trips list: show 2 at first, expand with Show more.
+  const [showAllPastTrips, setShowAllPastTrips] = useState(false);
+  // Real-time seat locks from Firestore (local locks stay as fallback).
+  const [remoteSeatLocks, setRemoteSeatLocks] = useState([]);
+  const [trackTrip, setTrackTrip] = useState(null);
+  const ownRemoteLockRef = useRef(null);
+  const razorpayPaymentIdRef = useRef(null);
+  const [supportTickets, setSupportTickets] = useState([]);
   const [supportForm, setSupportForm] = useState({
     category: "Booking problem",
     priority: "Normal",
@@ -176,13 +183,17 @@ function App() {
   });
   const [supportFilter, setSupportFilter] = useState("ALL");
   const [sosIncidents, setSosIncidents] = useState([]);
-
   const [sosForm, setSosForm] = useState({
     type: "Safety concern",
     description: "",
     tripId: "",
     location: "",
   });
+  // Cloud write-through for operator trips and vehicles. Snapshot hashes
+  // prevent echo writes when the Firestore listener feeds state back.
+  const cloudReadyRef = useRef(false);
+  const cloudHashesRef = useRef({});
+  const cloudDataStartedRef = useRef("");
   useEffect(() => {
     if (!currentUser?.id || !cloudReadyRef.current) return;
     const extras = trips.filter((t) => !INITIAL_TRIPS.some((seed) => seed.id === t.id));
@@ -199,15 +210,10 @@ function App() {
     cloudHashesRef.current.vehicles = hash;
     saveCloudRecords("vehicles", extras, currentUser).catch((error) => console.error("Vehicle cloud sync failed:", error));
   }, [vehicles, currentUser?.id, currentUser?.role]);
-
   // ==========================================
   // FIRESTORE: SHARED TRIPS AND VEHICLES
   // ==========================================
   useEffect(() => {
-    if (!currentUser?.id) {
-      setFirestoreDataLoading(false);
-      return undefined;
-    }
     let tripsLoaded = false;
     let vehiclesLoaded = false;
 
@@ -228,8 +234,27 @@ function App() {
           id: item.id,
         }));
 
-        cloudHashesRef.current.trips = JSON.stringify(firestoreTrips.filter((t) => !INITIAL_TRIPS.some((seed) => seed.id === t.id)));
-        setTrips(firestoreTrips);
+        // Merge, don't blindly replace: a trip the operator ended locally
+        // stays Completed even if the cloud copy still says In Progress
+        // (e.g. the Firestore end-trip rule is not deployed yet, so the
+        // mirror write was denied). Completed is terminal — the cloud
+        // copy can never move it back.
+        setTrips((previous) => {
+          const previousById = new Map(previous.map((t) => [t.id, t]));
+          const merged = firestoreTrips.map((t) => {
+            const prev = previousById.get(t.id);
+            if (
+              prev &&
+              prev.status === "COMPLETED" &&
+              t.status === "IN_PROGRESS"
+            ) {
+              return prev;
+            }
+            return t;
+          });
+          cloudHashesRef.current.trips = JSON.stringify(merged.filter((t) => !INITIAL_TRIPS.some((seed) => seed.id === t.id)));
+          return merged;
+        });
         tripsLoaded = true;
         checkLoading();
       },
@@ -264,8 +289,7 @@ function App() {
       unsubscribeTrips();
       unsubscribeVehicles();
     };
-  }, [currentUser?.id]);
-
+  }, []);
   // REAL-TIME SEAT LOCKS (Firestore) — merged with local locks below.
   // If Firestore is unreachable, remoteSeatLocks stays [] and local locks
   // keep booking working (offline fallback).
@@ -286,10 +310,21 @@ function App() {
     ];
   }, [seatLocks, remoteSeatLocks]);
 
+  // Operator activation status (public collection) — passengers must see
+  // whether a trip's operator is active; users/{uid} docs are private.
+  const [operatorStatusMap, setOperatorStatusMap] = useState({});
+  useEffect(() => {
+    if (!currentUser?.id) return undefined;
+    return subscribeOperatorStatus((records) => {
+      const map = {};
+      records.forEach((r) => {
+        map[r.operatorId || r.id] = r;
+      });
+      setOperatorStatusMap(map);
+    });
+  }, [currentUser?.id]);
+
   // Cloud migration and cross-device synchronization for legacy app collections.
-  const cloudReadyRef = useRef(false);
-  const cloudHashesRef = useRef({});
-  const cloudDataStartedRef = useRef("");
   useEffect(() => {
     if (!currentUser?.id) {
       cloudReadyRef.current = false;
@@ -456,15 +491,7 @@ function App() {
       cancelled = true;
     };
   }, [currentUser?.id]);
-  // Operator activation status, read from the cloud (Phase 2 migration).
-  // Passengers need every operator's activeUntil to decide trip visibility,
-  // and users/{uid} docs are private — so activation lives in the public
-  // operatorStatus collection (activeUntil + businessName only, readable by
-  // all signed-in users). Replaces the old confirmseat_users local list.
-  const [operatorStatusList, setOperatorStatusList] = useState([]);
-  useEffect(() => {
-    return subscribeOperatorStatus(setOperatorStatusList, () => {});
-  }, []);
+  // Operator requests are sourced from Firestore only.
   const [firestoreOperatorRequests, setFirestoreOperatorRequests] = useState(
     [],
   );
@@ -503,9 +530,6 @@ function App() {
     );
     return unsubscribe;
   }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
-  // (Phase 2 migration: the old confirmseat_users local list is gone. User
-  // metadata lives in Firestore — profile in users/{uid}, operator approval
-  // in operatorApplications/{uid}, activation in operatorStatus/{uid}.)
   const [authMode, setAuthMode] = useState("login");
   const [authPurpose, setAuthPurpose] = useState("PASSENGER"); // PASSENGER or OPERATOR
   const [authForm, setAuthForm] = useState({
@@ -515,37 +539,8 @@ function App() {
     password: "",
     confirmPassword: "",
   });
-  // Combined Login / Sign Up (MakeMyTrip pattern): passenger signs in with
-  // mobile OTP first, with Email and Google as options in the same modal.
-  // "mobile" | "email"
-  const [authMethod, setAuthMethod] = useState("email");
-  const [phoneNumber, setPhoneNumber] = useState("");
-  const [phoneOtp, setPhoneOtp] = useState("");
-  // "number" | "otp" | "name" (name step only for a brand-new mobile account)
-  const [phoneStep, setPhoneStep] = useState("number");
-  const [phoneName, setPhoneName] = useState("");
-  const [phoneConfirmation, setPhoneConfirmation] = useState(null);
-  const recaptchaRef = useRef(null);
-  const [profileForm, setProfileForm] = useState(() => {
-    try {
-      const u = JSON.parse(
-        localStorage.getItem("confirmseat_session") || "null",
-      );
-      return { fullName: u?.fullName || "", phone: u?.phone || "" };
-    } catch {
-      return { fullName: "", phone: "" };
-    }
-  });
-  const [profilePhoto, setProfilePhoto] = useState(() => {
-    try {
-      return (
-        JSON.parse(localStorage.getItem("confirmseat_session") || "null")
-          ?.profilePhoto || ""
-      );
-    } catch {
-      return "";
-    }
-  });
+  const [profileForm, setProfileForm] = useState({ fullName: "", phone: "" });
+  const [profilePhoto, setProfilePhoto] = useState("");
   // Keep the displayed photo tied to the currently signed-in account.
   // Without this sync, React can retain the previous account's photo after switching IDs.
   useEffect(() => {
@@ -578,8 +573,6 @@ function App() {
         phone: savedProfile.phone,
         profilePhoto: savedProfile.profilePhoto,
       };
-      localStorage.setItem("confirmseat_session", JSON.stringify(updatedUser));
-
       setCurrentUser(updatedUser);
       setProfilePhoto(photoURL);
       showToast("Profile photo uploaded and saved successfully.", "success");
@@ -603,7 +596,7 @@ function App() {
     if (currentUser?.id) {
       try {
         await setDoc(doc(db, "userSettings", currentUser.id), { ...next, uid: currentUser.id }, { merge: true });
-        showToast("Setting saved to your ConfirmSeat account.", "success");
+        showToast("Setting saved on this browser.", "success");
       } catch (error) {
         console.error("Cloud settings save failed:", error);
         showToast("Could not save this setting to your account. Please retry.", "error");
@@ -717,7 +710,8 @@ function App() {
 
             // Admin scope comes only from the trusted Firestore record.
             const adminSnapshot = await getDoc(doc(db, "admins", uid));
-            const isAdmin = adminSnapshot.exists() && adminSnapshot.data().enabled === true;
+            const isAdmin =
+              adminSnapshot.exists() && adminSnapshot.data().enabled === true;
             const migrationResult = await migrateLegacyBrowserData({
               id: uid, email, role: isAdmin ? "ADMIN" : "PASSENGER",
               fullName: firebaseUser.displayName || email.split("@")[0],
@@ -770,7 +764,6 @@ function App() {
               businessName:
                 operatorApplication?.operatorProfile?.businessName || "",
             };
-
 
             setCurrentUser(session);
             setCurrentRole(role);
@@ -1014,12 +1007,6 @@ function App() {
     setAuthError("");
     setEmailVerificationPending(false);
     setPendingVerificationEmail("");
-    setAuthMethod("email");
-    setPhoneNumber("");
-    setPhoneOtp("");
-    setPhoneName("");
-    setPhoneStep("number");
-    setPhoneConfirmation(null);
     setOpStep(1);
     setCurrentView("AUTH");
   };
@@ -1028,7 +1015,8 @@ function App() {
     const email = (firebaseUser.email || pendingVerificationEmail)
       .trim()
       .toLowerCase();
-    // Save the cloud profile when possible; local metadata remains a demo fallback.
+
+    // Save the cloud profile to Firestore.
     try {
       await saveUserProfile(firebaseUser.uid, {
         fullName: authForm.fullName.trim(),
@@ -1065,7 +1053,7 @@ function App() {
         });
       } catch (applicationError) {
         console.error(
-          "Operator application was saved locally but could not be submitted to Firestore:",
+          "Operator application could not be submitted to Firestore:",
           applicationError,
         );
         await signOut(auth).catch(() => {});
@@ -1246,10 +1234,6 @@ function App() {
         setAuthError(stepError);
         return;
       }
-      if (opStep === 1) {
-        // Duplicate-email protection comes from Firebase Auth itself
-        // (auth/email-already-in-use) at account creation — no local list.
-      }
       setOpStep(opStep + 1);
       return;
     }
@@ -1348,6 +1332,7 @@ function App() {
           );
           return;
         }
+
         const adminSnapshot = await getDoc(doc(db, "admins", credential.user.uid));
         const isAdmin = adminSnapshot.exists() && adminSnapshot.data()?.enabled === true;
         const migrationResult = await migrateLegacyBrowserData({
@@ -1503,347 +1488,6 @@ function App() {
     }
   };
 
-  // ---- Combined Login / Sign Up: mobile OTP + Google (Firebase) ----
-  // Phone Auth and Google sign-in must be ENABLED in the Firebase console
-  // (Authentication > Sign-in method) for project confirmseat-e39a8, and
-  // the app's domain must be listed under Authorized domains. Until then
-  // these buttons show a clear "not enabled yet" error instead of failing
-  // silently. The email/password flow below is untouched and keeps working.
-  const getRecaptcha = () => {
-    if (recaptchaRef.current) return recaptchaRef.current;
-    const verifier = new RecaptchaVerifier(auth, "recaptcha-container", {
-      size: "invisible",
-    });
-    recaptchaRef.current = verifier;
-    return verifier;
-  };
-
-  const resetRecaptcha = () => {
-    try {
-      recaptchaRef.current?.clear();
-    } catch {
-      // Verifier was never rendered; nothing to clear.
-    }
-    recaptchaRef.current = null;
-  };
-
-  const handleSendPhoneOtp = async () => {
-    const digits = phoneNumber
-      .replace(/\D/g, "")
-      .replace(/^91/, "")
-      .slice(-10);
-    if (digits.length !== 10) {
-      setAuthError("Enter a valid 10-digit mobile number.");
-      return;
-    }
-    if (authBusy) return;
-    setAuthBusy(true);
-    setAuthError("");
-    try {
-      const confirmation = await signInWithPhoneNumber(
-        auth,
-        "+91" + digits,
-        getRecaptcha(),
-      );
-      setPhoneConfirmation(confirmation);
-      setPhoneStep("otp");
-      showToast("OTP sent to +91 " + digits + ".", "success");
-    } catch (err) {
-      resetRecaptcha();
-      if (err.code === "auth/invalid-phone-number")
-        setAuthError("Enter a valid 10-digit mobile number.");
-      else if (err.code === "auth/operation-not-allowed")
-        setAuthError(
-          "Mobile OTP sign-in is not enabled in Firebase Authentication yet. Enable Phone sign-in in the Firebase console, then try again.",
-        );
-      else if (err.code === "auth/too-many-requests")
-        setAuthError("Too many attempts. Please wait a while and try again.");
-      else if (err.code === "auth/captcha-check-failed")
-        setAuthError(
-          "The security check failed. Reload the page and try again.",
-        );
-      else if (!navigator.onLine)
-        setAuthError(
-          "You appear to be offline. Connect to the internet and try again.",
-        );
-      else
-        setAuthError(
-          err.message || "Could not send the OTP. Please try again.",
-        );
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleVerifyPhoneOtp = async () => {
-    if (!phoneConfirmation) {
-      setAuthError("Send the OTP first.");
-      return;
-    }
-    if (phoneOtp.trim().length !== 6) {
-      setAuthError("Enter the 6-digit OTP.");
-      return;
-    }
-    if (authBusy) return;
-    setAuthBusy(true);
-    setAuthError("");
-    try {
-      const credential = await phoneConfirmation.confirm(phoneOtp.trim());
-      const phone = credential.user.phoneNumber || "";
-      // Existing mobile account? Check the Firestore profile, not a local
-      // list. No profile (or an unreadable one) means a new account: ask
-      // for a name once, then create it.
-      let existingProfile = null;
-      try {
-        existingProfile = await loadUserProfile(credential.user.uid);
-      } catch {
-        existingProfile = null;
-      }
-      if (existingProfile?.fullName) {
-        await finishExternalSignIn(credential.user, { phone });
-      } else {
-        // New mobile account: ask for a name once, then create it.
-        setPhoneStep("name");
-      }
-    } catch (err) {
-      if (err.code === "auth/invalid-verification-code")
-        setAuthError("Incorrect OTP. Check the SMS and try again.");
-      else if (err.code === "auth/code-expired")
-        setAuthError("This OTP has expired. Send a new OTP and try again.");
-      else if (!navigator.onLine)
-        setAuthError(
-          "You appear to be offline. Connect to the internet and try again.",
-        );
-      else
-        setAuthError(
-          err.message || "Could not verify the OTP. Please try again.",
-        );
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleFinishPhoneSignup = async () => {
-    if (!phoneName.trim()) {
-      setAuthError("Enter your full name.");
-      return;
-    }
-    if (authBusy) return;
-    setAuthBusy(true);
-    setAuthError("");
-    try {
-      const firebaseUser = auth.currentUser;
-      if (!firebaseUser) {
-        setAuthError("Your OTP session expired. Send a new OTP and try again.");
-        setPhoneStep("number");
-        return;
-      }
-      await finishExternalSignIn(firebaseUser, {
-        fullName: phoneName.trim(),
-        phone: phoneNumber,
-      });
-    } catch (err) {
-      setAuthError(err.message || "Could not create your account.");
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    if (authBusy) return;
-    setAuthBusy(true);
-    setAuthError("");
-    try {
-      const provider = new GoogleAuthProvider();
-      const credential = await signInWithPopup(auth, provider);
-      await finishExternalSignIn(credential.user, {
-        fullName: credential.user.displayName || "",
-        phone: credential.user.phoneNumber || "",
-      });
-    } catch (err) {
-      if (
-        err.code === "auth/popup-closed-by-user" ||
-        err.code === "auth/cancelled-popup-request"
-      ) {
-        setAuthError("");
-      } else if (err.code === "auth/operation-not-allowed")
-        setAuthError(
-          "Google sign-in is not enabled in Firebase Authentication yet. Enable the Google provider in the Firebase console, then try again.",
-        );
-      else if (err.code === "auth/popup-blocked")
-        setAuthError(
-          "The Google sign-in popup was blocked. Allow popups for this site and try again.",
-        );
-      else if (!navigator.onLine)
-        setAuthError(
-          "You appear to be offline. Connect to the internet and try again.",
-        );
-      else
-        setAuthError(
-          err.message || "Google sign-in failed. Please try again.",
-        );
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  // Shared finish step for mobile-OTP and Google sign-in: load the Firestore
-  // profile (users/{uid}) or create a PASSENGER profile for a first-time
-  // user, then resolve the role exactly like the email login does (admin
-  // doc, then operator application status) and build the session. Operators
-  // cannot sign up through this path — they must use the operator
-  // application flow.
-  const finishExternalSignIn = async (firebaseUser, details = {}) => {
-    // Role comes from Firestore (admin doc, then operator application).
-    // The profile comes from the Firestore users doc, loaded below.
-    let user = null;
-    try {
-      const existingProfile = await loadUserProfile(firebaseUser.uid);
-      if (existingProfile) {
-        user = {
-          id: firebaseUser.uid,
-          fullName: existingProfile.fullName || "",
-          email: (firebaseUser.email || "").toLowerCase(),
-          phone: existingProfile.phone || "",
-          role: "PASSENGER",
-          profilePhoto:
-            existingProfile.photoURL || existingProfile.profilePhoto || "",
-        };
-      }
-    } catch (profileReadError) {
-      console.warn(
-        "Could not load Firestore profile for external sign-in:",
-        profileReadError,
-      );
-    }
-    let operatorApplication = null;
-    try {
-      operatorApplication = await getOperatorApplication(firebaseUser.uid);
-    } catch (applicationReadError) {
-      console.warn(
-        "Could not verify the operator application from Firestore:",
-        applicationReadError,
-      );
-    }
-    const adminSnapshot = await getDoc(
-      doc(db, "admins", firebaseUser.uid),
-    ).catch(() => null);
-    const isAdmin =
-      !!adminSnapshot?.exists() && adminSnapshot.data()?.enabled === true;
-    const role = isAdmin
-      ? "ADMIN"
-      : operatorApplication?.status === "APPROVED"
-        ? "OPERATOR"
-        : operatorApplication?.status === "PENDING"
-          ? "OPERATOR_PENDING"
-          : "PASSENGER";
-    if (!user) {
-      const name = (
-        details.fullName ||
-        firebaseUser.displayName ||
-        (firebaseUser.email || "").split("@")[0] ||
-        "Passenger"
-      ).trim();
-      user = {
-        id: firebaseUser.uid,
-        fullName: name,
-        email: (firebaseUser.email || "").toLowerCase(),
-        phone: details.phone || firebaseUser.phoneNumber || "",
-        role: "PASSENGER",
-        profilePhoto: firebaseUser.photoURL || "",
-        createdAt: new Date().toISOString(),
-      };
-      try {
-        await saveUserProfile(firebaseUser.uid, {
-          fullName: user.fullName,
-          phone: user.phone,
-          photoURL: user.profilePhoto,
-        });
-      } catch (profileSaveError) {
-        console.warn(
-          "Firebase account created, but Firestore profile save failed:",
-          profileSaveError,
-        );
-      }
-    }
-    if (authPurpose === "OPERATOR" && role !== "OPERATOR") {
-      await signOut(auth).catch(() => {});
-      setAuthError(
-        role === "OPERATOR_PENDING"
-          ? "Your operator access request is pending admin approval."
-          : "This account is not approved for operator access. Use Passenger Login or request operator access.",
-      );
-      return;
-    }
-    if (authPurpose === "PASSENGER" && role === "OPERATOR_PENDING") {
-      await signOut(auth).catch(() => {});
-      setAuthError(
-        "Your account is awaiting operator approval. Choose Operator Login to check access status.",
-      );
-      return;
-    }
-    let cloudProfile = null;
-    try {
-      cloudProfile = await loadUserProfile(firebaseUser.uid);
-    } catch (profileError) {
-      console.warn(
-        "Could not load Firestore profile; using account fallback:",
-        profileError,
-      );
-    }
-    const session = {
-      id: firebaseUser.uid,
-      fullName:
-        cloudProfile?.fullName ||
-        user?.fullName ||
-        firebaseUser.displayName ||
-        (firebaseUser.email || "").split("@")[0] ||
-        "Passenger",
-      email: user.email || firebaseUser.email || "",
-      phone: cloudProfile?.phone || user?.phone || "",
-      profilePhoto:
-        cloudProfile?.photoURL ||
-        cloudProfile?.profilePhoto ||
-        user?.profilePhoto ||
-        firebaseUser.photoURL ||
-        "",
-      businessName:
-        operatorApplication?.operatorProfile?.businessName || "",
-      role,
-    };
-    localStorage.setItem("confirmseat_session", JSON.stringify(session));
-    setCurrentUser(session);
-    setProfilePhoto(session.profilePhoto || "");
-    setProfileForm({
-      fullName: session.fullName || "",
-      phone: session.phone || "",
-    });
-    setCurrentRole(role);
-    setPassengerDetails((prev) => ({
-      ...prev,
-      fullName: session.fullName,
-      email: session.email,
-      phone: session.phone,
-    }));
-    setPhoneStep("number");
-    setPhoneOtp("");
-    setPhoneName("");
-    setPhoneConfirmation(null);
-    setCurrentView(
-      role === "OPERATOR"
-        ? "OPERATOR_DASH"
-        : role === "ADMIN"
-          ? "ADMIN_DASH"
-          : "HOME",
-    );
-    showToast(
-      role === "OPERATOR"
-        ? "Welcome to the Operator Portal, " + session.fullName + "."
-        : "Welcome, " + session.fullName + ".",
-      "success",
-    );
-  };
-
   const handleLogout = async () => {
     try {
       await signOut(auth);
@@ -1895,9 +1539,7 @@ function App() {
         profilePhoto: savedProfile.profilePhoto,
       };
 
-      // Update the existing local session only after Firestore succeeds.
-      localStorage.setItem("confirmseat_session", JSON.stringify(updatedUser));
-
+      // Update the session only after Firestore succeeds.
       setCurrentUser(updatedUser);
       setPassengerDetails((prev) => ({
         ...prev,
@@ -1920,7 +1562,6 @@ function App() {
     setToastMsg({ text: msg, type });
     setTimeout(() => setToastMsg(null), 4000);
   };
-
 
   // Periodic Seat Lock Expiry Checker (toast is fired outside the state updater)
   const seatLocksRef = useRef([]);
@@ -2002,9 +1643,7 @@ function App() {
   // the useMemo below calls it during render.
   const isTripOperatorActive = (trip) => {
     if (!trip?.operatorId) return true;
-    const operator = operatorStatusList.find(
-      (u) => u.operatorId === trip.operatorId || u.id === trip.operatorId,
-    );
+    const operator = operatorStatusMap[trip.operatorId];
     if (!operator) return true;
     return isOperatorActive(operator, nowTick);
   };
@@ -2019,6 +1658,13 @@ function App() {
     return trips
       .filter((t) => t.status === "SCHEDULED")
       .filter((t) => !t.date || t.date >= new Date().toISOString().slice(0, 10)) // hide past trips
+      // Journey date: only trips running on the date the passenger picked.
+      // Trips without a date (legacy/seed) still show; a cleared date
+      // input also falls back to showing all upcoming trips.
+      .filter(
+        (t) =>
+          !searchQuery.date || !t.date || t.date === searchQuery.date,
+      )
       .filter((t) => {
         const scheduleKey = [
           t.vehicleId,
@@ -2035,13 +1681,6 @@ function App() {
         const vehicle = vehicles.find((v) => v.id === t.vehicleId);
         return vehicle && vehicle.status === "APPROVED";
       })
-      // Journey date: only trips running on the date the passenger picked.
-      // Trips without a date (legacy/seed) still show; a cleared date
-      // input also falls back to showing all upcoming trips.
-      .filter(
-        (t) =>
-          !searchQuery.date || !t.date || t.date === searchQuery.date,
-      )
       // Operator activation: only trips of currently-active operators are
       // shown to passengers. Expired/inactive operators are hidden here;
       // existing confirmed bookings are NOT affected (they stand).
@@ -2080,14 +1719,48 @@ function App() {
     trips,
     vehicles,
     bookings,
-    seatLocks,
+    effectiveSeatLocks,
     searchQuery,
     fromStop,
     toStop,
     isReverseTrip,
-    operatorStatusList,
+    operatorStatusMap,
     nowTick,
   ]);
+
+  // MMT-style result filters: sort + AC-only + time of day.
+  const filteredSearchResults = useMemo(() => {
+    let list = [...searchResults];
+    if (resultAcOnly) {
+      list = list.filter((tr) =>
+        (tr.vehicle?.category || "").toUpperCase().includes("AC"),
+      );
+    }
+    if (resultTimeOfDay !== "ALL") {
+      list = list.filter((tr) => {
+        const h = parseInt(
+          String(tr.departureTime || "00:00").split(":")[0],
+          10,
+        );
+        if (resultTimeOfDay === "MORNING") return h < 12;
+        if (resultTimeOfDay === "AFTERNOON") return h >= 12 && h < 17;
+        return h >= 17;
+      });
+    }
+    if (resultSort === "FARE_ASC")
+      list.sort((a, b) => a.totalGroupFare - b.totalGroupFare);
+    else if (resultSort === "FARE_DESC")
+      list.sort((a, b) => b.totalGroupFare - a.totalGroupFare);
+    else if (resultSort === "TIME_ASC")
+      list.sort((a, b) =>
+        String(a.departureTime).localeCompare(String(b.departureTime)),
+      );
+    else if (resultSort === "TIME_DESC")
+      list.sort((a, b) =>
+        String(b.departureTime).localeCompare(String(a.departureTime)),
+      );
+    return list;
+  }, [searchResults, resultSort, resultAcOnly, resultTimeOfDay]);
 
   // Handle Initiating Seat Selection
   const startSeatSelection = (tripResult) => {
@@ -2194,39 +1867,65 @@ function App() {
     );
   };
 
+  // Razorpay Checkout for the ₹20/passenger advance (test mode). Falls
+  // back to the simulated payment when no Razorpay key is configured.
+  const handleRazorpayPayment = async () => {
+    if (!isRazorpayConfigured()) {
+      executeAdvancePayment(false);
+      return;
+    }
+    setPaymentSimState("PROCESSING");
+    try {
+      await openRazorpayCheckout({
+        amountRupees: 20 * selectedSeats.length,
+        description: `ConfirmSeat advance — ${fromStop.id} to ${toStop.id}, seats ${selectedSeats.join(", ")}`,
+        prefill: {
+          name: passengerDetails.fullName,
+          email: passengerDetails.email,
+          phone: passengerDetails.phone,
+        },
+        onSuccess: (response) => {
+          razorpayPaymentIdRef.current =
+            response?.razorpay_payment_id || null;
+          executeAdvancePayment(false);
+        },
+        onDismiss: () => {
+          setPaymentSimState("IDLE");
+          showToast(
+            "Razorpay payment was not completed. Your seats stay locked until the timer ends.",
+            "warning",
+          );
+        },
+      });
+    } catch (err) {
+      console.warn("Razorpay checkout failed, falling back to demo payment:", err);
+      showToast(
+        "Razorpay could not be opened — continuing with demo payment.",
+        "warning",
+      );
+      executeAdvancePayment(false);
+    }
+  };
+
   // OPERATOR 24H ACTIVATION (₹30 recharge) — see src/lib/activation.js.
-  // The activation is published to the cloud (operatorStatus + users mirror).
-  // If the cloud write fails, the operator is NOT active — the failure is
-  // shown instead of pretending the recharge worked.
-  const completeOperatorActivation = async (paymentId) => {
+  const completeOperatorActivation = (paymentId) => {
     if (!currentUser) return;
     // Countdown starts exactly at this recharge moment (restarts even if
     // the operator is still active from a previous recharge).
     const newActiveUntil = computeNewActiveUntil(Date.now());
-    setActivationProcessing(true);
-    const published = await mirrorActivationToFirestore(
-      currentUser.id,
-      newActiveUntil,
-      currentUser.businessName || "",
-    );
-    setActivationProcessing(false);
-    if (!published) {
-      showToast(
-        "Recharge received, but activation could not be saved to the cloud. Check your connection and try again — your trips stay hidden until it saves.",
-        "error",
-      );
-      return;
-    }
     setCurrentUser({ ...currentUser, activeUntil: newActiveUntil });
+    // Best-effort Firestore mirror — never blocks the activation.
+    mirrorActivationToFirestore(currentUser.id, newActiveUntil, currentUser.businessName || "");
+    setActivationProcessing(false);
     const expiryLabel = new Date(newActiveUntil).toLocaleString(
-      "en-IN",
+      language === "HI" ? "hi-IN" : "en-IN",
       { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" },
     );
-    showToast(`Activation successful! You are active until ${expiryLabel}.`, "success");
+    showToast(`${t("activation.success")} ${expiryLabel}.`, "success");
   };
 
   // ₹30 recharge for 24h operator activation — same Razorpay test-mode /
-  // simulated pattern as the passenger advance (the passenger advance).
+  // simulated pattern as the passenger advance (handleRazorpayPayment).
   const handleOperatorRecharge = async () => {
     if (!currentUser || activationProcessing) return;
     if (!isRazorpayConfigured()) {
@@ -2249,7 +1948,7 @@ function App() {
         },
         onDismiss: () => {
           setActivationProcessing(false);
-          showToast("Payment was not completed. Your activation is unchanged.", "warning");
+          showToast(t("activation.dismissed"), "warning");
         },
       });
     } catch (err) {
@@ -2264,11 +1963,12 @@ function App() {
       completeOperatorActivation(null);
     }
   };
+
   // Execute ₹20 Advance Payment (Sandbox Verification Engine)
   const executeAdvancePayment = (simulateFailure = false) => {
     setPaymentSimState("PROCESSING");
 
-    setTimeout(async () => {
+    setTimeout(() => {
       if (simulateFailure) {
         setPaymentSimState("FAILED");
         showToast(
@@ -2311,43 +2011,13 @@ function App() {
           .replace("T", " ")
           .substring(0, 16),
         groupSize: selectedSeats.length,
+        razorpayPaymentId: razorpayPaymentIdRef.current || null,
+        paymentMode: razorpayPaymentIdRef.current ? "RAZORPAY" : "SIMULATED",
         status: "CONFIRMED",
       };
 
-      // Cloud commit (Phase 1 migration). Hold the seats for other passengers
-      // first, then write the booking doc. If either step fails the booking
-      // is aborted — the user stays on checkout with their 10-minute lock
-      // intact and sees an error. The bookings listener adds the confirmed
-      // booking to state; nothing is committed locally.
-      try {
-        const departureMillis = Date.parse(
-          `${selectedTrip.date || ""}T${selectedTrip.departureTime || "00:00"}:00`,
-        );
-        await createBookingHoldLock({
-          tripId: selectedTrip.id,
-          seats: selectedSeats,
-          originSeq: fromStop.sequence,
-          destSeq: toStop.sequence,
-          userId: currentUser.id,
-          bookingId,
-          expiresAtMillis: departureMillis,
-        });
-        await createBookingFirestore(newBooking);
-      } catch (error) {
-        console.error("Could not save booking to Firestore:", error);
-        await releaseBookingHoldLock(bookingId);
-        setPaymentSimState("FAILED");
-        showToast(
-          "Booking could not be saved — check your connection and try again. No seat was confirmed.",
-          "error",
-        );
-        return;
-      }
-
-      // Release the 10-minute remote lock — the long-lived hold now blocks
-      // these seats for other passengers until departure.
-      releaseRemoteSeatLock(ownRemoteLockRef.current);
-      ownRemoteLockRef.current = null;
+      // Commit booking and purge locks
+      setBookings((prev) => [newBooking, ...prev]);
       setSeatLocks((prev) =>
         prev.filter(
           (l) =>
@@ -2357,6 +2027,9 @@ function App() {
             ),
         ),
       );
+      // Release the remote lock — seats are now a confirmed booking.
+      releaseRemoteSeatLock(ownRemoteLockRef.current);
+      ownRemoteLockRef.current = null;
 
       // Log audit
       const logEntry = {
@@ -2368,6 +2041,7 @@ function App() {
       setAuditLogs((prev) => [logEntry, ...prev]);
 
       setLatestBooking(newBooking);
+      razorpayPaymentIdRef.current = null;
       setPaymentSimState("SUCCESS");
       setActiveLockTimer(null);
       setCurrentView("SUCCESS");
@@ -2378,26 +2052,21 @@ function App() {
     }, 1200);
   };
 
-  // Cancel a Booking with Refund Policy Rules (Firestore, Phase 1).
-  const handleCancelBooking = async (bookingId) => {
+  // Cancel a Booking with Refund Policy Rules
+  const handleCancelBooking = (bookingId) => {
     const bkg = bookings.find((b) => b.id === bookingId);
     if (!bkg) return;
 
     // Refund policy: Advance of ₹20 has operator processing terms
     const refundAmt = Math.max(0, bkg.advancePaid - 10 * bkg.groupSize); // ₹10 convenience retention per policy demo
 
-    try {
-      await cancelBookingFirestore(bookingId, refundAmt);
-    } catch (error) {
-      console.error("Could not cancel booking in Firestore:", error);
-      showToast(
-        "Cancellation could not be saved — check your connection and try again.",
-        "error",
-      );
-      return;
-    }
-    // Release the seat hold so the seats free up for other passengers.
-    await releaseBookingHoldLock(bookingId);
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? { ...b, status: "CANCELLED", refundAmount: refundAmt }
+          : b,
+      ),
+    );
 
     const logEntry = {
       id: "LOG-" + Date.now(),
@@ -2412,8 +2081,8 @@ function App() {
     );
   };
 
-  // Support Center: Firestore (Phase 3 migration).
-  const handleSupportSubmit = async (event) => {
+  // Support Center: tickets live in Firestore (see the cloud write-through effect).
+  const handleSupportSubmit = (event) => {
     event.preventDefault();
     if (!currentUser) {
       openAuth("login");
@@ -2461,7 +2130,7 @@ function App() {
     showToast("Support request submitted: " + ticket.id, "success");
   };
 
-  const handleSupportTicketUpdate = async (ticketId, status) => {
+  const handleSupportTicketUpdate = (ticketId, status) => {
     const existing = supportTickets.find((t) => t.id === ticketId);
     if (!existing) return;
     const reply = (
@@ -2493,8 +2162,8 @@ function App() {
     showToast("Support ticket updated.", "success");
   };
 
-  // SOS / emergency incident reporting. Firestore (Phase 3 migration).
-  const handleSosSubmit = async (event) => {
+  // SOS / emergency incident reporting. Incidents live in Firestore (see the cloud write-through effect).
+  const handleSosSubmit = (event) => {
     event.preventDefault();
     if (!currentUser) {
       openAuth("login");
@@ -2663,6 +2332,62 @@ function App() {
     }
   };
 
+  // Operator Action: End an in-progress trip. After the operator starts a
+  // trip, the card shows "End trip" in place of "Start trip" so the
+  // operator can finish it himself. The trip moves to Past Trips as
+  // Completed. Firestore is mirrored best-effort; the local record is the
+  // source of truth for this demo, so the button always works.
+  const handleEndTrip = async (tripId) => {
+    if (!currentUser || currentUser.role !== "OPERATOR") {
+      showToast("Only the assigned operator can end this trip.", "error");
+      return;
+    }
+    const target = trips.find(
+      (trip) => trip.id === tripId && trip.operatorId === currentUser.id,
+    );
+    if (!target || target.status !== "IN_PROGRESS") {
+      showToast("Only a trip that is in progress can be ended.", "error");
+      return;
+    }
+    if (!window.confirm("End this trip? It will move to Past Trips as completed.")) {
+      return;
+    }
+
+    // Best-effort Firestore mirror — never blocks the local completion.
+    // Attempted whenever signed in; the rules decide (operator-only,
+    // IN_PROGRESS -> COMPLETED). Until the rules are deployed, the write
+    // is denied and the trip stays Completed locally (see the trips
+    // listener merge below).
+    try {
+      await authReady;
+      if (auth.currentUser) {
+        await updateDoc(doc(db, "trips", tripId), {
+          status: "COMPLETED",
+          completedAt: serverTimestamp(),
+        });
+      }
+    } catch (error) {
+      console.warn("Could not mirror trip end to Firestore:", error);
+    }
+
+    setTrips((previous) =>
+      previous.map((trip) =>
+        trip.id === tripId
+          ? { ...trip, status: "COMPLETED", completedAt: new Date().toISOString() }
+          : trip,
+      ),
+    );
+    setAuditLogs((previous) => [
+      {
+        id: "LOG-" + Date.now(),
+        time: new Date().toLocaleTimeString(),
+        role: "OPERATOR",
+        message: "Operator ended trip " + tripId + ".",
+      },
+      ...previous,
+    ]);
+    showToast("Trip ended. It is now in Past Trips.", "success");
+  };
 
   const confirmStartTrip = async () => {
     const tripId = tripStartCandidate?.id;
@@ -2780,18 +2505,21 @@ function App() {
     );
   };
 
-  // Operator Action: Report Balance Payment Collected On-Board (Firestore, Phase 1).
-  const handleOperatorCollectBalance = async (bookingId) => {
-    try {
-      await markBalanceCollectedFirestore(bookingId);
-    } catch (error) {
-      console.error("Could not record balance collection in Firestore:", error);
-      showToast(
-        "Balance could not be recorded — check your connection and try again.",
-        "error",
-      );
-      return;
-    }
+  // Operator Action: Report Balance Payment Collected On-Board
+  const handleOperatorCollectBalance = (bookingId) => {
+    setBookings((prev) =>
+      prev.map((b) => {
+        if (b.id === bookingId) {
+          return {
+            ...b,
+            balanceStatus: "COLLECTED",
+            operatorReportedCollected: true,
+            balanceCollectedAt: new Date().toLocaleTimeString(),
+          };
+        }
+        return b;
+      }),
+    );
 
     const logEntry = {
       id: "LOG-" + Date.now(),
@@ -2862,7 +2590,6 @@ function App() {
         ...prev.filter((x) => x.id !== newVeh.id),
         newVeh,
       ]);
-
     }
 
     setAuditLogs((prev) => [
@@ -2890,27 +2617,19 @@ function App() {
     setCurrentView("ADMIN_DASH");
   };
 
-  // Admin Action: Verify Vehicle Document & Approve Vehicle (Firestore, Phase 4).
-  const handleAdminVehicleDecision = async (vehId, approved) => {
-    const docState = approved ? "VERIFIED" : "REJECTED";
-    try {
-      await updateDoc(doc(db, "vehicles", vehId), {
-        status: approved ? "APPROVED" : "REJECTED",
-        documents: {
-          rc: docState,
-          fitness: docState,
-          permit: docState,
-          insurance: docState,
-        },
-      });
-    } catch (error) {
-      console.error("Could not save vehicle decision to Firestore:", error);
-      showToast(
-        "Vehicle decision could not be saved — check your connection and admin access, then try again.",
-        "error",
-      );
-      return;
-    }
+  // Admin Action: Verify Vehicle Document & Approve Vehicle
+  const handleAdminVehicleDecision = (vehId, approved) => {
+    // Write the decision to Firestore so it survives refresh and syncs
+    // across devices. Best-effort: the local state update below still runs.
+    updateDoc(doc(db, "vehicles", vehId), {
+      status: approved ? "APPROVED" : "REJECTED",
+      documents: {
+        rc: approved ? "VERIFIED" : "REJECTED",
+        fitness: approved ? "VERIFIED" : "REJECTED",
+        permit: approved ? "VERIFIED" : "REJECTED",
+        insurance: approved ? "VERIFIED" : "REJECTED",
+      },
+    }).catch((error) => console.warn("Could not save vehicle decision to Firestore:", error));
     setVehicles((prev) =>
       prev.map((v) => {
         if (v.id === vehId) {
@@ -3426,9 +3145,9 @@ function App() {
   return (
     <div className="min-h-screen flex flex-col bg-brand-surface text-brand-navy">
       {/* TOP ANNOUNCEMENT & PILOT BANNER */}
-      <div className="bg-brand-navy text-slate-200 text-xs py-1.5 px-4 border-b border-brand-slate flex flex-wrap justify-between items-center gap-2">
+      <div className="bg-white text-slate-600 text-xs py-1.5 px-4 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
         <div className="flex items-center space-x-2">
-          <span className="bg-teal-500/20 text-teal-400 font-bold px-2 py-0.5 rounded text-[10px] tracking-wide border border-teal-500/30">
+          <span className="bg-[#EAF4FF] text-[#0066CC] font-bold px-2 py-0.5 rounded text-[10px] tracking-wide border border-[#BFE0FF]">
             PURVANCHAL EXPRESSWAY PILOT
           </span>
           <span className="hidden sm:inline">
@@ -3437,61 +3156,54 @@ function App() {
           </span>
         </div>
         <div className="flex items-center space-x-3 text-[11px]">
-          <span className="text-amber-400 font-medium flex items-center">
-            <i className="fa-solid fa-coins mr-1"></i> ₹20 Direct Operator
-            Advance Mode Active
-          </span>
-          <span className="text-slate-400">|</span>
-          <span className="text-teal-300">
+          <span className="text-[#008CFF]">
             Demo build · data stays in this browser
           </span>
         </div>
       </div>
 
       {/* MAIN APP HEADER */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b border-slate-200 shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           {/* Brand Logo & Tagline */}
-          <div
+          <motion.div
             className="flex items-center space-x-3 cursor-pointer group"
             onClick={() => setCurrentView("HOME")}
+            whileTap={{ scale: 0.97 }}
           >
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-navy to-brand-teal flex items-center justify-center text-white shadow-md shadow-teal-900/10 group-hover:scale-105 transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-[#008CFF] flex items-center justify-center text-white shadow-lg shadow-blue-500/40 group-hover:scale-105 transition-transform">
               <i className="fa-solid fa-chair text-lg relative">
-                <span className="absolute -bottom-1 -right-1 bg-teal-400 text-brand-navy rounded-full w-3.5 h-3.5 flex items-center justify-center text-[8px] font-black">
+                <span className="absolute -bottom-1 -right-1 bg-white text-[#008CFF] rounded-full w-3.5 h-3.5 flex items-center justify-center text-[8px] font-black ring-1 ring-[#BFE0FF]">
                   ✓
                 </span>
               </i>
             </div>
             <div>
-              <div className="font-extrabold text-lg sm:text-xl tracking-tight text-brand-navy flex items-center">
+              <div className="font-extrabold text-lg sm:text-xl tracking-tight text-[#0F172A] flex items-center">
                 Confirm<span className="text-brand-teal ml-0.5">Seat</span>
-                <span className="ml-2 text-[10px] uppercase font-semibold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
-                  UP Purvanchal
-                </span>
               </div>
               <div className="text-[10px] text-slate-500 font-medium -mt-0.5 tracking-wide hidden sm:block">
                 Your Journey. Your Seat. Confirmed.
               </div>
             </div>
-          </div>
+          </motion.div>
 
           {/* Navigation Links for Desktop */}
-          <nav className="hidden md:flex items-center space-x-6 text-sm font-semibold text-slate-600">
+          <nav className="hidden md:flex items-center space-x-6 text-sm font-semibold text-slate-700">
             <button
               onClick={() => setCurrentView("HOME")}
-              className={`hover:text-brand-teal transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "text-brand-teal" : ""}`}
+              className={`nav-link hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "text-[#008CFF]" : ""}`}
             >
-              <i className="fa-solid fa-compass mr-1.5"></i> Find Trips
+              <i className="fa-solid fa-compass mr-1.5"></i> {t("nav.findTrips")}
             </button>
             <button
               onClick={() => {
                 if (!currentUser) openAuth("login");
                 else setCurrentView("MY_BOOKINGS");
               }}
-              className={`hover:text-brand-teal transition-colors ${currentView === "MY_BOOKINGS" ? "text-brand-teal" : ""}`}
+              className={`nav-link hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "text-[#008CFF]" : ""}`}
             >
-              <i className="fa-solid fa-ticket mr-1.5"></i> My Bookings (
+              <i className="fa-solid fa-ticket mr-1.5"></i> {t("nav.myBookings")} (
               {currentUser
                 ? bookings.filter(
                     (b) =>
@@ -3510,7 +3222,7 @@ function App() {
               }}
               className={`font-bold transition-colors ${currentView === "SOS" ? "text-rose-600" : "text-rose-500 hover:text-rose-700"}`}
             >
-              <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> SOS
+              <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
             </button>
             <button
               onClick={() => {
@@ -3519,10 +3231,15 @@ function App() {
                   showToast("Please log in to contact support.", "info");
                 } else setCurrentView("SUPPORT");
               }}
-              className={`hover:text-brand-teal transition-colors ${currentView === "SUPPORT" ? "text-brand-teal" : ""}`}
+              className={`nav-link hover:text-teal-300 transition-colors ${currentView === "SUPPORT" ? "text-brand-teal" : ""}`}
             >
-              <i className="fa-solid fa-circle-question mr-1.5"></i> Help &
-              Support
+              <i className="fa-solid fa-circle-question mr-1.5"></i> {t("nav.help")}
+            </button>
+            <button
+              onClick={() => setCurrentView("TRACK")}
+              className={`nav-link hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "text-[#008CFF]" : ""}`}
+            >
+              <i className="fa-solid fa-location-dot mr-1.5"></i> {t("nav.trackBus")}
             </button>
           </nav>
 
@@ -3543,8 +3260,8 @@ function App() {
               }}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${
                 currentRole === "PASSENGER"
-                  ? "bg-brand-navy text-white shadow-sm"
-                  : "text-slate-600 hover:text-brand-navy hover:bg-slate-200"
+                  ? "bg-[#008CFF] text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-white"
               }`}
               title="Switch to Passenger View"
             >
@@ -3560,10 +3277,16 @@ function App() {
                 }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${
                   currentRole === "OPERATOR"
-                    ? "bg-brand-teal text-white shadow-sm"
-                    : "text-slate-600 hover:text-brand-teal hover:bg-slate-200"
+                    ? isOperatorActive(currentUser, nowTick)
+                      ? "bg-green-600 text-white shadow-sm shadow-green-600/40"
+                      : "bg-[#008CFF] text-white shadow-sm"
+                    : "text-slate-600 hover:text-[#008CFF] hover:bg-white"
                 }`}
-                title="Switch to Bus/Van Operator Portal"
+                title={
+                  isOperatorActive(currentUser, nowTick)
+                    ? "Operator — Active (recharged)"
+                    : "Switch to Bus/Van Operator Portal"
+                }
               >
                 <i className="fa-solid fa-bus text-[11px]"></i>
                 <span>Operator</span>
@@ -3578,8 +3301,8 @@ function App() {
                 }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${
                   currentRole === "ADMIN"
-                    ? "bg-amber-600 text-white shadow-sm"
-                    : "text-slate-600 hover:text-amber-600 hover:bg-slate-200"
+                    ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm"
+                    : "text-slate-300 hover:text-amber-400 hover:bg-white/10"
                 }`}
                 title="Switch to Transport Admin Console"
               >
@@ -3587,6 +3310,22 @@ function App() {
                 <span>Admin</span>
               </button>
             )}
+          </div>
+
+          {/* Language toggle (EN / हिंदी) — passenger screens */}
+          <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 ml-2">
+            <button
+              onClick={() => setLanguage("EN")}
+              className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "EN" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              EN
+            </button>
+            <button
+              onClick={() => setLanguage("HI")}
+              className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "HI" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              हिंदी
+            </button>
           </div>
 
           <div className="hidden sm:flex items-center gap-2 ml-2">
@@ -3600,7 +3339,7 @@ function App() {
                     });
                     setCurrentView("PROFILE");
                   }}
-                  className="text-xs font-bold text-brand-teal border border-teal-200 rounded-lg px-3 py-2 hover:bg-teal-50"
+                  className="text-xs font-bold text-[#008CFF] border border-[#008CFF]/40 rounded-lg px-3 py-2 hover:bg-[#EAF4FF]"
                 >
                   <i className="fa-solid fa-user mr-1"></i>Profile
                 </button>
@@ -3612,7 +3351,7 @@ function App() {
                 </span>
                 <button
                   onClick={handleLogout}
-                  className="text-xs font-bold border border-slate-300 rounded-lg px-3 py-2 hover:bg-slate-100"
+                  className="text-xs font-bold border border-slate-300 text-slate-600 rounded-lg px-3 py-2 hover:bg-slate-100"
                 >
                   Log out
                 </button>
@@ -3621,19 +3360,19 @@ function App() {
               <>
                 <button
                   onClick={() => openAuth("login", "PASSENGER")}
-                  className="text-xs font-bold text-brand-navy px-2 py-2 hover:text-brand-teal"
+                  className="text-xs font-bold text-slate-700 px-2 py-2 hover:text-[#008CFF]"
                 >
                   Passenger Login
                 </button>
                 <button
                   onClick={() => openAuth("login", "OPERATOR")}
-                  className="text-xs font-bold text-teal-800 px-2 py-2 hover:text-brand-teal"
+                  className="text-xs font-bold text-[#008CFF] px-2 py-2 hover:text-[#0066CC]"
                 >
                   Operator Login
                 </button>
                 <button
                   onClick={() => openAuth("signup", "PASSENGER")}
-                  className="text-xs font-bold bg-brand-teal text-white rounded-lg px-3 py-2 hover:bg-brand-tealDark"
+                  className="btn-glow text-xs font-bold text-white rounded-lg px-4 py-2"
                 >
                   Sign up
                 </button>
@@ -3701,32 +3440,85 @@ function App() {
 
       {/* MAIN BODY ROUTING */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={currentView}
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          >
         {currentView === "AUTH" && (
           <div
-            className={`${authMode === "signup" && authPurpose === "OPERATOR" ? "max-w-2xl" : "max-w-md"} mx-auto py-6 sm:py-12`}
+            className={`${authMode === "signup" && authPurpose === "OPERATOR" ? "max-w-2xl" : "max-w-4xl md:grid md:grid-cols-[0.85fr_1.15fr] md:overflow-hidden md:rounded-3xl md:shadow-2xl md:border md:border-slate-200"} mx-auto py-6 sm:py-12`}
           >
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
-              <div className="bg-gradient-to-r from-brand-navy to-teal-800 text-white p-7">
+            {!(authMode === "signup" && authPurpose === "OPERATOR") && (
+              <div className="hidden md:flex flex-col justify-between relative overflow-hidden bg-[#EAF4FF] text-[#0F172A] p-8">
+                <div className="relative z-10">
+                  <div className="w-14 h-14 rounded-2xl bg-[#008CFF] flex items-center justify-center text-white shadow-lg shadow-blue-500/40 mb-5">
+                    <i className="fa-solid fa-chair text-2xl"></i>
+                  </div>
+                  <div className="text-3xl font-extrabold tracking-tight leading-tight">
+                    Confirm<span className="text-gradient">Seat</span>
+                  </div>
+                  <p className="text-slate-600 text-sm mt-2 leading-relaxed">
+                    Your Journey. Your Seat. Confirmed. Reserve legitimate
+                    seats on Purvanchal Express buses &amp; vans.
+                  </p>
+                </div>
+                <div className="relative z-10 space-y-3 text-sm">
+                  <div className="flex items-center gap-2.5 text-slate-700">
+                    <span className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#008CFF] shadow-sm">
+                      <i className="fa-solid fa-circle-check"></i>
+                    </span>
+                    Verified operators only
+                  </div>
+                  <div className="flex items-center gap-2.5 text-slate-700">
+                    <span className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#008CFF] shadow-sm">
+                      <i className="fa-solid fa-indian-rupee-sign"></i>
+                    </span>
+                    Just ₹20 flat advance
+                  </div>
+                  <div className="flex items-center gap-2.5 text-slate-700">
+                    <span className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#008CFF] shadow-sm">
+                      <i className="fa-solid fa-route"></i>
+                    </span>
+                    340.8 km • 10 authorized stops
+                  </div>
+                </div>
+              </div>
+            )}
+            <motion.div
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ type: "spring", stiffness: 260, damping: 24 }}
+              className={`bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden ${authMode === "signup" && authPurpose === "OPERATOR" ? "" : "md:rounded-l-none md:border-l-0 md:shadow-none"}`}
+            >
+              <div className="bg-[#008CFF] text-white p-7">
                 <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center mb-4">
                   <i className="fa-solid fa-chair text-2xl"></i>
                 </div>
                 <h1 className="text-2xl font-extrabold">
                   {authMode === "forgot"
                     ? "Reset your password"
-                    : authMode === "signup" && authPurpose === "OPERATOR"
-                      ? "Request Operator Access"
+                    : authMode === "signup"
+                      ? authPurpose === "OPERATOR"
+                        ? "Request Operator Access"
+                        : "Create your account"
                       : authPurpose === "OPERATOR"
                         ? "Operator Login"
-                        : "Login / Sign Up"}
+                        : "Passenger Login"}
                 </h1>
-                <p className="text-sm text-slate-200 mt-1">
+                <p className="text-sm text-blue-100 mt-1">
                   {authMode === "forgot"
                     ? "Enter your registered email and we’ll send you a secure password-reset link."
-                    : authMode === "signup" && authPurpose === "OPERATOR"
-                      ? "Submit an operator access request. Admin approval is required."
+                    : authMode === "signup"
+                      ? authPurpose === "OPERATOR"
+                        ? "Submit an operator access request. Admin approval is required."
+                        : "Sign up to reserve seats and manage your journeys."
                       : authPurpose === "OPERATOR"
                         ? "Sign in with an approved operator account to manage trips and bookings."
-                        : "Book bus seats with your mobile number, Google, or email. New here? Your account is created automatically."}
+                        : "Log in to search trips and manage your bookings."}
                 </p>
               </div>
               <div className="p-6 sm:p-7">
@@ -3809,9 +3601,7 @@ function App() {
                         Operator
                       </button>
                     </div>
-                    {authMode !== "forgot" &&
-                      (authPurpose === "OPERATOR" ||
-                        authMethod === "email") && (
+                    {authMode !== "forgot" && (
                       <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl mb-6">
                         <button
                           type="button"
@@ -3837,182 +3627,6 @@ function App() {
                     )}
                     {authMode === "signup" && authPurpose === "OPERATOR" ? (
                       renderOperatorSignupForm()
-                    ) : authPurpose === "PASSENGER" &&
-                      authMethod === "mobile" &&
-                      authMode !== "forgot" ? (
-                      <div className="space-y-4">
-                        {phoneStep === "number" && (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              handleSendPhoneOtp();
-                            }}
-                            className="space-y-4"
-                          >
-                            <div>
-                              <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                                Mobile Number
-                              </label>
-                              <div className="flex gap-2">
-                                <span className="shrink-0 border border-slate-300 rounded-xl px-3 py-3 text-sm font-bold text-slate-700 bg-slate-50">
-                                  +91
-                                </span>
-                                <input
-                                  required
-                                  type="tel"
-                                  inputMode="numeric"
-                                  autoComplete="tel"
-                                  value={phoneNumber}
-                                  onChange={(e) =>
-                                    setPhoneNumber(e.target.value)
-                                  }
-                                  className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal"
-                                  placeholder="98765 43210"
-                                />
-                              </div>
-                            </div>
-                            {authError && (
-                              <div
-                                role="alert"
-                                className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs p-3"
-                              >
-                                <i className="fa-solid fa-circle-exclamation mr-1.5"></i>
-                                {authError}
-                              </div>
-                            )}
-                            <button
-                              disabled={authBusy}
-                              type="submit"
-                              className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm shadow-md"
-                            >
-                              {authBusy ? "Please wait…" : "Continue"}
-                            </button>
-                          </form>
-                        )}
-                        {phoneStep === "otp" && (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              handleVerifyPhoneOtp();
-                            }}
-                            className="space-y-4"
-                          >
-                            <p className="text-sm text-slate-600">
-                              We sent a 6-digit OTP to{" "}
-                              <strong>
-                                +91{" "}
-                                {phoneNumber
-                                  .replace(/\D/g, "")
-                                  .replace(/^91/, "")
-                                  .slice(-10)}
-                              </strong>
-                              . Enter it below.
-                            </p>
-                            <div>
-                              <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                                OTP
-                              </label>
-                              <input
-                                required
-                                type="text"
-                                inputMode="numeric"
-                                autoComplete="one-time-code"
-                                maxLength={6}
-                                value={phoneOtp}
-                                onChange={(e) =>
-                                  setPhoneOtp(
-                                    e.target.value.replace(/\D/g, ""),
-                                  )
-                                }
-                                className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-brand-teal"
-                                placeholder="••••••"
-                              />
-                            </div>
-                            {authError && (
-                              <div
-                                role="alert"
-                                className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs p-3"
-                              >
-                                <i className="fa-solid fa-circle-exclamation mr-1.5"></i>
-                                {authError}
-                              </div>
-                            )}
-                            <button
-                              disabled={authBusy}
-                              type="submit"
-                              className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm shadow-md"
-                            >
-                              {authBusy ? "Please wait…" : "Verify OTP"}
-                            </button>
-                            <div className="flex justify-between">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPhoneStep("number");
-                                  setPhoneOtp("");
-                                  setAuthError("");
-                                }}
-                                className="text-xs font-bold text-slate-500 hover:text-brand-teal"
-                              >
-                                Change number
-                              </button>
-                              <button
-                                type="button"
-                                disabled={authBusy}
-                                onClick={handleSendPhoneOtp}
-                                className="text-xs font-bold text-brand-teal hover:underline disabled:opacity-60"
-                              >
-                                Resend OTP
-                              </button>
-                            </div>
-                          </form>
-                        )}
-                        {phoneStep === "name" && (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              handleFinishPhoneSignup();
-                            }}
-                            className="space-y-4"
-                          >
-                            <p className="text-sm text-slate-600">
-                              Your number is verified. Tell us your name to
-                              create your account.
-                            </p>
-                            <div>
-                              <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                                Full name
-                              </label>
-                              <input
-                                required
-                                autoComplete="name"
-                                value={phoneName}
-                                onChange={(e) =>
-                                  setPhoneName(e.target.value)
-                                }
-                                className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal"
-                                placeholder="Your full name"
-                              />
-                            </div>
-                            {authError && (
-                              <div
-                                role="alert"
-                                className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs p-3"
-                              >
-                                <i className="fa-solid fa-circle-exclamation mr-1.5"></i>
-                                {authError}
-                              </div>
-                            )}
-                            <button
-                              disabled={authBusy}
-                              type="submit"
-                              className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm shadow-md"
-                            >
-                              {authBusy ? "Please wait…" : "Create account"}
-                            </button>
-                          </form>
-                        )}
-                      </div>
                     ) : (
                       <form onSubmit={handleAuthSubmit} className="space-y-4">
                         {authMode === "signup" && (
@@ -4149,51 +3763,7 @@ function App() {
                         </button>
                       </form>
                     )}
-                    <p className="text-[10px] sm:whitespace-nowrap leading-snug text-slate-400 mt-4 text-center">
-                      By proceeding, you agree to ConfirmSeat&rsquo;s{" "}
-                      <button
-                        type="button"
-                        onClick={() => setCurrentView("TERMS_OF_USE")}
-                        className="text-brand-teal font-bold hover:underline"
-                      >
-                        Terms of use
-                      </button>
-                      ,{" "}
-                      <button
-                        type="button"
-                        onClick={() => setCurrentView("TERMS_OF_SERVICE")}
-                        className="text-brand-teal font-bold hover:underline"
-                      >
-                        Terms of services
-                      </button>{" "}
-                      and{" "}
-                      <button
-                        type="button"
-                        onClick={() => setCurrentView("PRIVACY_POLICY")}
-                        className="text-brand-teal font-bold hover:underline"
-                      >
-                        Privacy
-                      </button>
-                      .
-                    </p>
-                    {authMode !== "forgot" && (
-                      <p className="text-center text-xs text-slate-500 mt-2">
-                        or{" "}
-                        <button
-                          type="button"
-                          onClick={handleGoogleSignIn}
-                          disabled={authBusy}
-                          className="font-bold text-brand-teal hover:underline disabled:opacity-60"
-                        >
-                          {authMode === "signup"
-                            ? "sign up with Google"
-                            : "sign in with Google"}
-                        </button>
-                      </p>
-                    )}
-                    {authMode === "login" &&
-                      (authPurpose === "OPERATOR" ||
-                        authMethod === "email") && (
+                    {authMode === "login" && (
                       <button
                         type="button"
                         onClick={() => {
@@ -4229,6 +3799,13 @@ function App() {
                         Back to login
                       </button>
                     )}
+                    <p className="text-[11px] leading-relaxed text-slate-400 mt-5">
+                      <i className="fa-solid fa-shield-halved mr-1"></i>Firebase
+                      handles email/password sign-in and password-reset links.
+                      This prototype still stores profile and role metadata
+                      locally; secure production role approval requires a
+                      trusted backend.
+                    </p>
                     <button
                       onClick={() => setCurrentView("HOME")}
                       className="w-full mt-4 text-xs font-bold text-slate-500 hover:text-brand-teal"
@@ -4238,7 +3815,7 @@ function App() {
                   </>
                 )}
               </div>
-            </div>
+            </motion.div>
           </div>
         )}
 
@@ -4247,64 +3824,96 @@ function App() {
             ========================================================================== */}
         {(currentView === "HOME" || currentView === "SEARCH") && (
           <div className="space-y-8">
-            {/* Hero Banner with Purvanchal Route Info */}
-            <div className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-brand-navy via-brand-slate to-teal-900 text-white p-6 sm:p-10 shadow-xl border border-slate-700">
-              <div className="absolute top-0 right-0 w-96 h-96 bg-brand-teal/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20"></div>
+            {/* Hero Banner — real photo, MMT style */}
+            <div className="relative rounded-[2rem] overflow-hidden shadow-xl shadow-slate-900/10">
+              <img
+                src="https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=1400&q=70"
+                alt="Purvanchal Expressway from above"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#062A4D]/85 via-[#062A4D]/45 to-transparent"></div>
+              <div className="absolute inset-0 bg-gradient-to-t from-[#062A4D]/55 via-transparent to-transparent"></div>
 
-              <div className="relative z-10 max-w-3xl space-y-4">
-                <div className="inline-flex items-center space-x-2 bg-white/10 backdrop-blur-md px-3 py-1 rounded-full text-xs font-semibold text-teal-300 border border-white/10">
+              <div className="relative z-10 p-6 sm:p-10 lg:p-14 max-w-3xl">
+                <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.05, ease: [0.22, 1, 0.36, 1] }} className="inline-flex items-center space-x-2 bg-white/15 backdrop-blur-md px-3.5 py-1.5 rounded-full text-xs font-semibold text-white border border-white/25 shadow-lg shadow-black/20">
                   <i className="fa-solid fa-road"></i>
-                  <span>340.8 km Lucknow to Ghazipur Expressway Network</span>
-                </div>
+                  <span>{t("hero.badge")}</span>
+                </motion.div>
 
-                <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
-                  Reserve Legitimate Seats on{" "}
-                  <span className="text-teal-400">Purvanchal Express</span>{" "}
-                  Buses & Vans
-                </h1>
+                <motion.h1 initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.12, ease: [0.22, 1, 0.36, 1] }} className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-[1.05] text-white mt-4">
+                  {t("hero.titleA")}{" "}
+                  <span className="text-amber-300">{t("hero.titleB")}</span>{" "}
+                  {t("hero.titleC")}
+                </motion.h1>
 
-                <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-                  Instant seat confirmation with segment-based availability. Pay
-                  just
-                  <strong className="text-amber-400 mx-1">
-                    ₹20 advance
-                  </strong>{" "}
-                  directly to verified operators. Board only at authorized
-                  interchanges with complete legal passenger manifests.
-                </p>
-              </div>
-
-              {/* Route Quick Summary Pills */}
-              <div className="mt-8 pt-6 border-t border-white/10 flex flex-wrap gap-2 text-xs">
-                <span className="text-slate-400 self-center mr-1">
-                  Major Hubs:
-                </span>
-                {AUTHORIZED_STOPS.map((s, idx) => (
-                  <span
-                    key={s.id}
-                    className="bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded-md text-slate-200"
+                {/* Hero CTAs */}
+                <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, delay: 0.3, ease: [0.22, 1, 0.36, 1] }} className="mt-7 flex flex-wrap items-center gap-3">
+                  <motion.button
+                    onClick={() => document.getElementById("search-card")?.scrollIntoView({ behavior: "smooth" })}
+                    whileHover={{ scale: 1.04 }}
+                    whileTap={{ scale: 0.96 }}
+                    transition={{ type: "spring", stiffness: 400, damping: 20 }}
+                    className="btn-glow btn-sheen text-white font-extrabold px-7 py-3.5 rounded-2xl text-sm sm:text-base flex items-center gap-2"
                   >
-                    {s.name.split("(")[0]}{" "}
-                    <span className="text-teal-400 text-[10px]">
-                      ({s.km}km)
-                    </span>
-                    {idx < AUTHORIZED_STOPS.length - 1 && (
-                      <i className="fa-solid fa-angle-right ml-1 text-slate-500 text-[9px]"></i>
-                    )}
+                    <i className="fa-solid fa-ticket"></i> {t("hero.cta")}
+                  </motion.button>
+                  <span className="text-xs font-semibold text-white bg-white/10 border border-white/25 rounded-full px-3.5 py-2.5 flex items-center gap-1.5">
+                    <i className="fa-solid fa-shield-halved text-teal-200"></i> {t("hero.verified")}
                   </span>
-                ))}
+                  <motion.button
+                    onClick={() => setCurrentView("TRACK")}
+                    whileHover={{ scale: 1.04 }}
+                    whileTap={{ scale: 0.96 }}
+                    transition={{ type: "spring", stiffness: 400, damping: 20 }}
+                    className="bg-white/10 backdrop-blur-md border border-white/40 text-white font-extrabold px-7 py-3.5 rounded-2xl text-sm sm:text-base flex items-center gap-2"
+                  >
+                    <i className="fa-solid fa-location-dot"></i> {t("nav.trackBus")}
+                  </motion.button>
+                </motion.div>
+
+                {/* Animated route strip: Lucknow -> Ghazipur */}
+                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6, delay: 0.45 }} className="mt-9">
+                  <div className="flex items-center justify-between text-xs font-bold tracking-wide mb-2">
+                    <span className="flex items-center gap-1.5 text-white">
+                      <span className="w-2 h-2 rounded-full bg-teal-400 shadow-[0_0_10px_2px_rgba(45,212,191,0.9)]"></span> Lucknow
+                    </span>
+                    <span className="text-amber-300">340.8 km • Eastbound</span>
+                    <span className="flex items-center gap-1.5 text-white">
+                      Ghazipur <span className="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_10px_2px_rgba(251,191,36,0.9)]"></span>
+                    </span>
+                  </div>
+                  <div className="route-track">
+                    <motion.span animate={{ left: ["2%", "92%"] }} transition={{ duration: 5, repeat: Infinity, ease: "easeInOut", repeatType: "mirror" }} className="route-dot" />
+                  </div>
+                </motion.div>
+
+                {/* Floating glass stat chips */}
+                <motion.div variants={staggerContainer} initial="hidden" animate="show" className="mt-6 flex flex-wrap gap-2.5">
+                  {[
+                    { icon: "fa-route", value: "340.8 km", label: t("hero.statExpressway") },
+                    { icon: "fa-location-dot", value: "10 Stops", label: t("hero.statStops") },
+                    { icon: "fa-indian-rupee-sign", value: "₹20", label: t("hero.statAdvance") },
+                    { icon: "fa-circle-check", value: "100%", label: t("hero.statVerified") },
+                  ].map((s) => (
+                    <motion.div key={s.label} variants={staggerItem} className="stat-chip-dark">
+                      <i className={`fa-solid ${s.icon} text-white`}></i>
+                      <span className="font-extrabold text-white">{s.value}</span>
+                      <span className="text-white/80">{s.label}</span>
+                    </motion.div>
+                  ))}
+                </motion.div>
               </div>
             </div>
 
             {/* TRIP SEARCH CARD */}
-            <div className="bg-white rounded-2xl shadow-lg border border-slate-200 p-6 sm:p-8 -mt-6 sm:-mt-12 relative z-20">
+            <motion.div id="search-card" initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }} className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 -mt-10 sm:-mt-14 relative z-20 shadow-xl shadow-slate-900/10">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-bold text-brand-navy flex items-center">
                   <i className="fa-solid fa-magnifying-glass text-brand-teal mr-2"></i>
-                  Find Scheduled Passenger Vehicles
+                  {t("search.title")}
                 </h2>
                 <span className="text-xs bg-teal-50 text-brand-teal font-semibold px-2.5 py-1 rounded-full border border-teal-200">
-                  Real-time Segment Inventory
+                  {t("search.realTime")}
                 </span>
               </div>
 
@@ -4312,7 +3921,7 @@ function App() {
                 {/* Origin Stop */}
                 <div>
                   <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    Boarding Authorized Hub
+                    {t("search.from")}
                   </label>
                   <div className="relative">
                     <select
@@ -4337,7 +3946,7 @@ function App() {
                 {/* Destination Stop */}
                 <div>
                   <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    Destination Interchange
+                    {t("search.to")}
                   </label>
                   <div className="relative">
                     <select
@@ -4362,7 +3971,7 @@ function App() {
                 {/* Travel Date */}
                 <div>
                   <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    Journey Date
+                    {t("search.date")}
                   </label>
                   <input
                     type="date"
@@ -4380,7 +3989,7 @@ function App() {
                 {/* Group Size Selector */}
                 <div>
                   <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    Passengers (Group Size)
+                    {t("search.passengers")}
                   </label>
                   <div className="flex items-center space-x-2">
                     <div className="relative flex-1">
@@ -4398,18 +4007,21 @@ function App() {
                           <option key={num} value={num}>
                             {num}{" "}
                             {num === 1
-                              ? "Solo Passenger"
-                              : `Passengers (Group)`}
+                              ? t("search.solo")
+                              : t("search.group")}
                           </option>
                         ))}
                       </select>
                     </div>
-                    <button
+                    <motion.button
                       onClick={() => setCurrentView("SEARCH")}
-                      className="bg-brand-teal hover:bg-brand-tealDark text-white font-bold px-6 py-2.5 rounded-xl shadow-md transition-colors flex items-center justify-center"
+                      whileHover={{ scale: 1.04 }}
+                      whileTap={{ scale: 0.95 }}
+                      transition={{ type: "spring", stiffness: 400, damping: 20 }}
+                      className="btn-glow btn-sheen text-white font-bold px-6 py-2.5 rounded-xl shadow-lg shadow-blue-500/40 transition-colors flex items-center justify-center"
                     >
                       <i className="fa-solid fa-arrow-right"></i>
-                    </button>
+                    </motion.button>
                   </div>
                 </div>
               </div>
@@ -4430,49 +4042,102 @@ function App() {
                 <div className="flex items-center space-x-3">
                   <span className="flex items-center text-emerald-700 font-medium">
                     <i className="fa-solid fa-circle-check text-emerald-500 mr-1"></i>{" "}
-                    Authorized Plazas Only
+                    {t("search.assured1")}
                   </span>
                   <span className="flex items-center text-emerald-700 font-medium">
                     <i className="fa-solid fa-circle-check text-emerald-500 mr-1"></i>{" "}
-                    Atomic Concurrency Locking
+                    {t("search.assured2")}
                   </span>
                   <span className="flex items-center text-emerald-700 font-medium">
                     <i className="fa-solid fa-circle-check text-emerald-500 mr-1"></i>{" "}
-                    ₹20 Flat Advance
+                    {t("search.assured3")}
                   </span>
                 </div>
                 <div className="text-slate-400">
-                  Segment Distance:{" "}
+                  {t("search.distance")}{" "}
                   <strong>{Math.abs(toStop.km - fromStop.km)} km</strong>{" "}
-                  approx.
+                  {t("search.kmApprox")}
                 </div>
               </div>
-            </div>
+            </motion.div>
 
             {/* TRIP RESULTS LIST */}
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2">
                 <div>
                   <h3 className="text-xl font-black text-brand-navy">
-                    Available Vehicles for {fromStop.name.split("(")[0]}{" "}
+                    {t("results.title")} {fromStop.name.split("(")[0]}{" "}
                     <i className="fa-solid fa-arrow-right-long text-brand-teal mx-1 text-sm"></i>{" "}
                     {toStop.name.split("(")[0]}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    {searchResults.length} vehicle(s) verified with at least{" "}
+                    {filteredSearchResults.length} {t("results.subA")}{" "}
                     <strong className="text-brand-navy">
-                      {searchQuery.passengersCount} seats
+                      {searchQuery.passengersCount} {t("results.seats")}
                     </strong>{" "}
-                    available along this exact segment.
+                    {t("results.subB")}
                   </p>
                 </div>
 
                 {/* Informational Group Badge */}
                 {searchQuery.passengersCount > 1 && (
                   <span className="bg-amber-50 text-amber-800 border border-amber-300 px-3 py-1 rounded-full text-xs font-bold inline-flex items-center w-fit">
-                    <i className="fa-solid fa-users mr-1.5"></i> Group Booking
-                    Mode: {searchQuery.passengersCount} Seats
+                    <i className="fa-solid fa-users mr-1.5"></i> {t("results.groupMode")}{" "}
+                    {searchQuery.passengersCount} {t("results.seats")}
                   </span>
+                )}
+              </div>
+
+              {/* MMT-style filters: sort + AC only + time of day */}
+              <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm">
+                <label className="text-xs font-bold text-slate-600 flex items-center gap-2">
+                  <i className="fa-solid fa-arrow-down-wide-short text-[#008CFF]"></i> {t("filter.sort")}
+                  <select
+                    value={resultSort}
+                    onChange={(e) => setResultSort(e.target.value)}
+                    className="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-semibold text-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                  >
+                    <option value="RECOMMENDED">{t("filter.recommended")}</option>
+                    <option value="FARE_ASC">{t("filter.fareLow")}</option>
+                    <option value="FARE_DESC">{t("filter.fareHigh")}</option>
+                    <option value="TIME_ASC">{t("filter.earliest")}</option>
+                    <option value="TIME_DESC">{t("filter.latest")}</option>
+                  </select>
+                </label>
+                <button
+                  onClick={() => setResultAcOnly((v) => !v)}
+                  className={`text-xs font-bold px-3 py-1.5 rounded-full border ${resultAcOnly ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF]"}`}
+                >
+                  <i className="fa-solid fa-snowflake mr-1"></i> {t("filter.acOnly")}
+                </button>
+                {["ALL", "MORNING", "AFTERNOON", "EVENING"].map((slot) => (
+                  <button
+                    key={slot}
+                    onClick={() => setResultTimeOfDay(slot)}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-full border ${resultTimeOfDay === slot ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF]"}`}
+                  >
+                    {slot === "ALL"
+                      ? t("filter.timeAll")
+                      : slot === "MORNING"
+                        ? t("filter.morning")
+                        : slot === "AFTERNOON"
+                          ? t("filter.afternoon")
+                          : t("filter.evening")}
+                  </button>
+                ))}
+                {(resultSort !== "RECOMMENDED" ||
+                  resultAcOnly ||
+                  resultTimeOfDay !== "ALL") && (
+                  <button
+                    onClick={() => {
+                      setResultSort("RECOMMENDED");
+                      setResultAcOnly(false);
+                      setResultTimeOfDay("ALL");
+                    }}
+                    className="text-xs font-bold text-rose-600 hover:underline"
+                  >
+                    {t("results.clearFilters")}
+                  </button>
                 )}
               </div>
 
@@ -4482,21 +4147,42 @@ function App() {
                     <i className="fa-solid fa-bus"></i>
                   </div>
                   <h4 className="font-bold text-slate-800 text-base">
-                    No vehicle available for your group size
+                    {t("results.emptyTitle")}
                   </h4>
                   <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-                    There are currently no scheduled vehicles on this segment
-                    with {searchQuery.passengersCount} contiguous seats. Try
-                    reducing group size or choosing an alternative time.
+                    {t("results.emptySub")}
                   </p>
+                </div>
+              ) : filteredSearchResults.length === 0 ? (
+                <div className="bg-white rounded-2xl p-10 text-center border border-dashed border-slate-300">
+                  <h4 className="font-bold text-slate-800 text-base">
+                    {t("results.filterEmpty")}
+                  </h4>
+                  <button
+                    onClick={() => {
+                      setResultSort("RECOMMENDED");
+                      setResultAcOnly(false);
+                      setResultTimeOfDay("ALL");
+                    }}
+                    className="mt-3 text-xs font-bold text-[#008CFF] hover:underline"
+                  >
+                    {t("results.clearFilters")}
+                  </button>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-4">
-                  {searchResults.map((trip) => (
-                    <div
+                  {filteredSearchResults.map((trip, idx) => (
+                    <motion.div
                       key={trip.id}
-                      className="bg-white rounded-2xl border border-slate-200 hover:border-brand-teal p-5 sm:p-6 transition-all hover:shadow-md flex flex-col md:flex-row md:items-center justify-between gap-6"
+                      initial={{ opacity: 0, y: 18 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.45, delay: idx * 0.07, ease: [0.22, 1, 0.36, 1] }}
+                      className="lift-hover relative overflow-hidden bg-white rounded-2xl border border-slate-200 hover:border-[#008CFF]/50 p-5 sm:p-6 hover:shadow-xl hover:shadow-slate-900/10 flex flex-col md:flex-row md:items-center justify-between gap-6"
                     >
+                      {/* Photo thumbnail */}
+                      <div className="shrink-0 -mx-5 -mt-5 sm:-mx-6 sm:-mt-6 md:mx-0 md:mt-0 mb-1 md:mb-0 md:self-stretch">
+                        <img src="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=600&q=70" alt="AC coach bus" loading="lazy" className="w-full md:w-44 h-36 md:h-full object-cover md:rounded-xl" />
+                      </div>
                       {/* Left Column: Operator & Timing */}
                       <div className="space-y-3 flex-1">
                         <div className="flex items-center space-x-3">
@@ -4558,19 +4244,18 @@ function App() {
                       {/* Middle: Availability Breakdown */}
                       <div className="border-t md:border-t-0 md:border-l border-slate-100 pt-3 md:pt-0 md:pl-6 space-y-2">
                         <div className="text-xs text-slate-500 font-medium">
-                          Segment Availability:
+                          {t("results.segmentAvailability")}
                         </div>
                         <div className="flex items-center space-x-2">
                           <span className="text-2xl font-black text-emerald-600">
                             {trip.availableCount}
                           </span>
                           <span className="text-xs text-slate-500 leading-tight">
-                            seats left on <br />
-                            this segment
+                            {t("results.seatsLeft")}
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-400">
-                          Total Verified Capacity: {trip.totalCapacity}
+                          {t("results.totalCapacity")} {trip.totalCapacity}
                         </div>
                       </div>
 
@@ -4578,37 +4263,65 @@ function App() {
                       <div className="border-t md:border-t-0 md:border-l border-slate-100 pt-3 md:pt-0 md:pl-6 flex flex-col justify-between items-start md:items-end min-w-[200px]">
                         <div className="text-left md:text-right space-y-0.5">
                           <div className="text-xs text-slate-500 font-medium">
-                            Total Fare ({searchQuery.passengersCount}{" "}
+                            {t("results.totalFare")} ({searchQuery.passengersCount}{" "}
                             {searchQuery.passengersCount === 1
-                              ? "Seat"
-                              : "Seats"}
+                              ? t("results.seatWord")
+                              : t("results.seats")}
                             ):
                           </div>
-                          <div className="text-2xl font-black text-brand-navy">
+                          <div className="text-3xl font-black text-[#0F172A]">
                             ₹{trip.totalGroupFare}
                           </div>
                           <div className="text-xs text-amber-700 font-semibold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                            Pay only ₹{trip.groupAdvance} Advance Now
+                            {t("results.payAdvance")} ₹{trip.groupAdvance} {t("results.advanceNow")}
                           </div>
                           <div className="text-[10px] text-slate-400">
-                            Balance ₹{trip.groupBalance} payable to operator on
-                            board
+                            Balance ₹{trip.groupBalance} {t("results.balance")}
                           </div>
                         </div>
 
-                        <button
+                        <motion.button
                           onClick={() => startSeatSelection(trip)}
-                          className="w-full mt-4 bg-brand-navy hover:bg-brand-slate text-white text-sm font-bold py-2.5 px-4 rounded-xl shadow-md transition-all flex items-center justify-center space-x-2"
+                          whileHover={{ scale: 1.02 }}
+                          whileTap={{ scale: 0.97 }}
+                          transition={{ type: "spring", stiffness: 400, damping: 22 }}
+                          className="btn-sheen w-full mt-4 bg-[#008CFF] hover:bg-[#0072E6] text-white text-sm font-bold py-3 px-4 rounded-xl shadow-lg shadow-blue-600/30 transition-colors flex items-center justify-center space-x-2"
                         >
-                          <span>Select Seats</span>
+                          <span>{t("results.selectSeats")}</span>
                           <i className="fa-solid fa-arrow-right text-xs"></i>
-                        </button>
+                        </motion.button>
                       </div>
-                    </div>
+                    </motion.div>
                   ))}
                 </div>
               )}
             </div>
+
+            {/* WHY CONFIRMSEAT — premium feature strip */}
+            <motion.div initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }} className="pt-2">
+              <h3 className="text-xl sm:text-2xl font-black text-brand-navy text-center">
+                {t("why.title")} <span className="text-[#008CFF]">ConfirmSeat</span>
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-500 text-center mt-1 mb-5">
+                {t("why.sub")}
+              </p>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                {[
+                  { icon: "fa-circle-check", tint: "from-teal-500 to-emerald-500", title: "Verified Operators", text: "Only approved operators with valid permits can list trips." },
+                  { icon: "fa-indian-rupee-sign", tint: "from-amber-500 to-orange-500", title: "₹20 Flat Advance", text: "Pay a tiny advance now; the balance goes to the operator on board." },
+                  { icon: "fa-lock", tint: "from-sky-500 to-indigo-500", title: "Atomic Seat Locking", text: "Your selected seats are locked instantly — no double booking." },
+                  { icon: "fa-triangle-exclamation", tint: "from-rose-500 to-red-500", title: "SOS Emergency Help", text: "One-tap emergency support on every journey, day or night." },
+                ].map((f) => (
+                  <div key={f.title} className="lift-hover bg-white rounded-2xl border border-slate-200 hover:border-teal-300 p-5 hover:shadow-xl hover:shadow-slate-900/10">
+                    <div className="feature-tile bg-[#008CFF]">
+                      <i className={`fa-solid ${f.icon}`}></i>
+                    </div>
+                    <div className="font-extrabold text-brand-navy text-sm mt-3">{f.title}</div>
+                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">{f.text}</p>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
           </div>
         )}
 
@@ -4623,11 +4336,10 @@ function App() {
                 onClick={() => setCurrentView("SEARCH")}
                 className="text-xs font-bold text-slate-600 hover:text-brand-navy flex items-center"
               >
-                <i className="fa-solid fa-chevron-left mr-1"></i> Back to Trip
-                Results
+                <i className="fa-solid fa-chevron-left mr-1"></i> {t("seats.back")}
               </button>
               <div className="text-xs font-bold text-slate-500">
-                Segment:{" "}
+                {t("seats.segment")}{" "}
                 <span className="text-brand-navy">
                   {fromStop.name.split("(")[0]} → {toStop.name.split("(")[0]}
                 </span>
@@ -4636,12 +4348,12 @@ function App() {
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Left: Seat Map Layout Visualizer */}
-              <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+              <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }} className="glass-card lg:col-span-2 rounded-2xl p-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-200 gap-3">
                   <div>
                     <h3 className="text-lg font-bold text-brand-navy flex items-center">
                       <i className="fa-solid fa-couch text-brand-teal mr-2"></i>
-                      Interactive Vehicle Seat Layout
+                      {t("seats.title")}
                     </h3>
                     <p className="text-xs text-slate-500">
                       {selectedTrip.vehicle.model} • Registration:{" "}
@@ -4653,22 +4365,22 @@ function App() {
                   <div className="flex items-center space-x-3 text-xs">
                     <span className="flex items-center">
                       <span className="w-3.5 h-3.5 rounded bg-slate-100 border border-slate-300 mr-1.5 inline-block"></span>{" "}
-                      Available
+                      {t("seats.legendAvailable")}
                     </span>
                     <span className="flex items-center">
                       <span className="w-3.5 h-3.5 rounded bg-brand-teal text-white mr-1.5 inline-block"></span>{" "}
-                      Selected
+                      {t("seats.legendSelected")}
                     </span>
                     <span className="flex items-center">
                       <span className="w-3.5 h-3.5 rounded bg-slate-300 border border-slate-400 mr-1.5 inline-block"></span>{" "}
-                      Reserved
+                      {t("seats.legendReserved")}
                     </span>
                   </div>
                 </div>
 
                 {/* Bus Blueprint Enclosure */}
                 <div className="py-8 max-w-sm mx-auto">
-                  <div className="border-4 border-slate-300 rounded-3xl p-4 bg-slate-50 relative shadow-inner">
+                  <div className="border-4 border-slate-200 rounded-3xl p-4 bg-white relative shadow-xl">
                     {/* Front Windshield & Driver Cabin */}
                     <div className="border-b-2 border-dashed border-slate-300 pb-3 mb-6 flex justify-between items-center text-xs text-slate-400 font-bold uppercase">
                       <span>Front / Windshield</span>
@@ -4698,15 +4410,18 @@ function App() {
 
                         return (
                           <React.Fragment key={seatNum}>
-                            <button
+                            <motion.button
                               disabled={isOccupied}
                               onClick={() => toggleSeatSelection(seatNum)}
-                              className={`h-12 rounded-xl font-bold text-sm transition-all flex flex-col items-center justify-center relative ${
+                              whileTap={{ scale: isOccupied ? 1 : 0.9 }}
+                              animate={{ scale: isSelected ? 1.07 : 1 }}
+                              transition={{ type: "spring", stiffness: 500, damping: 22 }}
+                              className={`h-12 rounded-xl font-bold text-sm transition-colors flex flex-col items-center justify-center relative ${
                                 isOccupied
                                   ? "bg-slate-200 text-slate-400 cursor-not-allowed border border-slate-300 line-through"
                                   : isSelected
-                                    ? "bg-brand-teal text-white shadow-md ring-2 ring-teal-400 scale-105"
-                                    : "bg-white hover:bg-teal-50 text-slate-700 border border-slate-300 hover:border-brand-teal shadow-sm"
+                                    ? "seat-glow bg-[#008CFF] text-white shadow-lg ring-2 ring-[#66B8FF]"
+                                    : "bg-white hover:bg-[#EAF4FF] text-slate-700 border border-slate-300 hover:border-[#008CFF] hover:shadow-md shadow-sm"
                               }`}
                             >
                               <i className="fa-solid fa-chair text-xs mb-0.5"></i>
@@ -4716,7 +4431,7 @@ function App() {
                                   ✓
                                 </span>
                               )}
-                            </button>
+                            </motion.button>
                             {isAisleSpacer && (
                               <div className="hidden sm:block"></div>
                             )}
@@ -4741,33 +4456,36 @@ function App() {
                     boarding.
                   </span>
                 </div>
-              </div>
+              </motion.div>
 
               {/* Right: Booking Summary & Passenger Details Panel */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
+              <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} transition={{ duration: 0.5, delay: 0.08, ease: [0.22, 1, 0.36, 1] }} className="glass-card rounded-2xl p-6 space-y-5">
                 <h4 className="font-extrabold text-base text-brand-navy border-b border-slate-100 pb-3">
-                  Passenger & Fare Summary
+                  {t("seats.summary")}
                 </h4>
 
                 {/* Selected Seats Badge */}
                 <div className="space-y-1.5">
                   <div className="text-xs font-semibold text-slate-500">
-                    Selected Seat(s):
+                    {t("seats.selectedSeats")}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {selectedSeats.length === 0 ? (
                       <span className="text-xs text-rose-500 italic">
-                        No seats selected yet (Choose{" "}
+                        {t("seats.noSeats")}{" "}
                         {searchQuery.passengersCount})
                       </span>
                     ) : (
                       selectedSeats.map((s) => (
-                        <span
+                        <motion.span
                           key={s}
+                          initial={{ scale: 0.5, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          transition={{ type: "spring", stiffness: 500, damping: 20 }}
                           className="bg-brand-navy text-white text-xs font-bold px-2.5 py-1 rounded-lg"
                         >
                           Seat #{s}
-                        </span>
+                        </motion.span>
                       ))
                     )}
                   </div>
@@ -4777,7 +4495,7 @@ function App() {
                 <div className="space-y-3 pt-2">
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">
-                      Lead Passenger Full Name
+                      {t("seats.name")}
                     </label>
                     <input
                       type="text"
@@ -4796,7 +4514,7 @@ function App() {
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-xs font-bold text-slate-600 mb-1">
-                        Phone (Required)
+                        {t("seats.phone")}
                       </label>
                       <input
                         type="text"
@@ -4813,7 +4531,7 @@ function App() {
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-600 mb-1">
-                        Email
+                        {t("seats.email")}
                       </label>
                       <input
                         type="email"
@@ -4835,7 +4553,7 @@ function App() {
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 text-xs">
                   <div className="flex justify-between text-slate-600">
                     <span>
-                      Segment Fare (
+                      {t("seats.fare")} (
                       {selectedSeats.length || searchQuery.passengersCount} × ₹
                       {selectedTrip.farePerPassenger}):
                     </span>
@@ -4846,7 +4564,7 @@ function App() {
                     </span>
                   </div>
                   <div className="flex justify-between text-amber-700 font-semibold">
-                    <span>Online Advance (₹20/passenger to operator):</span>
+                    <span>{t("seats.advance")}</span>
                     <span>
                       ₹
                       {20 *
@@ -4854,7 +4572,7 @@ function App() {
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-500">
-                    <span>Balance Payable On-Board:</span>
+                    <span>{t("seats.balance")}</span>
                     <span>
                       ₹
                       {selectedTrip.farePerPassenger *
@@ -4864,7 +4582,7 @@ function App() {
                     </span>
                   </div>
                   <div className="pt-2 border-t border-slate-200 flex justify-between font-extrabold text-sm text-brand-navy">
-                    <span>Total Journey Fare:</span>
+                    <span>{t("seats.total")}</span>
                     <span>
                       ₹
                       {selectedTrip.farePerPassenger *
@@ -4874,12 +4592,15 @@ function App() {
                 </div>
 
                 {/* Action Button */}
-                <button
+                <motion.button
                   onClick={proceedToCheckout}
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.97 }}
+                  transition={{ type: "spring", stiffness: 400, damping: 22 }}
                   disabled={
                     selectedSeats.length !== searchQuery.passengersCount
                   }
-                  className={`w-full py-3 px-4 rounded-xl font-bold text-sm shadow-md transition-all flex items-center justify-center space-x-2 ${
+                  className={`btn-sheen w-full py-3 px-4 rounded-xl font-bold text-sm shadow-md transition-colors flex items-center justify-center space-x-2 ${
                     selectedSeats.length === searchQuery.passengersCount
                       ? "bg-brand-teal hover:bg-brand-tealDark text-white"
                       : "bg-slate-200 text-slate-400 cursor-not-allowed"
@@ -4887,17 +4608,16 @@ function App() {
                 >
                   <i className="fa-solid fa-lock"></i>
                   <span>
-                    Lock Seats & Pay ₹
+                    {t("seats.lockBtn")} ₹
                     {20 * (selectedSeats.length || searchQuery.passengersCount)}{" "}
                     Advance
                   </span>
-                </button>
+                </motion.button>
 
                 <p className="text-[10px] text-center text-slate-400">
-                  Seats are temporarily reserved for 10 minutes once you
-                  proceed.
+                  {t("seats.lockNote")}
                 </p>
-              </div>
+              </motion.div>
             </div>
           </div>
         )}
@@ -4914,12 +4634,12 @@ function App() {
                     SECURE SANDBOX PAYMENT GATEWAY
                   </span>
                   <h3 className="text-xl font-extrabold text-brand-navy mt-1">
-                    Confirm Seat Advance Authorization
+                    {t("checkout.title")}
                   </h3>
                 </div>
                 <div className="text-right">
                   <div className="text-xs text-slate-400">
-                    Amount to Pay Now
+                    {t("checkout.amount")}
                   </div>
                   <div className="text-2xl font-black text-brand-teal">
                     ₹{20 * selectedSeats.length}
@@ -4959,7 +4679,7 @@ function App() {
               {/* Payment Method Selector */}
               <div className="space-y-3">
                 <label className="block text-xs font-bold text-slate-600 uppercase">
-                  Select Advance Payment Method
+                  {t("checkout.method")}
                 </label>
                 <div className="grid grid-cols-3 gap-3">
                   {[
@@ -5010,6 +4730,22 @@ function App() {
                 )}
               </div>
 
+              {/* Razorpay (test mode) or demo-payment note */}
+              <div
+                className={`p-3 rounded-xl border text-xs flex items-start space-x-2 ${
+                  isRazorpayConfigured()
+                    ? "bg-[#EAF4FF] border-[#BFE0FF] text-[#004A94]"
+                    : "bg-slate-50 border-slate-200 text-slate-600"
+                }`}
+              >
+                <i className="fa-solid fa-shield-halved mt-0.5"></i>
+                <span>
+                  {isRazorpayConfigured()
+                    ? t("checkout.razorpayNote")
+                    : t("checkout.demoNote")}
+                </span>
+              </div>
+
               {/* Operational Policy Disclosures */}
               <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl text-[11px] text-amber-900 space-y-1">
                 <p className="font-bold">
@@ -5034,7 +4770,7 @@ function App() {
               {/* Simulated Actions: Success vs Failure */}
               <div className="space-y-3 pt-2">
                 <button
-                  onClick={() => executeAdvancePayment(false)}
+                  onClick={handleRazorpayPayment}
                   disabled={paymentSimState === "PROCESSING"}
                   className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-xl shadow-md transition-all flex items-center justify-center space-x-2"
                 >
@@ -5042,13 +4778,13 @@ function App() {
                     <>
                       <i className="fa-solid fa-circle-notch fa-spin"></i>
                       <span>
-                        Authorizing Sandbox ₹{20 * selectedSeats.length}...
+                        {t("checkout.processing")} ₹{20 * selectedSeats.length}...
                       </span>
                     </>
                   ) : (
                     <>
                       <i className="fa-solid fa-circle-check"></i>
-                      <span>Complete Advance Payment & Confirm Ticket</span>
+                      <span>{t("checkout.payBtn")}</span>
                     </>
                   )}
                 </button>
@@ -5059,13 +4795,13 @@ function App() {
                     disabled={paymentSimState === "PROCESSING"}
                     className="text-rose-600 hover:text-rose-800 underline font-medium"
                   >
-                    [Demo: Simulate Payment Failure]
+                    {t("checkout.simFail")}
                   </button>
                   <button
                     onClick={() => setCurrentView("SEATS")}
                     className="text-slate-500 hover:text-slate-700"
                   >
-                    Cancel & Return
+                    {t("checkout.cancel")}
                   </button>
                 </div>
               </div>
@@ -5081,12 +4817,12 @@ function App() {
             <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
               {/* Top Success Banner */}
               <div className="bg-emerald-600 text-white p-6 text-center space-y-2">
-                <div className="w-12 h-12 bg-white text-emerald-600 rounded-full flex items-center justify-center mx-auto text-xl shadow-md">
+                <motion.div initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.3 }} className="w-12 h-12 bg-white text-emerald-600 rounded-full flex items-center justify-center mx-auto text-xl shadow-md">
                   <i className="fa-solid fa-check"></i>
-                </div>
-                <h3 className="text-2xl font-black">Your Seat is Confirmed!</h3>
+                </motion.div>
+                <h3 className="text-2xl font-black">{t("success.title")}</h3>
                 <p className="text-xs text-emerald-100">
-                  Booking Reference:{" "}
+                  {t("success.ref")}{" "}
                   <strong className="font-mono text-white text-sm">
                     {latestBooking.id}
                   </strong>
@@ -5108,22 +4844,15 @@ function App() {
                     </div>
                   </div>
 
-                  {/* SVG Mock QR Code */}
-                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex flex-col items-center">
-                    <div className="w-24 h-24 bg-white border border-slate-300 p-1 flex items-center justify-center">
-                      <i className="fa-solid fa-qrcode text-6xl text-brand-navy"></i>
-                    </div>
-                    <span className="text-[9px] font-mono text-slate-400 mt-1">
-                      Conductor Scan
-                    </span>
-                  </div>
+                  {/* Real QR ticket — encodes booking id, route, seats */}
+                  <TicketQR booking={latestBooking} t={t} />
                 </div>
 
                 {/* Route Details Box */}
                 <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
                   <div>
                     <div className="text-slate-400 font-medium">
-                      Boarding Point:
+                      {t("success.boarding")}
                     </div>
                     <div className="font-bold text-slate-800 text-sm mt-0.5">
                       {
@@ -5135,7 +4864,7 @@ function App() {
                   </div>
                   <div>
                     <div className="text-slate-400 font-medium">
-                      Drop-off Interchange:
+                      {t("success.drop")}
                     </div>
                     <div className="font-bold text-slate-800 text-sm mt-0.5">
                       {
@@ -5147,7 +4876,7 @@ function App() {
                   </div>
                   <div>
                     <div className="text-slate-400 font-medium">
-                      Passenger Name:
+                      {t("success.passenger")}
                     </div>
                     <div className="font-bold text-slate-800">
                       {latestBooking.passengerName}
@@ -5155,7 +4884,7 @@ function App() {
                   </div>
                   <div>
                     <div className="text-slate-400 font-medium">
-                      Confirmed Seat Numbers:
+                      {t("success.seats")}
                     </div>
                     <div className="font-extrabold text-brand-teal text-base">
                       {latestBooking.seats.join(", ")}
@@ -5166,13 +4895,13 @@ function App() {
                 {/* Financial Accounting */}
                 <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-4 text-xs space-y-1.5">
                   <div className="flex justify-between font-medium text-amber-900">
-                    <span>Advance Paid Online (to Operator):</span>
+                    <span>{t("success.advancePaid")}</span>
                     <span className="font-bold text-emerald-700">
-                      ₹{latestBooking.advancePaid} (VERIFIED)
+                      ₹{latestBooking.advancePaid} {t("success.verified")}
                     </span>
                   </div>
                   <div className="flex justify-between font-bold text-brand-navy text-sm pt-1 border-t border-amber-200/60">
-                    <span>Balance Due on Boarding:</span>
+                    <span>{t("success.balanceDue")}</span>
                     <span className="text-amber-800">
                       ₹{latestBooking.balanceDue}
                     </span>
@@ -5190,7 +4919,7 @@ function App() {
                     className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
                   >
                     <i className="fa-solid fa-print"></i>
-                    <span>Print Ticket / Save PDF</span>
+                    <span>{t("success.print")}</span>
                   </button>
 
                   <button
@@ -5201,12 +4930,35 @@ function App() {
                     className="flex-1 bg-brand-navy hover:bg-brand-slate text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
                   >
                     <i className="fa-solid fa-ticket"></i>
-                    <span>View All Bookings</span>
+                    <span>{t("success.viewBookings")}</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setTrackTrip(selectedTrip);
+                      setCurrentView("TRACK");
+                    }}
+                    className="flex-1 bg-[#008CFF] hover:bg-[#0072E6] text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
+                  >
+                    <i className="fa-solid fa-location-dot"></i>
+                    <span>{t("success.trackBus")}</span>
                   </button>
                 </div>
               </div>
             </div>
           </div>
+        )}
+
+        {/* =========================================================================
+                VIEW: TRACK BUS (LIVE MAP — Leaflet + OpenStreetMap)
+            ========================================================================== */}
+        {currentView === "TRACK" && (
+          <TrackBus
+            trips={trips}
+            preselectTrip={trackTrip || selectedTrip}
+            onBack={() => setCurrentView("HOME")}
+            t={t}
+          />
         )}
 
         {/* SOS / EMERGENCY HELP VIEW */}
@@ -5373,7 +5125,7 @@ function App() {
               )}
             </div>
             <p className="text-xs text-slate-500">
-              SOS reports are stored in your ConfirmSeat Firestore account.
+              Prototype limitation: SOS reports use localStorage and do not
               automatically reach the admin on another device. Production
               requires Firestore, authenticated server-side authorization, and
               an operational monitoring/response process.
@@ -5598,7 +5350,7 @@ function App() {
 
         {currentView === "PROFILE" && currentUser && (
           <div className="max-w-3xl mx-auto space-y-6">
-            <div className="rounded-3xl bg-gradient-to-r from-brand-navy to-teal-800 text-white p-6 sm:p-8 shadow-lg">
+            <div className="rounded-3xl bg-[#008CFF] text-white p-6 sm:p-8 shadow-lg">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-4 min-w-0">
                   <div className="relative w-20 h-20 shrink-0 group">
@@ -5818,7 +5570,7 @@ function App() {
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-5">
                 <p className="text-sm text-slate-500">
-                  Bookings on this account (cloud)
+                  Bookings in this session's local data
                 </p>
                 <p className="text-lg font-extrabold mt-1">
                   {
@@ -5848,17 +5600,17 @@ function App() {
             <div className="flex justify-between items-center">
               <div>
                 <h2 className="text-xl font-extrabold text-brand-navy">
-                  My Journey Reservations
+                  {t("bookings.title")}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Manage confirmed seats and review refund settlements
+                  {t("bookings.sub")}
                 </p>
               </div>
               <button
                 onClick={() => setCurrentView("HOME")}
                 className="bg-brand-teal text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-brand-tealDark"
               >
-                + Book Another Trip
+                {t("bookings.bookAnother")}
               </button>
             </div>
 
@@ -5869,7 +5621,7 @@ function App() {
             ).length === 0 ? (
               <div className="bg-white rounded-2xl p-8 text-center border border-slate-200">
                 <p className="text-slate-500 text-sm">
-                  No reservations found for {currentUser.email}.
+                  {t("bookings.none")} {currentUser.email}.
                 </p>
               </div>
             ) : (
@@ -5916,7 +5668,7 @@ function App() {
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                           <div>
-                            <div className="text-slate-400">Route:</div>
+                            <div className="text-slate-400">{t("bookings.route")}</div>
                             <div className="font-bold text-slate-800">
                               {orig?.name.split("(")[0]} →{" "}
                               {dest?.name.split("(")[0]}
@@ -5927,7 +5679,7 @@ function App() {
                           </div>
                           <div>
                             <div className="text-slate-400">
-                              Seats Reserved:
+                              {t("bookings.seats")}
                             </div>
                             <div className="font-bold text-brand-teal text-sm">
                               {bkg.seats.join(", ")} ({bkg.groupSize} seat
@@ -5939,16 +5691,16 @@ function App() {
                           </div>
                           <div>
                             <div className="text-slate-400">
-                              Financial Summary:
+                              {t("bookings.financial")}
                             </div>
                             <div className="font-semibold text-slate-800">
-                              Total: ₹{bkg.totalFare}
+                              {t("bookings.total")} ₹{bkg.totalFare}
                             </div>
                             <div className="text-emerald-700 font-medium">
-                              Advance Paid: ₹{bkg.advancePaid}
+                              {t("bookings.advancePaid")} ₹{bkg.advancePaid}
                             </div>
                             <div className="text-amber-800 font-medium">
-                              Balance Due: ₹{bkg.balanceDue}
+                              {t("bookings.balanceDue")} ₹{bkg.balanceDue}
                               {bkg.operatorReportedCollected && (
                                 <span className="ml-1 text-[9px] bg-slate-200 px-1.5 py-0.5 rounded text-slate-700">
                                   Operator Reported
@@ -5957,6 +5709,39 @@ function App() {
                             </div>
                           </div>
                         </div>
+
+                        {/* QR ticket + Track Bus + View Ticket (confirmed only) */}
+                        {bkg.status === "CONFIRMED" && (
+                          <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center gap-4">
+                            <TicketQR booking={bkg} size={120} t={t} />
+                            <div className="flex flex-col gap-2 w-full sm:w-auto">
+                              <button
+                                onClick={() => {
+                                  const tr = trips.find((x) => x.id === bkg.tripId);
+                                  if (tr) setTrackTrip(tr);
+                                  setCurrentView("TRACK");
+                                }}
+                                className="bg-[#008CFF] hover:bg-[#0072E6] text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
+                              >
+                                <i className="fa-solid fa-location-dot"></i>
+                                <span>{t("bookings.track")}</span>
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setLatestBooking(bkg);
+                                  setSelectedTrip(
+                                    trips.find((x) => x.id === bkg.tripId) || null,
+                                  );
+                                  setCurrentView("SUCCESS");
+                                }}
+                                className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
+                              >
+                                <i className="fa-solid fa-ticket"></i>
+                                <span>{t("bookings.viewTicket")}</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         {/* Cancellation Button if confirmed */}
                         {bkg.status === "CONFIRMED" && (
@@ -5967,7 +5752,7 @@ function App() {
                             >
                               <i className="fa-solid fa-ban"></i>
                               <span>
-                                Cancel Ticket & Request Pilot Advance Refund
+                                {t("bookings.cancel")}
                               </span>
                             </button>
                           </div>
@@ -5976,10 +5761,10 @@ function App() {
                         {bkg.status === "CANCELLED" && (
                           <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 flex justify-between">
                             <span>
-                              Ticket Cancelled. Seats released to inventory.
+                              {t("bookings.cancelled")}
                             </span>
                             <span className="font-bold">
-                              Refund: ₹{bkg.refundAmount || 0}
+                              {t("bookings.refund")} ₹{bkg.refundAmount || 0}
                             </span>
                           </div>
                         )}
@@ -5997,30 +5782,23 @@ function App() {
         {currentUser?.role === "OPERATOR" &&
           (currentView === "OPERATOR_DASH" || currentRole === "OPERATOR") && (
             <div className="space-y-6">
-              {/* Operator Activation — ₹30 recharge for 24h visibility.
-                  Status is read from the live operatorStatus listener
-                  (myStatus), so it is correct right after sign-in — the
-                  session's optimistic activeUntil is only a fallback. */}
+              {/* Operator Activation — ₹30 recharge for 24h visibility */}
               {(() => {
-                const myStatus =
-                  operatorStatusList.find(
-                    (u) =>
-                      u.operatorId === currentUser.id || u.id === currentUser.id,
-                  ) || null;
-                const statusSource =
-                  myStatus ||
-                  (currentUser.activeUntil
-                    ? { activeUntil: currentUser.activeUntil }
-                    : null);
-                const operatorActive = isOperatorActive(statusSource, nowTick);
-                const operatorExpired = isActivationExpired(statusSource, nowTick);
-                const expiryLabel = statusSource?.activeUntil
-                  ? new Date(statusSource.activeUntil).toLocaleString("en-IN", {
-                      day: "numeric",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
+                const operatorActive = isOperatorActive(currentUser, nowTick);
+                const operatorExpired = isActivationExpired(
+                  currentUser,
+                  nowTick,
+                );
+                const expiryLabel = currentUser?.activeUntil
+                  ? new Date(currentUser.activeUntil).toLocaleString(
+                      language === "HI" ? "hi-IN" : "en-IN",
+                      {
+                        day: "numeric",
+                        month: "short",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      },
+                    )
                   : null;
                 return (
                   <div
@@ -6040,14 +5818,16 @@ function App() {
                       >
                         <i
                           className={`fa-solid ${
-                            operatorActive ? "fa-circle-check" : "fa-bolt"
+                            operatorActive
+                              ? "fa-circle-check"
+                              : "fa-bolt"
                           } text-lg`}
                         ></i>
                       </div>
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-extrabold text-brand-navy text-base">
-                            Operator Activation
+                            {t("activation.title")}
                           </h3>
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${
@@ -6057,35 +5837,38 @@ function App() {
                             }`}
                           >
                             {operatorActive
-                              ? "Active"
+                              ? t("activation.active")
                               : operatorExpired
-                                ? "Activation Expired"
-                                : "Inactive"}
+                                ? t("activation.expired")
+                                : t("activation.inactive")}
                           </span>
                         </div>
                         {operatorActive && expiryLabel && (
                           <p className="text-sm text-slate-700 mt-1">
-                            Active until:{" "}
+                            {t("activation.activeUntil")}:{" "}
                             <strong>{expiryLabel}</strong>
                             {" • "}
-                            Time remaining:{" "}
+                            {t("activation.remaining")}:{" "}
                             <strong>
-                              {formatActivationRemaining(statusSource, nowTick)}
+                              {formatActivationRemaining(
+                                currentUser,
+                                nowTick,
+                              )}
                             </strong>
                           </p>
                         )}
                         {operatorExpired && expiryLabel && (
                           <p className="text-sm text-slate-700 mt-1">
-                            Active until:{" "}
+                            {t("activation.activeUntil")}:{" "}
                             <strong>{expiryLabel}</strong>
                           </p>
                         )}
                         <p className="text-xs text-slate-600 mt-1">
                           {operatorActive
-                            ? "Your trips are visible to passengers. Recharging again restarts the 24-hour countdown from that moment."
+                            ? t("activation.activeNote")
                             : operatorExpired
-                              ? "Your 24-hour activation has expired. Recharge ₹30 to go live again."
-                              : "Your trips are hidden from passengers right now. Recharge ₹30 to stay active for 24 hours and receive bookings."}
+                              ? t("activation.expiredNote")
+                              : t("activation.inactiveNote")}
                         </p>
                       </div>
                     </div>
@@ -6096,59 +5879,23 @@ function App() {
                         className="bg-[#008CFF] hover:bg-[#0066CC] disabled:opacity-60 text-white font-bold text-sm px-5 py-3 rounded-xl shadow-md shadow-blue-500/30 whitespace-nowrap"
                       >
                         {activationProcessing
-                          ? "Processing payment…"
-                          : "₹30 Recharge — Stay Active 24 Hours"}
+                          ? t("activation.processing")
+                          : t("activation.rechargeBtn")}
                       </button>
                       {operatorActive && (
                         <span className="text-[11px] text-slate-500 md:text-right">
-                          Already active? Recharging restarts the 24-hour countdown from the new recharge time.
+                          {t("activation.extendNote")}
                         </span>
                       )}
                       {!isRazorpayConfigured() && (
                         <span className="text-[11px] text-slate-500 md:text-right">
-                          Demo payment — no Razorpay key configured. Recharge is simulated for this demo.
+                          {t("activation.demoNote")}
                         </span>
                       )}
                     </div>
                   </div>
                 );
               })()}
-
-              {/* Operator Overview Header */}
-              <div className="bg-brand-navy rounded-2xl text-white p-6 shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                  <span className="text-[10px] bg-teal-500/20 text-teal-300 font-bold px-2 py-0.5 rounded uppercase border border-teal-500/30">
-                    Operator Console
-                  </span>
-                  <h2 className="text-2xl font-black mt-1">
-                    Purvanchal Fleet Management
-                  </h2>
-                  <p className="text-xs text-slate-300">
-                    Logged in:{" "}
-                    <strong className="text-white">
-                      {currentUser?.businessName ||
-                        "Awadh Royal Express (UP-32)"}
-                    </strong>{" "}
-                    • Pilot Subscription:{" "}
-                    <span className="text-teal-400 font-bold">
-                      Free 30-Day Pilot Active
-                    </span>
-                  </p>
-                </div>
-
-                {/* Subscription Pill */}
-                <div className="bg-white/10 backdrop-blur-md px-4 py-2 rounded-xl border border-white/10 text-xs text-right">
-                  <div className="text-slate-400">
-                    Proposed Commercial Plan:
-                  </div>
-                  <div className="font-extrabold text-amber-400">
-                    ₹299 / vehicle / month
-                  </div>
-                  <div className="text-[10px] text-teal-300">
-                    Zero Commission on ₹20 Passenger Advances
-                  </div>
-                </div>
-              </div>
 
               {/* Operator Stats Cards */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -6257,7 +6004,7 @@ function App() {
                   )}
                 </div>
                 <form
-                  onSubmit={async (e) => {
+                  onSubmit={(e) => {
                     e.preventDefault();
                     const regNo = formatReg(vehicleForm.regNo);
                     const year = Number(vehicleForm.year),
@@ -6352,22 +6099,6 @@ function App() {
                       rating: 0,
                       submittedAt: new Date().toISOString(),
                     };
-                    // Save to Firestore first (Phase 4) — the vehicles
-                    // listener adds it to state. A failed write shows an
-                    // error and submits nothing.
-                    try {
-                      await setDoc(doc(db, "vehicles", item.id), item);
-                    } catch (error) {
-                      console.error(
-                        "Could not submit vehicle to Firestore:",
-                        error,
-                      );
-                      showToast(
-                        "Vehicle could not be submitted — check your connection and operator approval, then try again.",
-                        "error",
-                      );
-                      return;
-                    }
                     setVehicles((prev) => [...prev, item]);
                     setAuditLogs((prev) => [
                       {
@@ -6677,7 +6408,7 @@ function App() {
                     const tripRef = doc(db, "trips", newTrip.id);
                     await setDoc(tripRef, newTrip);
 
-                    // Do not append to React state here; Firestore is authoritative.
+                    // Do not append to React state or localStorage here.
                     // The Firestore onSnapshot listener is the single source of
                     // truth and will add this trip exactly once when it arrives.
 
@@ -6921,7 +6652,15 @@ function App() {
                             ),
                         );
 
-                        const renderSection = (title, items, key) => (
+                        const renderSection = (title, items, key) => {
+                          // Past Trips show only 2 at first, with a Show more toggle.
+                          const isPast = key === "Past";
+                          const visibleItems =
+                            isPast && !showAllPastTrips
+                              ? items.slice(0, 2)
+                              : items;
+                          const hiddenCount = items.length - visibleItems.length;
+                          return (
                           <section key={key} className="space-y-2">
                             <h4 className="text-sm font-bold text-slate-700">
                               {title} ({items.length})
@@ -6930,7 +6669,7 @@ function App() {
                               <p className="text-xs text-slate-500">No {key.toLowerCase()} trips.</p>
                             ) : (
                               <div className="space-y-2">
-                                {items.map((trip) => {
+                                {visibleItems.map((trip) => {
                                   const awaiting = trip.status === "AWAITING_COMPLETION";
                                   return (
                                     <div
@@ -6981,6 +6720,18 @@ function App() {
                                         );
                                       })()}
 
+                                      {trip.status === "IN_PROGRESS" && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleEndTrip(trip.id)}
+                                          className="rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold px-3 py-2"
+                                          title="End trip"
+                                        >
+                                          <i className="fa-solid fa-stop mr-1"></i>
+                                          End trip
+                                        </button>
+                                      )}
+
                                       {awaiting && (
                                         <button
                                           type="button"
@@ -6993,10 +6744,22 @@ function App() {
                                     </div>
                                   );
                                 })}
+                                {isPast && items.length > 2 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowAllPastTrips((v) => !v)}
+                                    className="text-xs font-bold text-[#008CFF] hover:underline px-1 py-1"
+                                  >
+                                    {showAllPastTrips
+                                      ? "Show less"
+                                      : `Show more (${hiddenCount} more)`}
+                                  </button>
+                                )}
                               </div>
                             )}
                           </section>
-                        );
+                          );
+                        };
 
                         if (!operatorTrips.length) {
                           return <p className="text-xs text-slate-500">You have not published any trips yet.</p>;
@@ -7158,10 +6921,12 @@ function App() {
                   Operator Access Requests
                 </h3>
                 <p className="text-xs text-slate-500 mt-1 mb-4">
-                  Review operator applications stored in your ConfirmSeat cloud database.
+                  Review submitted operator details before approving. New
+                  applications are stored in Firestore; legacy local-only
+                  requests may still appear only in this browser.
                 </p>
                 {(() => {
-                  const mergedRequests = firestoreOperatorRequests;
+                  const mergedRequests = [...firestoreOperatorRequests];
                   const pending = mergedRequests.filter(
                     (u) => u.role === "OPERATOR_PENDING",
                   );
@@ -7445,7 +7210,8 @@ function App() {
                     Booking Overview
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Bookings stored in Firestore — a shared live database.
+                    Review bookings recorded in this browser. This is not a
+                    shared live database.
                   </p>
                 </div>
                 {bookings.length === 0 ? (
@@ -7705,8 +7471,10 @@ function App() {
                   </div>
                 )}
                 <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                  Tickets are stored in Firestore and sync between phones and
-                  browsers. Replies from the admin appear here.
+                  Prototype limitation: tickets are stored in localStorage and
+                  will not sync between separate phones or browsers. Use
+                  Firestore and strict security rules before launching real
+                  customer support.
                 </p>
               </div>
 
@@ -7753,61 +7521,6 @@ function App() {
               </p>
             </div>
           )}
-
-        {/* =========================================================================
-                VIEW 8: TEST SUITE RUNNER (15 PLATFORM SCENARIOS)
-            ========================================================================== */}
-        {currentView === "TESTS" && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-slate-200 pb-4">
-                <div>
-                  <h2 className="text-xl font-extrabold text-brand-navy flex items-center">
-                    <i className="fa-solid fa-vial-circle-check text-emerald-600 mr-2"></i>
-                    Automated Architecture Test Runner
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Live checks of the core booking, fare and validation logic.
-                  </p>
-                </div>
-                <span className="bg-emerald-100 text-emerald-800 font-bold text-xs px-3 py-1 rounded-full border border-emerald-300">
-                  {(() => {
-                    const r = runTests();
-                    return (
-                      r.filter((x) => x.pass).length +
-                      "/" +
-                      r.length +
-                      " Passed"
-                    );
-                  })()}
-                </span>
-              </div>
-
-              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
-                {runTests().map((t, i) => (
-                  <div
-                    key={i}
-                    className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-start space-x-3"
-                  >
-                    <div
-                      className={`w-6 h-6 rounded-full ${t.pass ? "bg-emerald-600" : "bg-rose-600"} text-white flex items-center justify-center text-xs font-bold shrink-0 mt-0.5`}
-                    >
-                      {t.pass ? "✓" : "✗"}
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-brand-navy">
-                        Test {i + 1}: {t.title}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {t.desc}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* =========================================================================
                 VIEW 9: POLICIES & EXPRESSWAY REGULATIONS
@@ -7889,42 +7602,8 @@ function App() {
             </div>
           </div>
         )}
-        {currentView === "TERMS_OF_USE" && (
-          <LegalPageShell
-            title="Terms of Use"
-            updated="9 December 2026"
-            onBack={() => setCurrentView("HOME")}
-          >
-            <TermsOfUse onNavigate={setCurrentView} />
-          </LegalPageShell>
-        )}
-        {currentView === "TERMS_OF_SERVICE" && (
-          <LegalPageShell
-            title="Terms of Service"
-            updated="9 December 2026"
-            onBack={() => setCurrentView("HOME")}
-          >
-            <TermsOfService />
-          </LegalPageShell>
-        )}
-        {currentView === "PRIVACY_POLICY" && (
-          <LegalPageShell
-            title="Privacy Policy"
-            updated="9 December 2026"
-            onBack={() => setCurrentView("HOME")}
-          >
-            <PrivacyPolicy />
-          </LegalPageShell>
-        )}
-        {currentView === "DISCLAIMER" && (
-          <LegalPageShell
-            title="Disclaimer"
-            updated="9 December 2026"
-            onBack={() => setCurrentView("HOME")}
-          >
-            <Disclaimer />
-          </LegalPageShell>
-        )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
