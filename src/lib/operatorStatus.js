@@ -8,8 +8,9 @@
 // own). activeUntil + businessName are not sensitive — the operator's business
 // name already appears on every trip — so this collection is readable by all
 // signed-in users. Writes are narrowly fenced by firestore.rules: only the
-// operator themself, only these fields, and activeUntil may only be set to a
-// moment within the next 24 hours (the recharge rule). The operator can never
+// approved operator themself, only these fields (including the Razorpay payment
+// id of the recharge), and activeUntil may only be set to a moment within the
+// next 24 hours (the recharge rule). The operator can never
 // write role, and can never set a far-future activation.
 //
 // The same activation is ALSO mirrored to users/{uid} (see
@@ -52,13 +53,17 @@ export function subscribeOperatorStatus(onData, onError) {
 
 // Publish the operator's activation (called only from the recharge flow).
 // Throws on failure — the caller must treat a failed write as "not active".
-export async function setOperatorStatus(uid, { activeUntil, businessName }) {
+export async function setOperatorStatus(
+  uid,
+  { activeUntil, businessName, razorpayPaymentId },
+) {
   await setDoc(
     doc(db, OPERATOR_STATUS_COLLECTION, uid),
     {
       operatorId: uid,
       activeUntil,
       businessName: businessName || "",
+      razorpayPaymentId: razorpayPaymentId || "",
       updatedAt: serverTimestamp(),
     },
     { merge: true },

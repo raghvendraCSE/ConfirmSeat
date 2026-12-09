@@ -17,7 +17,13 @@ import {
 } from "firebase/auth";
 
 import { auth, db, authReady } from "./lib/firebase.js";
-import { migrateLegacyBrowserData, saveCloudRecords, subscribeCloudCollection } from "./lib/cloudData.js";
+import {
+  cancelBookingWithSeats,
+  createBookingWithSeats,
+  migrateLegacyBrowserData,
+  saveCloudRecords,
+  subscribeCloudCollection,
+} from "./lib/cloudData.js";
 import { subscribeOperatorStatus } from "./lib/operatorStatus.js";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import {
@@ -97,6 +103,8 @@ function App() {
 
   // Current page / view
   const [currentView, setCurrentView] = useState("HOME");
+  // Mobile navigation menu (hamburger, below md breakpoint only)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // HOME, SEARCH, SEATS, CHECKOUT, SUCCESS, MY_BOOKINGS, SUPPORT,
   // OPERATOR_DASH, ADMIN_DASH, TESTS, POLICIES, TRACK
 
@@ -234,26 +242,12 @@ function App() {
           id: item.id,
         }));
 
-        // Merge, don't blindly replace: a trip the operator ended locally
-        // stays Completed even if the cloud copy still says In Progress
-        // (e.g. the Firestore end-trip rule is not deployed yet, so the
-        // mirror write was denied). Completed is terminal — the cloud
-        // copy can never move it back.
-        setTrips((previous) => {
-          const previousById = new Map(previous.map((t) => [t.id, t]));
-          const merged = firestoreTrips.map((t) => {
-            const prev = previousById.get(t.id);
-            if (
-              prev &&
-              prev.status === "COMPLETED" &&
-              t.status === "IN_PROGRESS"
-            ) {
-              return prev;
-            }
-            return t;
-          });
-          cloudHashesRef.current.trips = JSON.stringify(merged.filter((t) => !INITIAL_TRIPS.some((seed) => seed.id === t.id)));
-          return merged;
+        // Firestore is the source of truth for trip status: a trip is only
+        // Completed when the cloud copy says so (an operator end-trip that
+        // the rules denied is never shown as completed locally).
+        setTrips(() => {
+          cloudHashesRef.current.trips = JSON.stringify(firestoreTrips.filter((t) => !INITIAL_TRIPS.some((seed) => seed.id === t.id)));
+          return firestoreTrips;
         });
         tripsLoaded = true;
         checkLoading();
@@ -294,12 +288,17 @@ function App() {
   // If Firestore is unreachable, remoteSeatLocks stays [] and local locks
   // keep booking working (offline fallback).
   useEffect(() => {
+    // The collections require a signed-in user, so (re)subscribe on sign-in.
+    if (!currentUser?.id) {
+      setRemoteSeatLocks([]);
+      return undefined;
+    }
     const unsubscribe = subscribeRemoteSeatLocks((locks) => {
       const mine = ownRemoteLockRef.current;
       setRemoteSeatLocks(locks.filter((l) => l.lockId !== mine));
     });
     return unsubscribe;
-  }, []);
+  }, [currentUser?.id]);
 
   // Effective locks = local locks + live remote locks from other users.
   const effectiveSeatLocks = useMemo(() => {
@@ -323,6 +322,22 @@ function App() {
       setOperatorStatusMap(map);
     });
   }, [currentUser?.id]);
+
+  // Restore an operator's activation from operatorStatus/{uid} (the source of
+  // truth) on session restore / login / refresh, so the dashboard matches what
+  // passengers see. Only ever reads the cloud value; equal values are a no-op.
+  useEffect(() => {
+    if (currentUser?.role !== "OPERATOR" || !currentUser?.id) return;
+    const status = operatorStatusMap[currentUser.id];
+    const cloudActiveUntil = Number(status?.activeUntil) || 0;
+    if (cloudActiveUntil && cloudActiveUntil !== currentUser.activeUntil) {
+      setCurrentUser((previous) =>
+        previous && previous.id === currentUser.id
+          ? { ...previous, activeUntil: cloudActiveUntil }
+          : previous,
+      );
+    }
+  }, [operatorStatusMap, currentUser?.id, currentUser?.role, currentUser?.activeUntil]);
 
   // Cloud migration and cross-device synchronization for legacy app collections.
   useEffect(() => {
@@ -1638,13 +1653,15 @@ function App() {
 
   // Filter Available Trips with Segment-Based Availability & Group Size Criteria
   // OPERATOR 24H ACTIVATION — a trip is visible to passengers only while
-  // its operator is active. Trips whose operator record is unknown
-  // (seed/demo trips) stay visible. Defined before searchResults because
+  // its operator is active. Trips with no operator at all (seed/demo trips)
+  // stay visible; an operator with no activation record does not.
+  // Defined before searchResults because
   // the useMemo below calls it during render.
   const isTripOperatorActive = (trip) => {
     if (!trip?.operatorId) return true;
     const operator = operatorStatusMap[trip.operatorId];
-    if (!operator) return true;
+    // No operatorStatus record means the operator never recharged: NOT active.
+    if (!operator) return false;
     return isOperatorActive(operator, nowTick);
   };
 
@@ -1867,11 +1884,14 @@ function App() {
     );
   };
 
-  // Razorpay Checkout for the ₹20/passenger advance (test mode). Falls
-  // back to the simulated payment when no Razorpay key is configured.
+  // Razorpay Checkout for the ₹20/passenger advance. Fails closed: with no
+  // Razorpay key (or if checkout cannot open) NO booking is confirmed.
   const handleRazorpayPayment = async () => {
     if (!isRazorpayConfigured()) {
-      executeAdvancePayment(false);
+      showToast(
+        "Online payment is not available right now, so the booking was not confirmed. Please try again later.",
+        "error",
+      );
       return;
     }
     setPaymentSimState("PROCESSING");
@@ -1898,24 +1918,45 @@ function App() {
         },
       });
     } catch (err) {
-      console.warn("Razorpay checkout failed, falling back to demo payment:", err);
+      console.warn("Razorpay checkout failed; booking not confirmed:", err);
+      setPaymentSimState("IDLE");
       showToast(
-        "Razorpay could not be opened — continuing with demo payment.",
-        "warning",
+        "Razorpay could not be opened, so no payment was taken and the booking was not confirmed. Your seats stay locked until the timer ends.",
+        "error",
       );
-      executeAdvancePayment(false);
     }
   };
 
   // OPERATOR 24H ACTIVATION (₹30 recharge) — see src/lib/activation.js.
-  const completeOperatorActivation = (paymentId) => {
+  const completeOperatorActivation = async (paymentId) => {
     if (!currentUser) return;
+    // Fail closed: activation needs a real payment id AND the operatorStatus
+    // write to land. Otherwise the operator is NOT activated.
+    if (!paymentId) {
+      setActivationProcessing(false);
+      showToast("Payment could not be confirmed, so the operator was not activated.", "error");
+      return;
+    }
     // Countdown starts exactly at this recharge moment (restarts even if
     // the operator is still active from a previous recharge).
     const newActiveUntil = computeNewActiveUntil(Date.now());
-    setCurrentUser({ ...currentUser, activeUntil: newActiveUntil });
-    // Best-effort Firestore mirror — never blocks the activation.
-    mirrorActivationToFirestore(currentUser.id, newActiveUntil, currentUser.businessName || "");
+    const published = await mirrorActivationToFirestore(
+      currentUser.id,
+      newActiveUntil,
+      currentUser.businessName || "",
+      paymentId,
+    );
+    if (!published) {
+      setActivationProcessing(false);
+      showToast(
+        `Payment ${paymentId} went through but activation could not be saved. Please contact support with this payment ID.`,
+        "error",
+      );
+      return;
+    }
+    setCurrentUser((previous) =>
+      previous ? { ...previous, activeUntil: newActiveUntil } : previous,
+    );
     setActivationProcessing(false);
     const expiryLabel = new Date(newActiveUntil).toLocaleString(
       language === "HI" ? "hi-IN" : "en-IN",
@@ -1929,8 +1970,10 @@ function App() {
   const handleOperatorRecharge = async () => {
     if (!currentUser || activationProcessing) return;
     if (!isRazorpayConfigured()) {
-      setActivationProcessing(true);
-      completeOperatorActivation(null);
+      showToast(
+        "Online payment is not available right now, so the operator was not activated. Please try again later.",
+        "error",
+      );
       return;
     }
     setActivationProcessing(true);
@@ -1952,15 +1995,12 @@ function App() {
         },
       });
     } catch (err) {
-      console.warn(
-        "Razorpay checkout failed, falling back to demo recharge:",
-        err,
-      );
+      console.warn("Razorpay checkout failed; operator not activated:", err);
+      setActivationProcessing(false);
       showToast(
-        "Razorpay could not be opened — continuing with demo recharge.",
-        "warning",
+        "Razorpay could not be opened, so no payment was taken and the operator was not activated.",
+        "error",
       );
-      completeOperatorActivation(null);
     }
   };
 
@@ -1968,11 +2008,21 @@ function App() {
   const executeAdvancePayment = (simulateFailure = false) => {
     setPaymentSimState("PROCESSING");
 
-    setTimeout(() => {
+    setTimeout(async () => {
       if (simulateFailure) {
         setPaymentSimState("FAILED");
         showToast(
           "Sandbox Payment failed: Bank authorization declined. Seats remain locked until timer ends.",
+          "error",
+        );
+        return;
+      }
+
+      // Fail closed: a booking is only confirmed against a real payment id.
+      if (!razorpayPaymentIdRef.current) {
+        setPaymentSimState("FAILED");
+        showToast(
+          "Payment could not be confirmed, so the booking was not created. Seats remain locked until timer ends.",
           "error",
         );
         return;
@@ -2012,9 +2062,28 @@ function App() {
           .substring(0, 16),
         groupSize: selectedSeats.length,
         razorpayPaymentId: razorpayPaymentIdRef.current || null,
-        paymentMode: razorpayPaymentIdRef.current ? "RAZORPAY" : "SIMULATED",
+        paymentMode: "RAZORPAY",
         status: "CONFIRMED",
       };
+
+      // Save to Firestore FIRST (booking + seat claims in one transaction).
+      // The ticket is only shown as confirmed once it really exists in the cloud.
+      try {
+        await createBookingWithSeats(newBooking, currentUser);
+      } catch (error) {
+        console.error("Booking could not be saved:", error);
+        setPaymentSimState("FAILED");
+        const seatGone =
+          error?.message === "SEAT_ALREADY_BOOKED" ||
+          error?.message === "SEAT_LOCK_COLLISION";
+        showToast(
+          seatGone
+            ? `Those seats were just taken by another passenger. Payment ${razorpayPaymentIdRef.current} will need a refund — please contact support.`
+            : `Your payment ${razorpayPaymentIdRef.current} went through but the booking could not be saved. Please contact support with this payment ID.`,
+          "error",
+        );
+        return;
+      }
 
       // Commit booking and purge locks
       setBookings((prev) => [newBooking, ...prev]);
@@ -2053,12 +2122,21 @@ function App() {
   };
 
   // Cancel a Booking with Refund Policy Rules
-  const handleCancelBooking = (bookingId) => {
+  const handleCancelBooking = async (bookingId) => {
     const bkg = bookings.find((b) => b.id === bookingId);
     if (!bkg) return;
 
     // Refund policy: Advance of ₹20 has operator processing terms
     const refundAmt = Math.max(0, bkg.advancePaid - 10 * bkg.groupSize); // ₹10 convenience retention per policy demo
+
+    // Cancel in Firestore first (frees the seat claims in the same transaction).
+    try {
+      await cancelBookingWithSeats(bkg, refundAmt, currentUser);
+    } catch (error) {
+      console.error("Booking cancellation could not be saved:", error);
+      showToast("Could not cancel this booking right now. Please try again.", "error");
+      return;
+    }
 
     setBookings((prev) =>
       prev.map((b) =>
@@ -2335,8 +2413,8 @@ function App() {
   // Operator Action: End an in-progress trip. After the operator starts a
   // trip, the card shows "End trip" in place of "Start trip" so the
   // operator can finish it himself. The trip moves to Past Trips as
-  // Completed. Firestore is mirrored best-effort; the local record is the
-  // source of truth for this demo, so the button always works.
+  // Completed. Firestore is written first; if it is denied the trip stays
+  // In Progress.
   const handleEndTrip = async (tripId) => {
     if (!currentUser || currentUser.role !== "OPERATOR") {
       showToast("Only the assigned operator can end this trip.", "error");
@@ -2353,21 +2431,21 @@ function App() {
       return;
     }
 
-    // Best-effort Firestore mirror — never blocks the local completion.
-    // Attempted whenever signed in; the rules decide (operator-only,
-    // IN_PROGRESS -> COMPLETED). Until the rules are deployed, the write
-    // is denied and the trip stays Completed locally (see the trips
-    // listener merge below).
+    // The cloud write decides: the trip is only marked completed locally
+    // after Firestore accepted it. A denied write leaves the trip In Progress.
     try {
       await authReady;
-      if (auth.currentUser) {
-        await updateDoc(doc(db, "trips", tripId), {
-          status: "COMPLETED",
-          completedAt: serverTimestamp(),
-        });
+      if (!auth.currentUser || auth.currentUser.uid !== currentUser.id) {
+        throw new Error("Not signed in as this operator.");
       }
+      await updateDoc(doc(db, "trips", tripId), {
+        status: "COMPLETED",
+        completedAt: serverTimestamp(),
+      });
     } catch (error) {
-      console.warn("Could not mirror trip end to Firestore:", error);
+      console.warn("Could not end trip in Firestore:", error);
+      showToast("Could not end this trip right now. It is still in progress.", "error");
+      return;
     }
 
     setTrips((previous) =>
@@ -3143,7 +3221,7 @@ function App() {
     );
   }
   return (
-    <div className="min-h-screen flex flex-col bg-brand-surface text-brand-navy">
+    <div className="min-h-screen flex flex-col bg-brand-surface text-brand-navy pb-20 md:pb-0">
       {/* TOP ANNOUNCEMENT & PILOT BANNER */}
       <div className="bg-white text-slate-600 text-xs py-1.5 px-4 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
         <div className="flex items-center space-x-2">
@@ -3251,6 +3329,10 @@ function App() {
 
             <button
               onClick={() => {
+                if (!currentUser && window.innerWidth < 768) {
+                  openAuth("login");
+                  return;
+                }
                 setCurrentRole("PASSENGER");
                 if (
                   currentView === "OPERATOR_DASH" ||
@@ -3266,7 +3348,8 @@ function App() {
               title="Switch to Passenger View"
             >
               <i className="fa-solid fa-user text-[11px]"></i>
-              <span>Passenger</span>
+              <span className="hidden md:inline">Passenger</span>
+              <span className="md:hidden">Sign in / Sign up</span>
             </button>
 
             {currentUser?.role === "OPERATOR" && (
@@ -3379,7 +3462,100 @@ function App() {
               </>
             )}
           </div>
+
+          {/* Mobile hamburger menu button (below md breakpoint only) */}
+          <button
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="md:hidden flex items-center justify-center w-10 h-10 rounded-lg text-slate-700 hover:bg-slate-100"
+            aria-label="Menu"
+            aria-expanded={mobileMenuOpen}
+          >
+            <i
+              className={`fa-solid ${mobileMenuOpen ? "fa-xmark" : "fa-bars"} text-lg`}
+            ></i>
+          </button>
         </div>
+
+        {/* Mobile navigation panel (below md breakpoint only).
+            NOTE: the panel body is a <div>, not a <nav> — the app's own
+            mobile stylesheet hides every `header nav` below 768px
+            (see styles.css `@media (max-width: 767px)`), which would hide
+            the panel's links. */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-slate-200 bg-white">
+            <div className="px-4 py-2 flex flex-col text-sm font-semibold text-slate-700">
+              <button
+                onClick={() => {
+                  setCurrentView("HOME");
+                  setMobileMenuOpen(false);
+                }}
+                className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "text-[#008CFF]" : ""}`}
+              >
+                <i className="fa-solid fa-compass mr-1.5"></i>{" "}
+                {t("nav.findTrips")}
+              </button>
+              <button
+                onClick={() => {
+                  if (!currentUser) openAuth("login");
+                  else setCurrentView("MY_BOOKINGS");
+                  setMobileMenuOpen(false);
+                }}
+                className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "text-[#008CFF]" : ""}`}
+              >
+                <i className="fa-solid fa-ticket mr-1.5"></i>{" "}
+                {t("nav.myBookings")} (
+                {currentUser
+                  ? bookings.filter(
+                      (b) =>
+                        b.passengerEmail?.toLowerCase() ===
+                          currentUser.email ||
+                        b.passengerPhone === currentUser.phone,
+                    ).length
+                  : 0}
+                )
+              </button>
+              <button
+                onClick={() => {
+                  if (!currentUser) {
+                    openAuth("login");
+                    showToast(
+                      "Please log in to access emergency help.",
+                      "info",
+                    );
+                  } else setCurrentView("SOS");
+                  setMobileMenuOpen(false);
+                }}
+                className={`text-left py-3 border-b border-slate-100 font-bold transition-colors ${currentView === "SOS" ? "text-rose-600" : "text-rose-500 hover:text-rose-700"}`}
+              >
+                <i className="fa-solid fa-triangle-exclamation mr-1.5"></i>{" "}
+                {t("nav.sos")}
+              </button>
+              <button
+                onClick={() => {
+                  if (!currentUser) {
+                    openAuth("login");
+                    showToast("Please log in to contact support.", "info");
+                  } else setCurrentView("SUPPORT");
+                  setMobileMenuOpen(false);
+                }}
+                className={`text-left py-3 border-b border-slate-100 hover:text-teal-300 transition-colors ${currentView === "SUPPORT" ? "text-brand-teal" : ""}`}
+              >
+                <i className="fa-solid fa-circle-question mr-1.5"></i>{" "}
+                {t("nav.help")}
+              </button>
+              <button
+                onClick={() => {
+                  setCurrentView("TRACK");
+                  setMobileMenuOpen(false);
+                }}
+                className={`text-left py-3 hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "text-[#008CFF]" : ""}`}
+              >
+                <i className="fa-solid fa-location-dot mr-1.5"></i>{" "}
+                {t("nav.trackBus")}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Temporary Lock Active Banner if seats locked */}
         {activeLockTimer && activeLockTimer > 0 && (
@@ -7607,10 +7783,10 @@ function App() {
       </main>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className="md:hidden sticky bottom-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 py-2 px-3 flex justify-around items-center shadow-lg">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 py-2 px-3 flex justify-around items-center shadow-lg">
         <button
           onClick={() => setCurrentView("HOME")}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "HOME" || currentView === "SEARCH" ? "text-brand-teal" : "text-slate-500"}`}
+          className={`flex flex-col items-center text-xs font-bold ${currentView === "HOME" || currentView === "SEARCH" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-compass text-base mb-0.5"></i>
           <span>Trips</span>
@@ -7618,7 +7794,7 @@ function App() {
 
         <button
           onClick={() => setCurrentView("MY_BOOKINGS")}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "MY_BOOKINGS" ? "text-brand-teal" : "text-slate-500"}`}
+          className={`flex flex-col items-center text-xs font-bold ${currentView === "MY_BOOKINGS" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-ticket text-base mb-0.5"></i>
           <span>Bookings</span>
@@ -7629,35 +7805,37 @@ function App() {
             if (!currentUser) openAuth("login");
             else setCurrentView("SOS");
           }}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "SOS" ? "text-rose-600" : "text-rose-500"}`}
+          className={`flex flex-col items-center text-xs font-bold ${currentView === "SOS" ? "bg-rose-100 text-rose-600 rounded-full px-2 py-1" : "text-rose-500"}`}
         >
           <i className="fa-solid fa-triangle-exclamation text-base mb-0.5"></i>
           <span>SOS</span>
         </button>
 
-        <button
-          onClick={() => {
-            if (!currentUser) openAuth("login");
-            else {
-              setProfileForm({
-                fullName: currentUser.fullName || "",
-                phone: currentUser.phone || "",
-              });
-              setCurrentView("PROFILE");
-            }
-          }}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "PROFILE" ? "text-brand-teal" : "text-slate-500"}`}
-        >
-          <i className="fa-solid fa-user text-base mb-0.5"></i>
-          <span>Profile</span>
-        </button>
+        {currentUser && (
+          <button
+            onClick={() => {
+              if (!currentUser) openAuth("login");
+              else {
+                setProfileForm({
+                  fullName: currentUser.fullName || "",
+                  phone: currentUser.phone || "",
+                });
+                setCurrentView("PROFILE");
+              }
+            }}
+            className={`flex flex-col items-center text-xs font-bold ${currentView === "PROFILE" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
+          >
+            <i className="fa-solid fa-user text-base mb-0.5"></i>
+            <span>Profile</span>
+          </button>
+        )}
 
         <button
           onClick={() => {
             if (!currentUser) openAuth("login");
             else setCurrentView("SUPPORT");
           }}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "SUPPORT" ? "text-brand-teal" : "text-slate-500"}`}
+          className={`flex flex-col items-center text-xs font-bold ${currentView === "SUPPORT" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-headset text-base mb-0.5"></i>
           <span>Help</span>
@@ -7669,7 +7847,7 @@ function App() {
             else if (currentRole === "ADMIN") setCurrentView("ADMIN_DASH");
             else setCurrentView("POLICIES");
           }}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "OPERATOR_DASH" || currentView === "ADMIN_DASH" || currentView === "POLICIES" ? "text-brand-teal" : "text-slate-500"}`}
+          className={`flex flex-col items-center text-xs font-bold ${currentView === "OPERATOR_DASH" || currentView === "ADMIN_DASH" || currentView === "POLICIES" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-sliders text-base mb-0.5"></i>
           <span>Portal</span>
