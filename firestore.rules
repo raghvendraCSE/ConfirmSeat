@@ -6,6 +6,23 @@ rules_version = '2';
 // models, vehicleDocuments privacy split, operatorStatus payment id.
 // Changes against the 9 Dec file are marked "v2:" inline. NOT emulator-tested.
 //
+// Payment fallbacks (10 Dec 2026, v2.1): CASH bookings (CONFIRMED, no payment
+// id) and UPI_MANUAL bookings (PENDING_VERIFICATION + UTR) with operator
+// confirm/reject and cash-collected updates; operator UPI ID on
+// operatorStatus. Changes marked "v2.1:" inline. NOT emulator-tested.
+//
+// Manual activation (10 Dec 2026, v2.2): activationRequests (operator pays
+// ₹30 via UPI/cash, admin approves -> 24h active) + config/payment (admin
+// UPI ID) + an admin-only operatorStatus write for manual approval.
+// Changes marked "v2.2:" inline. NOT emulator-tested.
+//
+// UPI Reject + duplicate UTR (10 Dec 2026, v2.3): validSeatMapWrite now lets
+// the OPERATOR release seat claims when rejecting a PENDING_VERIFICATION
+// booking (before, only the passenger could, so Reject always failed); new
+// utrClaims/{operatorId_UTR} — a UTR can be used once per operator, enforced
+// in the booking-create transaction. Changes marked "v2.3:" inline.
+// NOT emulator-tested.
+//
 // (original header follows)
 // ConfirmSeat — MERGED Firestore rules (9 Dec 2026).
 // Base: repo's firestore.rules (104 lines, Raghvendra's candidate).
@@ -51,6 +68,12 @@ service cloud.firestore {
     // v2: Razorpay payment id shape. Client-supplied: friction, NOT verification.
     function isPaymentId(value) {
       return value is string && value.matches('pay_[A-Za-z0-9]+');
+    }
+    // v2.1: UPI ID (VPA) shape: local-part@bank-handle, no spaces.
+    function isVpa(value) {
+      return value is string
+        && value.size() <= 64
+        && value.matches('^[^@\\s]+@[^@\\s]+$');
     }
 
     // Recharge bound (24h): activeUntil may only be set to a moment within
@@ -112,7 +135,9 @@ service cloud.firestore {
         'originSeq', 'destSeq', 'totalFare', 'advancePaid', 'balanceDue',
         'paymentStatus', 'balanceStatus', 'balanceMethod',
         'operatorReportedCollected', 'bookingTime', 'groupSize',
-        'razorpayPaymentId', 'paymentMode', 'status'
+        'razorpayPaymentId', 'paymentMode', 'status',
+        // v2.1: UTR reference for direct-UPI bookings; cash-collected flag.
+        'utr', 'cashCollected'
       ];
     }
 
@@ -120,6 +145,12 @@ service cloud.firestore {
     // active operator, and seat claims written in the SAME transaction/batch
     // (seatMaps/{tripId} must, after the write, hold this booking's first and
     // last seat-segment keys).
+    // v2.1: three payment modes share the fare/claim checks; each mode has
+    // its own status + payment proof:
+    // - RAZORPAY: CONFIRMED + ADVANCE_PAID + a pay_... payment id.
+    // - CASH: CONFIRMED + PENDING (advance due at boarding), no payment id.
+    // - UPI_MANUAL: PENDING_VERIFICATION + PENDING + a non-empty UTR (<=64).
+    // cashCollected is always false at creation; utr is empty except UPI_MANUAL.
     function validNewBooking(bookingId) {
       let b = request.resource.data;
       let trip = get(/databases/$(database)/documents/trips/$(b.tripId)).data;
@@ -145,12 +176,33 @@ service cloud.firestore {
         && b.totalFare is number
         && b.totalFare >= b.advancePaid
         && b.balanceDue == b.totalFare - b.advancePaid
-        && b.status == 'CONFIRMED'
-        && b.paymentStatus == 'ADVANCE_PAID'
         && b.balanceStatus == 'PENDING'
         && b.operatorReportedCollected == false
-        && b.paymentMode == 'RAZORPAY'
-        && isPaymentId(b.razorpayPaymentId)
+        && b.cashCollected == false
+        && (
+          (b.paymentMode == 'RAZORPAY'
+            && b.status == 'CONFIRMED'
+            && b.paymentStatus == 'ADVANCE_PAID'
+            && isPaymentId(b.razorpayPaymentId)
+            && b.utr == '')
+          || (b.paymentMode == 'CASH'
+            && b.status == 'CONFIRMED'
+            && b.paymentStatus == 'PENDING'
+            && b.razorpayPaymentId == null
+            && b.utr == '')
+          || (b.paymentMode == 'UPI_MANUAL'
+            && b.status == 'PENDING_VERIFICATION'
+            && b.paymentStatus == 'PENDING'
+            && b.razorpayPaymentId == null
+            && b.utr is string
+            && b.utr.size() >= 1
+            && b.utr.size() <= 64
+            // A UTR can be used once per operator: it must be normalised
+            // (upper-case letters/digits) and its utrClaims document must be
+            // created in the SAME transaction (create fails if it exists).
+            && b.utr.matches('[A-Z0-9]{6,64}')
+            && existsAfter(/databases/$(database)/documents/utrClaims/$(b.operatorId + '_' + b.utr)))
+        )
         && trip.status == 'SCHEDULED'
         && trip.get('operatorId', '') == b.operatorId
         && trip.get('vehicleId', '') == b.vehicleId
@@ -203,6 +255,9 @@ service cloud.firestore {
     // booking turning CONFIRMED -> CANCELLED). An existing key can never be
     // overwritten, which is what prevents two bookings on the same seat and
     // overlapping segment.
+    // v2.1: a PENDING_VERIFICATION (direct-UPI) booking also claims its seats
+    // at creation, and its claims are released the same way when it is
+    // cancelled or its payment is rejected.
     // Limit: Rules cannot loop, so the rule checks the exact COUNT of keys plus
     // the first and last key of the booking, not every key. An honest client is
     // fully protected; a hand-crafted client could still skip middle keys. Full
@@ -219,19 +274,28 @@ service cloud.firestore {
         && after.keys().hasOnly(['tripId', 'claims', 'lastBookingId', 'updatedAt'])
         && after.tripId == tripId
         && bk.tripId == tripId
-        && bk.passengerId == request.auth.uid
         && (
           (
-            !exists(bookingPath)
-            && bk.status == 'CONFIRMED'
+            // ADD: only the passenger who is creating the booking.
+            bk.passengerId == request.auth.uid
+            && !exists(bookingPath)
+            && bk.status in ['CONFIRMED', 'PENDING_VERIFICATION']
             && delta.affectedKeys() == delta.addedKeys()
             && delta.addedKeys().size() == expected
             && after.claims[firstKey] == after.lastBookingId
             && after.claims[lastKey] == after.lastBookingId
           ) || (
             exists(bookingPath)
-            && get(bookingPath).data.status == 'CONFIRMED'
+            && get(bookingPath).data.status in ['CONFIRMED', 'PENDING_VERIFICATION']
             && bk.status == 'CANCELLED'
+            // RELEASE: the passenger (cancel), or the booking's OPERATOR but
+            // only when rejecting a PENDING_VERIFICATION direct-UPI payment —
+            // the same transition the bookings update rule allows the operator.
+            && (
+              bk.passengerId == request.auth.uid
+              || (bk.operatorId == request.auth.uid
+                  && get(bookingPath).data.status == 'PENDING_VERIFICATION')
+            )
             && delta.affectedKeys() == delta.removedKeys()
             && delta.removedKeys().size() == expected
             && claimsBefore()[firstKey] == after.lastBookingId
@@ -283,17 +347,122 @@ service cloud.firestore {
       allow get, list: if signedIn();
       // v2: approved operators only, Razorpay payment id required, and 5 min of
       // grace on the 24h bound for client/server clock skew.
+      // v2.1: upiId (the operator's UPI ID for direct payments) may be present;
+      // it must be empty or a valid VPA.
       allow create, update: if isApprovedOperator()
         && request.auth.uid == operatorId
         && request.resource.data.operatorId == operatorId
         && request.resource.data.keys().hasOnly([
-          'operatorId', 'activeUntil', 'businessName', 'razorpayPaymentId', 'updatedAt'
+          'operatorId', 'activeUntil', 'businessName', 'razorpayPaymentId', 'upiId', 'updatedAt'
         ])
         && isPaymentId(request.resource.data.razorpayPaymentId)
         && request.resource.data.activeUntil is number
         && request.resource.data.activeUntil >= request.time.toMillis()
         && request.resource.data.activeUntil <= request.time.toMillis() + 24 * 60 * 60 * 1000 + 300000
         && request.resource.data.businessName is string
+        && (!('upiId' in request.resource.data)
+          || request.resource.data.upiId == ''
+          || isVpa(request.resource.data.upiId))
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      // v2.1: the operator may change ONLY their UPI ID (and updatedAt) on
+      // their own doc — this works even when the activation has expired, so
+      // the UPI ID can be set or cleared at any time.
+      allow update: if isApprovedOperator()
+        && request.auth.uid == operatorId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['upiId', 'updatedAt'])
+        && (!('upiId' in request.resource.data)
+          || request.resource.data.upiId == ''
+          || isVpa(request.resource.data.upiId));
+      // v2.1 fix (10 Dec): an approved operator may CREATE their doc with
+      // ONLY a UPI ID (no payment id, no activeUntil). Without this, an
+      // operator who never activated could never set a UPI ID — and
+      // activation itself needs the Razorpay key. This cannot grant
+      // activation: activeUntil is not in the allowed keys, and the active
+      // check needs activeUntil in the future, so a bare UPI doc leaves
+      // the operator inactive and their trips hidden.
+      allow create: if isApprovedOperator()
+        && request.auth.uid == operatorId
+        && request.resource.data.operatorId == operatorId
+        && request.resource.data.keys().hasOnly(['operatorId', 'upiId', 'updatedAt'])
+        && isVpa(request.resource.data.upiId)
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      // v2.2: ADMIN manual activation. When an admin approves a manual
+      // activation request they may set activeUntil (same 24h bound + 5 min
+      // grace as a recharge) together with the manual payment reference and
+      // the approval stamp. The admin may NOT set activeUntil without the
+      // manual fields, may NOT set it beyond the bound, and may NOT touch
+      // the operator's own fields through this rule — razorpayPaymentId,
+      // businessName and upiId keep their operator-only rules above.
+      allow create, update: if isAdmin()
+        && request.resource.data.operatorId == operatorId
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'activeUntil', 'businessName', 'razorpayPaymentId', 'upiId', 'updatedAt',
+          'manualPaymentRef', 'approvedBy', 'approvedAt'
+        ])
+        && request.resource.data.activeUntil is number
+        && request.resource.data.activeUntil >= request.time.toMillis()
+        && request.resource.data.activeUntil <= request.time.toMillis() + 24 * 60 * 60 * 1000 + 300000
+        && request.resource.data.manualPaymentRef is string
+        && request.resource.data.manualPaymentRef.size() >= 1
+        && request.resource.data.manualPaymentRef.size() <= 200
+        && request.resource.data.approvedBy == request.auth.uid
+        && request.resource.data.approvedAt == request.time
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      allow delete: if false;
+    }
+
+    // v2.2: manual activation requests. An approved operator pays ₹30 via
+    // UPI (to the admin's UPI ID) or cash and asks for activation; an admin
+    // verifies the payment and approves (24h active) or rejects with a
+    // reason. Operators see only their own requests; admins see all.
+    match /activationRequests/{requestId} {
+      allow get: if isOwner(resource.data.operatorId) || isAdmin();
+      allow list: if isAdmin()
+        || (signedIn() && resource.data.operatorId == request.auth.uid);
+      allow create: if isApprovedOperator()
+        && request.auth.uid == request.resource.data.operatorId
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'amount', 'paymentMode', 'utr', 'note', 'status',
+          'rejectionReason', 'createdAt', 'reviewedAt', 'reviewedBy'
+        ])
+        && request.resource.data.amount == 30
+        && request.resource.data.paymentMode in ['UPI_MANUAL', 'CASH']
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.rejectionReason == ''
+        && request.resource.data.reviewedBy == ''
+        && request.resource.data.reviewedAt == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 200
+        && (request.resource.data.paymentMode == 'CASH'
+          ? (request.resource.data.note.size() >= 1
+            && request.resource.data.utr == '')
+          : (request.resource.data.utr is string
+            && request.resource.data.utr.size() >= 1
+            && request.resource.data.utr.size() <= 64));
+      allow update: if isAdmin()
+        && resource.data.status == 'PENDING'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'rejectionReason', 'reviewedAt', 'reviewedBy'
+        ])
+        && request.resource.data.status in ['APPROVED', 'REJECTED']
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt == request.time
+        && (request.resource.data.status == 'APPROVED'
+          ? request.resource.data.rejectionReason == ''
+          : request.resource.data.rejectionReason.size() >= 1);
+      allow delete: if false;
+    }
+
+    // v2.2: admin payment config — the UPI ID operators pay the ₹30 manual
+    // activation fee to. Readable by every signed-in user (the operator
+    // screen shows its QR); writable only by an admin.
+    match /config/payment {
+      allow get: if signedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['adminUpiId', 'updatedAt'])
+        && (request.resource.data.adminUpiId == ''
+          || isVpa(request.resource.data.adminUpiId))
         && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
       allow delete: if false;
     }
@@ -369,16 +538,16 @@ service cloud.firestore {
     // Private vehicle records. Reads use plain signedIn(): the app's
     // vehicles listener is unfiltered and runs for every signed-in user;
     // the PWA rules' owner/admin-only read would deny it for passengers.
-    // NOTE: create allows non-PENDING statuses only for legacy imports —
-    // already-approved vehicles must be importable.
+    // NOTE: legacy imports are forced to PENDING — a vehicle imported from
+    // an old browser copy must wait for real admin review and can never
+    // arrive already APPROVED or REJECTED (that was a self-approval hole:
+    // anyone could approve their own vehicle by importing it).
     match /vehicles/{vehicleId} {
       allow get, list: if signedIn();
       allow create: if isApprovedOperator()
         && request.resource.data.operatorId == request.auth.uid
         && request.resource.data.id == vehicleId
-        && (request.resource.data.status == 'PENDING'
-          || (('legacyImportedAt' in request.resource.data)
-            && request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED']))
+        && request.resource.data.status == 'PENDING'
         && request.resource.data.keys().hasOnly([
           'id', 'operatorId', 'operatorName', 'regNo', 'category', 'model', 'year',
           'approvedCapacity', 'capacity', 'layoutType', 'documents',
@@ -417,7 +586,9 @@ service cloud.firestore {
         && (validNewBooking(bookingId) || validLegacyCancelledBooking());
       allow update: if verifiedUser() && (
         (resource.data.passengerId == request.auth.uid
-          && resource.data.status == 'CONFIRMED'
+          // v2.1: a pending direct-UPI booking can be cancelled the same way
+          // as a confirmed one; its seat claims are released with it.
+          && resource.data.status in ['CONFIRMED', 'PENDING_VERIFICATION']
           && request.resource.data.status == 'CANCELLED'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'refundAmount', 'cancelledAt', 'updatedAt'])
           && (!('refundAmount' in request.resource.data)
@@ -435,6 +606,32 @@ service cloud.firestore {
           && (!('balanceCollectedAt' in request.resource.data)
             || request.resource.data.balanceCollectedAt is timestamp
             || request.resource.data.balanceCollectedAt is string))
+        ||
+        // v2.1: operator decides a direct-UPI payment (PENDING_VERIFICATION):
+        // confirm -> CONFIRMED + ADVANCE_PAID, or reject -> CANCELLED with
+        // the full advance recorded as the refund (returned via UPI off-app).
+        (resource.data.operatorId == request.auth.uid
+          && resource.data.status == 'PENDING_VERIFICATION'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt'])
+          && request.resource.data.status == 'CONFIRMED'
+          && request.resource.data.paymentStatus == 'ADVANCE_PAID')
+        ||
+        (resource.data.operatorId == request.auth.uid
+          && resource.data.status == 'PENDING_VERIFICATION'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'refundAmount', 'updatedAt'])
+          && request.resource.data.status == 'CANCELLED'
+          && (!('refundAmount' in request.resource.data)
+            || (request.resource.data.refundAmount is number
+              && request.resource.data.refundAmount >= 0
+              && request.resource.data.refundAmount <= resource.data.advancePaid)))
+        ||
+        // v2.1: operator marks the cash advance collected on their own
+        // CASH booking (paid at boarding). Nothing else may change.
+        (resource.data.operatorId == request.auth.uid
+          && resource.data.status == 'CONFIRMED'
+          && resource.data.paymentMode == 'CASH'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cashCollected', 'updatedAt'])
+          && request.resource.data.cashCollected == true)
         || isAdmin()
       );
       allow delete: if false;
@@ -519,6 +716,33 @@ service cloud.firestore {
         ])
       );
       allow delete: if false;
+    }
+
+    // v2.3: utrClaims/{operatorId_UTR} — one document per (operator, UTR), created
+    // in the same transaction as the UPI_MANUAL booking that uses it. Rules cannot
+    // query, but they CAN refuse to create a document that already exists, so a
+    // reused UTR makes the whole booking transaction fail. Documents are never
+    // updated; only an admin may delete one (e.g. an operator rejected a genuine
+    // payment by mistake and the passenger must be allowed to reuse the UTR).
+    match /utrClaims/{claimId} {
+      allow get: if verifiedUser();
+      allow list: if false;
+      allow create: if verifiedUser()
+        && request.resource.data.keys().hasOnly(['utr', 'operatorId', 'bookingId', 'createdAt'])
+        && request.resource.data.utr is string
+        && request.resource.data.utr.matches('[A-Z0-9]{6,64}')
+        && request.resource.data.operatorId is string
+        && request.resource.data.bookingId is string
+        && claimId == request.resource.data.operatorId + '_' + request.resource.data.utr
+        && request.resource.data.createdAt == request.time
+        && !exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+        && existsAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+        && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.passengerId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.paymentMode == 'UPI_MANUAL'
+        && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.operatorId == request.resource.data.operatorId
+        && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.utr == request.resource.data.utr;
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     // v2: seatMaps/{tripId} — permanent claims of confirmed bookings (see
