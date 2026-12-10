@@ -112,3 +112,44 @@ export default function TicketQR({ booking, size = 200, t }) {
     </div>
   );
 }
+
+// UPI payment QR — encodes a upi://pay link so any UPI app can pay the
+// operator directly. Rendered at checkout for UPI_MANUAL bookings.
+export function UpiQr({ upiString, upiId, size = 200 }) {
+  const canvasRef = useRef(null);
+  const [qrError, setQrError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setQrError("");
+    if (canvasRef.current) {
+      QRCode.toCanvas(canvasRef.current, upiString, {
+        width: size,
+        margin: 1,
+        color: { dark: "#0F172A", light: "#FFFFFF" },
+      }).catch(() => {
+        if (!cancelled) setQrError("QR unavailable");
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [upiString, size]);
+
+  return (
+    <div className="flex flex-col items-center">
+      <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
+        {qrError ? (
+          <div className="w-24 h-24 flex items-center justify-center text-slate-400">
+            <i className="fa-solid fa-qrcode text-6xl"></i>
+          </div>
+        ) : (
+          <canvas ref={canvasRef} width={size} height={size} />
+        )}
+        <div className="text-[11px] font-mono font-bold text-slate-700 mt-1 text-center break-all">
+          {upiId}
+        </div>
+      </div>
+    </div>
+  );
+}
