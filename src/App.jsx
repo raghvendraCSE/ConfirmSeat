@@ -20,11 +20,17 @@ import { auth, db, authReady } from "./lib/firebase.js";
 import {
   cancelBookingWithSeats,
   createBookingWithSeats,
+  decideUpiPayment,
+  isUtrAlreadyUsed,
+  markCashCollected,
   migrateLegacyBrowserData,
   saveCloudRecords,
   subscribeCloudCollection,
 } from "./lib/cloudData.js";
-import { subscribeOperatorStatus } from "./lib/operatorStatus.js";
+import {
+  saveOperatorUpiId,
+  subscribeOperatorStatus,
+} from "./lib/operatorStatus.js";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import {
   doc,
@@ -41,6 +47,13 @@ import {
   submitOperatorApplication,
   subscribeOperatorApplications,
 } from "./lib/operatorApplications.js";
+import {
+  reviewActivationRequest,
+  saveAdminPaymentConfig,
+  submitActivationRequest,
+  subscribeActivationRequests,
+  subscribeAdminPaymentConfig,
+} from "./lib/activationRequests.js";
 
 import {
   AUTHORIZED_STOPS,
@@ -68,7 +81,7 @@ import {
 } from "./data/index.js";
 
 import AppFooter from "./components/AppFooter.jsx";
-import TicketQR from "./components/TicketQR.jsx";
+import TicketQR, { UpiQr } from "./components/TicketQR.jsx";
 import TrackBus from "./components/TrackBus.jsx";
 import { STRINGS } from "./lib/i18n.js";
 import {
@@ -109,10 +122,16 @@ function App() {
   // OPERATOR_DASH, ADMIN_DASH, TESTS, POLICIES, TRACK
 
   // Global Data State
-  const [vehicles, setVehicles] = useState(INITIAL_VEHICLES);
-  const [trips, setTrips] = useState(INITIAL_TRIPS);
+  // Start empty: trips/vehicles come only from Firestore after sign-in.
+  // Demo seed trips must never show — a failed load shows an error, not
+  // stale demo data.
+  const [vehicles, setVehicles] = useState([]);
+  const [trips, setTrips] = useState([]);
   const [firestoreDataLoading, setFirestoreDataLoading] = useState(true);
   const [firestoreDataError, setFirestoreDataError] = useState("");
+  // True while trips are hidden because nobody is signed in (the rules
+  // require a signed-in user to read trips/vehicles).
+  const [tripsNeedSignIn, setTripsNeedSignIn] = useState(false);
   // Prevent rapid double-submission while Firestore is saving a trip.
   const tripPublishInProgress = useRef(false);
   const [tripForm, setTripForm] = useState({
@@ -218,10 +237,23 @@ function App() {
     cloudHashesRef.current.vehicles = hash;
     saveCloudRecords("vehicles", extras, currentUser).catch((error) => console.error("Vehicle cloud sync failed:", error));
   }, [vehicles, currentUser?.id, currentUser?.role]);
-  // ==========================================
-  // FIRESTORE: SHARED TRIPS AND VEHICLES
-  // ==========================================
+  // FIRESTORE: SHARED TRIPS AND VEHICLES.
+  // The rules require a signed-in user to read these collections, so the
+  // listeners subscribe only after sign-in and re-subscribe whenever the
+  // signed-in user changes (previously they mounted once with [] deps, so
+  // a visitor who signed in afterwards saw an empty list until reload).
+  // Logged out: no demo seed trips — show a sign-in prompt instead.
+  // Load failure: clear to empty — never fall back to demo seed trips.
   useEffect(() => {
+    if (!currentUser?.id) {
+      setTrips([]);
+      setVehicles([]);
+      setTripsNeedSignIn(true);
+      setFirestoreDataError("");
+      setFirestoreDataLoading(false);
+      return undefined;
+    }
+    setTripsNeedSignIn(false);
     let tripsLoaded = false;
     let vehiclesLoaded = false;
 
@@ -254,6 +286,7 @@ function App() {
       },
       (error) => {
         console.error("Firestore trips loading failed:", error);
+        setTrips([]);
         setFirestoreDataError("Unable to load published trips.");
         setFirestoreDataLoading(false);
       },
@@ -274,6 +307,7 @@ function App() {
       },
       (error) => {
         console.error("Firestore vehicles loading failed:", error);
+        setVehicles([]);
         setFirestoreDataError("Unable to load approved vehicles.");
         setFirestoreDataLoading(false);
       },
@@ -283,7 +317,7 @@ function App() {
       unsubscribeTrips();
       unsubscribeVehicles();
     };
-  }, []);
+  }, [currentUser?.id]);
   // REAL-TIME SEAT LOCKS (Firestore) — merged with local locks below.
   // If Firestore is unreachable, remoteSeatLocks stays [] and local locks
   // keep booking working (offline fallback).
@@ -451,7 +485,24 @@ function App() {
   const [activeLockTimer, setActiveLockTimer] = useState(null); // remaining seconds
   const [latestBooking, setLatestBooking] = useState(null);
   const [paymentSimState, setPaymentSimState] = useState("IDLE"); // IDLE, PROCESSING, SUCCESS, FAILED
-  const [paymentMethod, setPaymentMethod] = useState("UPI"); // UPI, CARD, NETBANKING
+  // Checkout payment mode: RAZORPAY (online), CASH (pay at boarding), or
+  // UPI_MANUAL (pay the operator directly via UPI, operator confirms).
+  const [payMode, setPayMode] = useState("RAZORPAY");
+  const [utrInput, setUtrInput] = useState("");
+  // Operator's own UPI ID (VPA) for direct payments — set in Profile settings.
+  const [upiIdInput, setUpiIdInput] = useState("");
+  const [upiIdSaving, setUpiIdSaving] = useState(false);
+  // Manual operator activation (v2.2): operator pays ₹30 via UPI/cash and
+  // an admin approves; the admin's UPI ID lives in config/payment.
+  const [activationRequests, setActivationRequests] = useState([]);
+  const [adminPaymentConfig, setAdminPaymentConfig] = useState(null);
+  const [actReqMode, setActReqMode] = useState("UPI_MANUAL");
+  const [actReqUtr, setActReqUtr] = useState("");
+  const [actReqNote, setActReqNote] = useState("");
+  const [actReqSaving, setActReqSaving] = useState(false);
+  const [adminUpiIdInput, setAdminUpiIdInput] = useState("");
+  const [adminUpiIdSaving, setAdminUpiIdSaving] = useState(false);
+  const adminUpiIdPrefilledRef = useRef(false);
   const [toastMsg, setToastMsg] = useState(null);
   // Admin access must be verified using the trusted Firestore record.
   const [isAdminVerified, setIsAdminVerified] = useState(false);
@@ -545,6 +596,41 @@ function App() {
     );
     return unsubscribe;
   }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
+  // Manual activation requests (v2.2): operators see only their own, admins
+  // see all of them. The subscription is fenced by firestore.rules.
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setActivationRequests([]);
+      return undefined;
+    }
+    return subscribeActivationRequests(
+      currentUser,
+      (requests) => setActivationRequests(requests),
+      (error) => {
+        console.error("Could not load activation requests:", error);
+      },
+    );
+  }, [currentUser?.id, currentUser?.role]);
+  // Admin payment config (v2.2): the admin UPI ID operators pay the ₹30
+  // manual activation fee to. Readable by every signed-in user.
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setAdminPaymentConfig(null);
+      return undefined;
+    }
+    return subscribeAdminPaymentConfig(
+      (config) => {
+        setAdminPaymentConfig(config);
+        if (!adminUpiIdPrefilledRef.current) {
+          adminUpiIdPrefilledRef.current = true;
+          setAdminUpiIdInput(config?.adminUpiId || "");
+        }
+      },
+      (error) => {
+        console.error("Could not load admin payment config:", error);
+      },
+    );
+  }, [currentUser?.id]);
   const [authMode, setAuthMode] = useState("login");
   const [authPurpose, setAuthPurpose] = useState("PASSENGER"); // PASSENGER or OPERATOR
   const [authForm, setAuthForm] = useState({
@@ -554,6 +640,8 @@ function App() {
     password: "",
     confirmPassword: "",
   });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [profileForm, setProfileForm] = useState({ fullName: "", phone: "" });
   const [profilePhoto, setProfilePhoto] = useState("");
   // Keep the displayed photo tied to the currently signed-in account.
@@ -1653,7 +1741,7 @@ function App() {
 
   // Filter Available Trips with Segment-Based Availability & Group Size Criteria
   // OPERATOR 24H ACTIVATION — a trip is visible to passengers only while
-  // its operator is active. Trips with no operator at all (seed/demo trips)
+  // its operator is active. Trips with no operator at all (legacy trips)
   // stay visible; an operator with no activation record does not.
   // Defined before searchResults because
   // the useMemo below calls it during render.
@@ -1824,12 +1912,20 @@ function App() {
   };
 
   // Lock Seats and Proceed to Checkout
-  const proceedToCheckout = () => {
+  const proceedToCheckout = async () => {
     if (selectedSeats.length !== searchQuery.passengersCount) {
       showToast(
         `Please select exactly ${searchQuery.passengersCount} seat(s) for your group.`,
         "warning",
       );
+      return;
+    }
+
+    // Booking needs a signed-in user (the remote lock and the booking
+    // itself are both owner-scoped).
+    if (!currentUser?.id) {
+      showToast("Please sign in to continue with your booking.", "warning");
+      openAuth("login");
       return;
     }
 
@@ -1862,27 +1958,64 @@ function App() {
 
     setSeatLocks((prev) => [...prev, lockObj]);
     // Mirror the lock to Firestore so other users see the seats live.
-    // Failure is safe: the local lock still holds this user's seats.
-    createRemoteSeatLock({
-      tripId: lockObj.tripId,
-      seats: lockObj.seats,
-      originSeq: lockObj.originSeq,
-      destSeq: lockObj.destSeq,
-      userId: currentUser?.id,
-    })
-      .then((remoteLockId) => {
-        ownRemoteLockRef.current = remoteLockId;
-      })
-      .catch((err) => {
-        console.warn("Remote seat lock failed, local lock still active:", err);
+    // The remote lock is the real guard: if it fails, STOP here and do
+    // NOT go to payment. A collision means another passenger just took
+    // the seat; any other failure means the lock could not be verified.
+    // (Without Firestore no booking can be created anyway, so there is
+    // no working offline checkout to preserve.)
+    let remoteLockId = null;
+    try {
+      remoteLockId = await createRemoteSeatLock({
+        tripId: lockObj.tripId,
+        seats: lockObj.seats,
+        originSeq: lockObj.originSeq,
+        destSeq: lockObj.destSeq,
+        userId: currentUser?.id,
       });
+    } catch (err) {
+      // Roll the local lock back so the seats show as free again.
+      setSeatLocks((prev) => prev.filter((l) => l.lockId !== lockObj.lockId));
+      console.warn("Remote seat lock failed, checkout stopped:", err);
+      showToast(
+        err?.message === "SEAT_LOCK_COLLISION"
+          ? "One or more selected seats were just locked by another passenger. Please pick again."
+          : "Could not lock the selected seats. Please check your connection and try again.",
+        "error",
+      );
+      return;
+    }
+    ownRemoteLockRef.current = remoteLockId;
     setActiveLockTimer(600); // 600 seconds
     setCurrentView("CHECKOUT");
+    // Default payment mode: online when Razorpay is configured, else cash.
+    setPayMode(isRazorpayConfigured() ? "RAZORPAY" : "CASH");
+    setUtrInput("");
     showToast(
       "Seats temporarily locked for 10:00 minutes. Please complete advance payment.",
       "info",
     );
   };
+
+  // This trip's operator UPI ID (public operatorStatus doc) and the
+  // upi://pay link shown at checkout for direct-UPI bookings.
+  const operatorUpiId =
+    operatorStatusMap[selectedTrip?.operatorId || ""]?.upiId || "";
+  const upiPayString =
+    operatorUpiId && selectedTrip
+      ? `upi://pay?pa=${encodeURIComponent(operatorUpiId)}&pn=${encodeURIComponent(
+          selectedTrip.operatorName || "ConfirmSeat",
+        )}&am=${20 * selectedSeats.length}&cu=INR`
+      : "";
+
+  // Pre-fill the operator's UPI ID field when the profile settings open.
+  useEffect(() => {
+    if (showProfileSettings && currentUser?.role === "OPERATOR") {
+      setUpiIdInput(operatorStatusMap[currentUser.id]?.upiId || "");
+    }
+    // Only sync on open — operatorStatusMap is intentionally not a dep so
+    // typing in the field is never overwritten by the live subscription.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showProfileSettings, currentUser?.id, currentUser?.role]);
 
   // Razorpay Checkout for the ₹20/passenger advance. Fails closed: with no
   // Razorpay key (or if checkout cannot open) NO booking is confirmed.
@@ -2004,6 +2137,169 @@ function App() {
     }
   };
 
+  // Fields every booking carries, whatever the payment mode.
+  const buildBookingBase = () => {
+    const totalFare = selectedTrip.farePerPassenger * selectedSeats.length;
+    const advancePaid = 20 * selectedSeats.length;
+    return {
+      id: "CS-" + Math.floor(100000 + Math.random() * 900000),
+      passengerId: currentUser.id,
+      operatorId: selectedTrip.operatorId || "",
+      tripId: selectedTrip.id,
+      vehicleId: selectedTrip.vehicleId,
+      passengerName: passengerDetails.fullName,
+      passengerPhone: passengerDetails.phone,
+      passengerEmail: passengerDetails.email,
+      seats: selectedSeats,
+      originId: fromStop.id,
+      destinationId: toStop.id,
+      originSeq: fromStop.sequence,
+      destSeq: toStop.sequence,
+      totalFare,
+      advancePaid, // Strict rule: ₹20 belongs strictly to operator
+      balanceDue: totalFare - advancePaid,
+      balanceStatus: "PENDING",
+      balanceMethod:
+        selectedTrip.acceptedPaymentMethods === "APP" ? "APP" : "ON_BOARD",
+      operatorReportedCollected: false,
+      bookingTime: new Date()
+        .toISOString()
+        .replace("T", " ")
+        .substring(0, 16),
+      groupSize: selectedSeats.length,
+      // Payment-fallback fields: empty / false unless the mode sets them.
+      utr: "",
+      cashCollected: false,
+    };
+  };
+
+  // Save a booking to Firestore first (booking + seat claims in one
+  // transaction), then show the ticket. Shared by all three payment modes.
+  // Returns false (and shows an error toast) when the booking could not be
+  // saved — no ticket is shown in that case.
+  const finalizeBooking = async (
+    newBooking,
+    seatTakenToast,
+    saveFailedToast,
+    successToast,
+    logMessage,
+  ) => {
+    try {
+      await createBookingWithSeats(newBooking, currentUser);
+    } catch (error) {
+      console.error("Booking could not be saved:", error);
+      setPaymentSimState("FAILED");
+      const seatGone =
+        error?.message === "SEAT_ALREADY_BOOKED" ||
+        error?.message === "SEAT_LOCK_COLLISION";
+      const utrProblem =
+        error?.message === "UTR_ALREADY_USED" ||
+        error?.message === "UTR_INVALID";
+      showToast(
+        seatGone
+          ? seatTakenToast
+          : utrProblem
+            ? error.message === "UTR_ALREADY_USED"
+              ? "This UTR was already used for another booking. Please check the UTR and try again."
+              : "Please enter a valid UTR (6-64 letters or digits, as shown in your UPI app)."
+            : saveFailedToast,
+        "error",
+      );
+      return false;
+    }
+
+    // Commit booking and purge locks
+    setBookings((prev) => [newBooking, ...prev]);
+    setSeatLocks((prev) =>
+      prev.filter(
+        (l) =>
+          !(
+            l.tripId === selectedTrip.id &&
+            l.seats.some((s) => selectedSeats.includes(s))
+          ),
+      ),
+    );
+    // Release the remote lock — seats are now a confirmed booking.
+    releaseRemoteSeatLock(ownRemoteLockRef.current);
+    ownRemoteLockRef.current = null;
+
+    // Log audit
+    const logEntry = {
+      id: "LOG-" + Date.now(),
+      time: new Date().toLocaleTimeString(),
+      role: "PASSENGER",
+      message: logMessage,
+    };
+    setAuditLogs((prev) => [logEntry, ...prev]);
+
+    setLatestBooking(newBooking);
+    razorpayPaymentIdRef.current = null;
+    setPaymentSimState("SUCCESS");
+    setActiveLockTimer(null);
+    setCurrentView("SUCCESS");
+    showToast(successToast, "success");
+    return true;
+  };
+
+  // Cash at boarding: no money moves now. The booking is CONFIRMED with
+  // paymentMode CASH; the operator collects the advance at boarding and
+  // marks it collected from their manifest.
+  const handleCashBooking = async () => {
+    if (paymentSimState === "PROCESSING") return;
+    setPaymentSimState("PROCESSING");
+    const base = buildBookingBase();
+    const newBooking = {
+      ...base,
+      paymentStatus: "PENDING",
+      razorpayPaymentId: null,
+      paymentMode: "CASH",
+      status: "CONFIRMED",
+    };
+    await finalizeBooking(
+      newBooking,
+      "Those seats were just taken by another passenger. No payment was taken.",
+      "The booking could not be saved. No payment was taken — please try again.",
+      `Seat confirmed! Pay ₹${base.advancePaid} cash to the operator when you board.`,
+      `Booking ${base.id} confirmed (cash at boarding): ₹${base.advancePaid} advance due at boarding for seats [${selectedSeats.join(", ")}] on route ${fromStop.id}->${toStop.id}.`,
+    );
+  };
+
+  // Direct UPI: the passenger has already paid the operator's UPI ID and
+  // enters the UTR. The booking is PENDING_VERIFICATION with its seats held
+  // until the operator confirms (or rejects) the payment.
+  const handleUpiBooking = async () => {
+    if (paymentSimState === "PROCESSING") return;
+    const utr = utrInput.trim();
+    if (!utr || utr.length > 64) {
+      showToast(t("checkout.utrRequired"), "error");
+      return;
+    }
+    if (await isUtrAlreadyUsed(selectedTrip?.operatorId || "", utr)) {
+      showToast(
+        "This UTR was already used for another booking. Please check the UTR and try again.",
+        "error",
+      );
+      return;
+    }
+    setPaymentSimState("PROCESSING");
+    const base = buildBookingBase();
+    const newBooking = {
+      ...base,
+      paymentStatus: "PENDING",
+      razorpayPaymentId: null,
+      paymentMode: "UPI_MANUAL",
+      utr,
+      status: "PENDING_VERIFICATION",
+    };
+    await finalizeBooking(
+      newBooking,
+      "Those seats were just taken by another passenger. Please contact the operator with your UTR for a refund.",
+      "The booking could not be saved. Please contact the operator with your UTR — your UPI payment went directly to them.",
+      `Payment sent! Your seats are held while the operator confirms UTR ${utr}.`,
+      `Booking ${base.id} created (UPI manual, UTR ${utr}): ₹${base.advancePaid} advance paid directly to operator, awaiting verification, seats [${selectedSeats.join(", ")}] on route ${fromStop.id}->${toStop.id}.`,
+    );
+  };
+
   // Execute ₹20 Advance Payment (Sandbox Verification Engine)
   const executeAdvancePayment = (simulateFailure = false) => {
     setPaymentSimState("PROCESSING");
@@ -2029,38 +2325,10 @@ function App() {
       }
 
       // Atomic Booking Creation
-      const bookingId = "CS-" + Math.floor(100000 + Math.random() * 900000);
-      const totalFare = selectedTrip.farePerPassenger * selectedSeats.length;
-      const advancePaid = 20 * selectedSeats.length;
-      const balanceDue = totalFare - advancePaid;
-
+      const base = buildBookingBase();
       const newBooking = {
-        id: bookingId,
-        passengerId: currentUser.id,
-        operatorId: selectedTrip.operatorId || "",
-        tripId: selectedTrip.id,
-        vehicleId: selectedTrip.vehicleId,
-        passengerName: passengerDetails.fullName,
-        passengerPhone: passengerDetails.phone,
-        passengerEmail: passengerDetails.email,
-        seats: selectedSeats,
-        originId: fromStop.id,
-        destinationId: toStop.id,
-        originSeq: fromStop.sequence,
-        destSeq: toStop.sequence,
-        totalFare,
-        advancePaid, // Strict rule: ₹20 belongs strictly to operator
-        balanceDue,
+        ...base,
         paymentStatus: "ADVANCE_PAID",
-        balanceStatus: "PENDING",
-        balanceMethod:
-          selectedTrip.acceptedPaymentMethods === "APP" ? "APP" : "ON_BOARD",
-        operatorReportedCollected: false,
-        bookingTime: new Date()
-          .toISOString()
-          .replace("T", " ")
-          .substring(0, 16),
-        groupSize: selectedSeats.length,
         razorpayPaymentId: razorpayPaymentIdRef.current || null,
         paymentMode: "RAZORPAY",
         status: "CONFIRMED",
@@ -2068,55 +2336,12 @@ function App() {
 
       // Save to Firestore FIRST (booking + seat claims in one transaction).
       // The ticket is only shown as confirmed once it really exists in the cloud.
-      try {
-        await createBookingWithSeats(newBooking, currentUser);
-      } catch (error) {
-        console.error("Booking could not be saved:", error);
-        setPaymentSimState("FAILED");
-        const seatGone =
-          error?.message === "SEAT_ALREADY_BOOKED" ||
-          error?.message === "SEAT_LOCK_COLLISION";
-        showToast(
-          seatGone
-            ? `Those seats were just taken by another passenger. Payment ${razorpayPaymentIdRef.current} will need a refund — please contact support.`
-            : `Your payment ${razorpayPaymentIdRef.current} went through but the booking could not be saved. Please contact support with this payment ID.`,
-          "error",
-        );
-        return;
-      }
-
-      // Commit booking and purge locks
-      setBookings((prev) => [newBooking, ...prev]);
-      setSeatLocks((prev) =>
-        prev.filter(
-          (l) =>
-            !(
-              l.tripId === selectedTrip.id &&
-              l.seats.some((s) => selectedSeats.includes(s))
-            ),
-        ),
-      );
-      // Release the remote lock — seats are now a confirmed booking.
-      releaseRemoteSeatLock(ownRemoteLockRef.current);
-      ownRemoteLockRef.current = null;
-
-      // Log audit
-      const logEntry = {
-        id: "LOG-" + Date.now(),
-        time: new Date().toLocaleTimeString(),
-        role: "PASSENGER",
-        message: `Booking ${bookingId} confirmed: ₹${advancePaid} advance paid for seats [${selectedSeats.join(", ")}] on route ${fromStop.id}->${toStop.id}.`,
-      };
-      setAuditLogs((prev) => [logEntry, ...prev]);
-
-      setLatestBooking(newBooking);
-      razorpayPaymentIdRef.current = null;
-      setPaymentSimState("SUCCESS");
-      setActiveLockTimer(null);
-      setCurrentView("SUCCESS");
-      showToast(
-        `Seat confirmed! ₹${advancePaid} operator advance authorized.`,
-        "success",
+      await finalizeBooking(
+        newBooking,
+        `Those seats were just taken by another passenger. Payment ${razorpayPaymentIdRef.current} will need a refund — please contact support.`,
+        `Your payment ${razorpayPaymentIdRef.current} went through but the booking could not be saved. Please contact support with this payment ID.`,
+        `Seat confirmed! ₹${base.advancePaid} operator advance authorized.`,
+        `Booking ${base.id} confirmed: ₹${base.advancePaid} advance paid for seats [${selectedSeats.join(", ")}] on route ${fromStop.id}->${toStop.id}.`,
       );
     }, 1200);
   };
@@ -2126,8 +2351,12 @@ function App() {
     const bkg = bookings.find((b) => b.id === bookingId);
     if (!bkg) return;
 
-    // Refund policy: Advance of ₹20 has operator processing terms
-    const refundAmt = Math.max(0, bkg.advancePaid - 10 * bkg.groupSize); // ₹10 convenience retention per policy demo
+    // Refund policy: Advance of ₹20 has operator processing terms.
+    // CASH bookings paid nothing yet, so their refund is 0.
+    const refundAmt =
+      bkg.paymentMode === "CASH"
+        ? 0
+        : Math.max(0, bkg.advancePaid - 10 * bkg.groupSize); // ₹10 convenience retention per policy demo
 
     // Cancel in Firestore first (frees the seat claims in the same transaction).
     try {
@@ -2154,7 +2383,9 @@ function App() {
     };
     setAuditLogs((prev) => [logEntry, ...prev]);
     showToast(
-      `Booking cancelled. ₹${refundAmt} operator advance refund processed under pilot policy.`,
+      bkg.paymentMode === "CASH"
+        ? "Booking cancelled. No payment had been taken."
+        : `Booking cancelled. ₹${refundAmt} operator advance refund processed under pilot policy.`,
       "info",
     );
   };
@@ -2612,6 +2843,162 @@ function App() {
     );
   };
 
+  // Operator Action: confirm or reject a direct-UPI payment
+  // (PENDING_VERIFICATION booking). Confirm makes the ticket CONFIRMED;
+  // reject cancels it and releases the seats; the operator returns the
+  // advance to the passenger directly via UPI.
+  const handleDecideUpiPayment = async (bookingId, decision) => {
+    const bkg = bookings.find((b) => b.id === bookingId);
+    if (!bkg || bkg.operatorId !== currentUser?.id) return;
+    try {
+      await decideUpiPayment(bkg, decision, currentUser);
+    } catch (error) {
+      console.error("UPI payment decision could not be saved:", error);
+      showToast(
+        "Could not save this decision right now. Please try again.",
+        "error",
+      );
+      return;
+    }
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status: decision === "CONFIRM" ? "CONFIRMED" : "CANCELLED",
+              paymentStatus:
+                decision === "CONFIRM" ? "ADVANCE_PAID" : b.paymentStatus,
+              ...(decision === "REJECT"
+                ? { refundAmount: b.advancePaid }
+                : {}),
+            }
+          : b,
+      ),
+    );
+    showToast(
+      decision === "CONFIRM"
+        ? `UPI payment confirmed for ${bookingId}. The ticket is now confirmed.`
+        : `UPI payment rejected for ${bookingId}. The booking is cancelled and the seats are released — please return the advance to the passenger via UPI.`,
+      decision === "CONFIRM" ? "success" : "info",
+    );
+  };
+
+  // Operator Action: mark the cash advance collected for a CASH booking.
+  const handleMarkCashCollected = async (bookingId) => {
+    const bkg = bookings.find((b) => b.id === bookingId);
+    if (!bkg || bkg.operatorId !== currentUser?.id) return;
+    try {
+      await markCashCollected(bkg, currentUser);
+    } catch (error) {
+      console.error("Cash collection could not be saved:", error);
+      showToast(
+        "Could not save this right now. Please try again.",
+        "error",
+      );
+      return;
+    }
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId ? { ...b, cashCollected: true } : b,
+      ),
+    );
+    showToast(`Cash advance marked as collected for ${bookingId}.`, "success");
+  };
+
+  // Operator Action: save their UPI ID (VPA) for direct passenger payments.
+  // The UPI ID lives on the public operatorStatus doc; it can be saved at
+  // any time (the rules allow creating the doc with only a UPI ID) — no
+  // activation or Razorpay payment needed for this step.
+  const handleSaveUpiId = async () => {
+    if (!currentUser || upiIdSaving) return;
+    const clean = upiIdInput.trim();
+    if (clean !== "" && !/^[^@\s]+@[^@\s]+$/.test(clean)) {
+      showToast(t("operator.upiIdInvalid"), "error");
+      return;
+    }
+    setUpiIdSaving(true);
+    try {
+      await saveOperatorUpiId(currentUser.id, clean);
+      showToast(t("operator.upiIdSaved"), "success");
+    } catch (error) {
+      console.error("UPI ID could not be saved:", error);
+      showToast(
+        "Could not save the UPI ID. Please check the format (name@bank) and try again.",
+        "error",
+      );
+    } finally {
+      setUpiIdSaving(false);
+    }
+  };
+
+  // Admin Action: save the admin UPI ID operators pay the ₹30 manual
+  // activation fee to (v2.2). VPA-validated in the lib; admin-only in rules.
+  const handleSaveAdminUpiId = async () => {
+    if (!currentUser || adminUpiIdSaving) return;
+    const clean = adminUpiIdInput.trim();
+    if (clean !== "" && !/^[^@\s]+@[^@\s]+$/.test(clean)) {
+      showToast(t("activation.manualAdminUpiInvalid"), "error");
+      return;
+    }
+    setAdminUpiIdSaving(true);
+    try {
+      await saveAdminPaymentConfig(clean);
+      showToast(t("activation.manualAdminUpiSaved"), "success");
+    } catch (error) {
+      console.error("Admin UPI ID could not be saved:", error);
+      showToast(error?.message || "Could not save the admin UPI ID.", "error");
+    } finally {
+      setAdminUpiIdSaving(false);
+    }
+  };
+
+  // Operator Action: submit a manual activation request — ₹30 via UPI
+  // (to the admin's UPI ID, UTR required) or cash (note required).
+  const handleSubmitActivationRequest = async () => {
+    if (!currentUser || actReqSaving) return;
+    setActReqSaving(true);
+    try {
+      await submitActivationRequest(currentUser.id, {
+        paymentMode: actReqMode,
+        utr: actReqUtr,
+        note: actReqNote,
+      });
+      setActReqUtr("");
+      setActReqNote("");
+      showToast(t("activation.manualSubmitted"), "success");
+    } catch (error) {
+      console.error("Activation request could not be submitted:", error);
+      showToast(error?.message || "Could not submit the activation request.", "error");
+    } finally {
+      setActReqSaving(false);
+    }
+  };
+
+  // Admin Action: approve (activates the operator for 24h from now) or
+  // reject (with a reason) a manual activation request.
+  const handleReviewActivationRequest = async (request, approved) => {
+    if (!currentUser) return;
+    let reason = "";
+    if (!approved) {
+      reason = (
+        window.prompt(t("activation.manualRejectPrompt")) || ""
+      ).trim();
+      if (!reason) return;
+    }
+    try {
+      await reviewActivationRequest(request, approved, reason, currentUser);
+      showToast(
+        approved
+          ? t("activation.manualApproved")
+          : t("activation.manualRejectedToast"),
+        approved ? "success" : "info",
+      );
+    } catch (error) {
+      console.error("Activation request could not be reviewed:", error);
+      showToast(error?.message || "Could not review the activation request.", "error");
+    }
+  };
+
   // Admin Action: approve or reject an operator request (identity, licence and vehicle documents)
   const handleOperatorDecision = async (u, approved) => {
     let reason = "";
@@ -2901,21 +3288,33 @@ function App() {
             </div>
             <div>
               <label className={OP_LABEL}>Password</label>
+              <div className="relative">
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 autoComplete="new-password"
                 value={authForm.password}
                 onChange={(e) =>
                   setAuthForm((p) => ({ ...p, password: e.target.value }))
                 }
-                className={OP_INPUT}
+                className={`${OP_INPUT} pr-10`}
                 placeholder="At least 8 characters"
               />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  title={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+                >
+                  <i className={`fa-solid ${showPassword ? "fa-eye-slash" : "fa-eye"}`}></i>
+                </button>
+              </div>
             </div>
             <div>
               <label className={OP_LABEL}>Confirm password</label>
+              <div className="relative">
               <input
-                type="password"
+                type={showConfirmPassword ? "text" : "password"}
                 autoComplete="new-password"
                 value={authForm.confirmPassword}
                 onChange={(e) =>
@@ -2924,9 +3323,19 @@ function App() {
                     confirmPassword: e.target.value,
                   }))
                 }
-                className={OP_INPUT}
+                className={`${OP_INPUT} pr-10`}
                 placeholder="Re-enter password"
               />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((v) => !v)}
+                  aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                  title={showConfirmPassword ? "Hide password" : "Show password"}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+                >
+                  <i className={`fa-solid ${showConfirmPassword ? "fa-eye-slash" : "fa-eye"}`}></i>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -3333,6 +3742,14 @@ function App() {
                   openAuth("login");
                   return;
                 }
+                if (currentUser && window.innerWidth < 768) {
+                  setProfileForm({
+                    fullName: currentUser.fullName || "",
+                    phone: currentUser.phone || "",
+                  });
+                  setCurrentView("PROFILE");
+                  return;
+                }
                 setCurrentRole("PASSENGER");
                 if (
                   currentView === "OPERATOR_DASH" ||
@@ -3349,7 +3766,9 @@ function App() {
             >
               <i className="fa-solid fa-user text-[11px]"></i>
               <span className="hidden md:inline">Passenger</span>
-              <span className="md:hidden">Sign in / Sign up</span>
+              <span className="md:hidden">
+                {currentUser ? "Profile" : "Sign in / Sign up"}
+              </span>
             </button>
 
             {currentUser?.role === "OPERATOR" && (
@@ -3870,9 +4289,10 @@ function App() {
                             <label className="block text-xs font-bold text-slate-600 mb-1.5">
                               Password
                             </label>
+                            <div className="relative">
                             <input
                               required
-                              type="password"
+                              type={showPassword ? "text" : "password"}
                               autoComplete={
                                 authMode === "signup"
                                   ? "new-password"
@@ -3886,9 +4306,19 @@ function App() {
                                   password: e.target.value,
                                 }))
                               }
-                              className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                              className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal pr-10"
                               placeholder="At least 8 characters"
                             />
+                              <button
+                                type="button"
+                                onClick={() => setShowPassword((v) => !v)}
+                                aria-label={showPassword ? "Hide password" : "Show password"}
+                                title={showPassword ? "Hide password" : "Show password"}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+                              >
+                                <i className={`fa-solid ${showPassword ? "fa-eye-slash" : "fa-eye"}`}></i>
+                              </button>
+                            </div>
                           </div>
                         )}
                         {authMode === "signup" && (
@@ -3896,9 +4326,10 @@ function App() {
                             <label className="block text-xs font-bold text-slate-600 mb-1.5">
                               Confirm password
                             </label>
+                            <div className="relative">
                             <input
                               required
-                              type="password"
+                              type={showConfirmPassword ? "text" : "password"}
                               autoComplete="new-password"
                               minLength={8}
                               value={authForm.confirmPassword}
@@ -3908,9 +4339,19 @@ function App() {
                                   confirmPassword: e.target.value,
                                 }))
                               }
-                              className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                              className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal pr-10"
                               placeholder="Re-enter password"
                             />
+                              <button
+                                type="button"
+                                onClick={() => setShowConfirmPassword((v) => !v)}
+                                aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                                title={showConfirmPassword ? "Hide password" : "Show password"}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+                              >
+                                <i className={`fa-solid ${showConfirmPassword ? "fa-eye-slash" : "fa-eye"}`}></i>
+                              </button>
+                            </div>
                           </div>
                         )}
                         {authError && (
@@ -4317,7 +4758,37 @@ function App() {
                 )}
               </div>
 
-              {searchResults.length === 0 ? (
+              {tripsNeedSignIn ? (
+                <div className="bg-white rounded-2xl p-10 text-center border border-dashed border-slate-300">
+                  <div className="w-16 h-16 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl">
+                    <i className="fa-solid fa-bus"></i>
+                  </div>
+                  <h4 className="font-bold text-slate-800 text-base">
+                    {t("results.signInTitle")}
+                  </h4>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
+                    {t("results.signInSub")}
+                  </p>
+                  <button
+                    onClick={() => openAuth("login")}
+                    className="mt-4 rounded-xl bg-[#008CFF] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#0070CC]"
+                  >
+                    {t("results.signInButton")}
+                  </button>
+                </div>
+              ) : firestoreDataError ? (
+                <div className="bg-white rounded-2xl p-10 text-center border border-dashed border-slate-300">
+                  <div className="w-16 h-16 bg-rose-50 text-rose-400 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl">
+                    <i className="fa-solid fa-triangle-exclamation"></i>
+                  </div>
+                  <h4 className="font-bold text-slate-800 text-base">
+                    {t("results.loadErrorTitle")}
+                  </h4>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
+                    {firestoreDataError}
+                  </p>
+                </div>
+              ) : searchResults.length === 0 ? (
                 <div className="bg-white rounded-2xl p-10 text-center border border-dashed border-slate-300">
                   <div className="w-16 h-16 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl">
                     <i className="fa-solid fa-bus"></i>
@@ -4815,7 +5286,11 @@ function App() {
                 </div>
                 <div className="text-right">
                   <div className="text-xs text-slate-400">
-                    {t("checkout.amount")}
+                    {payMode === "CASH"
+                      ? t("checkout.amountBoarding")
+                      : payMode === "UPI_MANUAL"
+                        ? t("checkout.amountUpi")
+                        : t("checkout.amount")}
                   </div>
                   <div className="text-2xl font-black text-brand-teal">
                     ₹{20 * selectedSeats.length}
@@ -4852,7 +5327,7 @@ function App() {
                 </div>
               </div>
 
-              {/* Payment Method Selector */}
+              {/* Payment Method Selector — real modes, not display-only */}
               <div className="space-y-3">
                 <label className="block text-xs font-bold text-slate-600 uppercase">
                   {t("checkout.method")}
@@ -4860,29 +5335,38 @@ function App() {
                 <div className="grid grid-cols-3 gap-3">
                   {[
                     {
-                      id: "UPI",
-                      label: "UPI / QR",
-                      icon: "fa-solid fa-mobile-screen",
-                    },
-                    {
-                      id: "CARD",
-                      label: "Debit / Credit",
+                      id: "RAZORPAY",
+                      label: t("checkout.modeOnline"),
                       icon: "fa-solid fa-credit-card",
+                      disabled: !isRazorpayConfigured(),
+                      disabledNote: t("checkout.onlineUnavailable"),
                     },
                     {
-                      id: "NETBANKING",
-                      label: "Net Banking",
-                      icon: "fa-solid fa-building-columns",
+                      id: "CASH",
+                      label: t("checkout.modeCash"),
+                      icon: "fa-solid fa-money-bill-wave",
+                      disabled: false,
+                      disabledNote: "",
+                    },
+                    {
+                      id: "UPI_MANUAL",
+                      label: t("checkout.modeUpi"),
+                      icon: "fa-solid fa-mobile-screen",
+                      disabled: !operatorUpiId,
+                      disabledNote: t("checkout.upiMissing"),
                     },
                   ].map((method) => (
                     <button
                       key={method.id}
-                      onClick={() => setPaymentMethod(method.id)}
+                      type="button"
+                      disabled={method.disabled}
+                      onClick={() => setPayMode(method.id)}
+                      title={method.disabled ? method.disabledNote : ""}
                       className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center justify-center space-y-1 transition-all ${
-                        paymentMethod === method.id
+                        payMode === method.id
                           ? "border-brand-teal bg-teal-50/50 text-brand-teal shadow-sm"
                           : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                      }`}
+                      } ${method.disabled ? "opacity-50 cursor-not-allowed" : ""}`}
                     >
                       <i className={`${method.icon} text-base mb-1`}></i>
                       <span>{method.label}</span>
@@ -4890,23 +5374,43 @@ function App() {
                   ))}
                 </div>
 
-                {paymentMethod === "UPI" && (
-                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <i className="fa-brands fa-google-pay text-2xl text-slate-700"></i>
-                      <i className="fa-brands fa-amazon-pay text-2xl text-slate-700"></i>
-                      <span className="font-medium text-slate-600">
-                        Simulated UP UPI VPA:{" "}
-                        <code className="font-mono text-brand-navy font-bold">
-                          confirmseat.purvanchal@icici
-                        </code>
-                      </span>
+                {payMode === "CASH" && (
+                  <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-900">
+                    {t("checkout.cashNote")}
+                  </div>
+                )}
+                {payMode === "UPI_MANUAL" && operatorUpiId && (
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-3">
+                    <p className="font-medium text-slate-600">
+                      {t("checkout.upiNote")}
+                    </p>
+                    <UpiQr
+                      upiString={upiPayString}
+                      upiId={operatorUpiId}
+                      size={180}
+                    />
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        {t("checkout.utrLabel")}
+                      </label>
+                      <input
+                        value={utrInput}
+                        onChange={(e) => setUtrInput(e.target.value)}
+                        placeholder={t("checkout.utrPlaceholder")}
+                        maxLength={64}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                      />
                     </div>
                   </div>
                 )}
+                {payMode === "UPI_MANUAL" && !operatorUpiId && (
+                  <p className="text-[11px] text-slate-500">
+                    {t("checkout.upiMissing")}
+                  </p>
+                )}
               </div>
 
-              {/* Razorpay (test mode) or demo-payment note */}
+              {/* Payment note: Razorpay (test mode) or offline options */}
               <div
                 className={`p-3 rounded-xl border text-xs flex items-start space-x-2 ${
                   isRazorpayConfigured()
@@ -4918,7 +5422,7 @@ function App() {
                 <span>
                   {isRazorpayConfigured()
                     ? t("checkout.razorpayNote")
-                    : t("checkout.demoNote")}
+                    : t("checkout.offlineNote")}
                 </span>
               </div>
 
@@ -4946,8 +5450,19 @@ function App() {
               {/* Simulated Actions: Success vs Failure */}
               <div className="space-y-3 pt-2">
                 <button
-                  onClick={handleRazorpayPayment}
-                  disabled={paymentSimState === "PROCESSING"}
+                  onClick={
+                    payMode === "CASH"
+                      ? handleCashBooking
+                      : payMode === "UPI_MANUAL"
+                        ? handleUpiBooking
+                        : handleRazorpayPayment
+                  }
+                  disabled={
+                    paymentSimState === "PROCESSING" ||
+                    (payMode === "RAZORPAY" && !isRazorpayConfigured()) ||
+                    (payMode === "UPI_MANUAL" &&
+                      (!operatorUpiId || !utrInput.trim()))
+                  }
                   className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-xl shadow-md transition-all flex items-center justify-center space-x-2"
                 >
                   {paymentSimState === "PROCESSING" ? (
@@ -4960,7 +5475,13 @@ function App() {
                   ) : (
                     <>
                       <i className="fa-solid fa-circle-check"></i>
-                      <span>{t("checkout.payBtn")}</span>
+                      <span>
+                        {payMode === "CASH"
+                          ? t("checkout.payCashBtn")
+                          : payMode === "UPI_MANUAL"
+                            ? t("checkout.payUpiBtn")
+                            : t("checkout.payBtn")}
+                      </span>
                     </>
                   )}
                 </button>
@@ -4992,17 +5513,33 @@ function App() {
           <div className="max-w-2xl mx-auto space-y-6">
             <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
               {/* Top Success Banner */}
-              <div className="bg-emerald-600 text-white p-6 text-center space-y-2">
-                <motion.div initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.3 }} className="w-12 h-12 bg-white text-emerald-600 rounded-full flex items-center justify-center mx-auto text-xl shadow-md">
+              <div
+                className={`${
+                  latestBooking.status === "PENDING_VERIFICATION"
+                    ? "bg-amber-500"
+                    : "bg-emerald-600"
+                } text-white p-6 text-center space-y-2`}
+              >
+                <motion.div initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.3 }} className={`w-12 h-12 bg-white ${latestBooking.status === "PENDING_VERIFICATION" ? "text-amber-600" : "text-emerald-600"} rounded-full flex items-center justify-center mx-auto text-xl shadow-md`}>
                   <i className="fa-solid fa-check"></i>
                 </motion.div>
-                <h3 className="text-2xl font-black">{t("success.title")}</h3>
+                <h3 className="text-2xl font-black">
+                  {latestBooking.status === "PENDING_VERIFICATION"
+                    ? t("success.pendingTitle")
+                    : t("success.title")}
+                </h3>
                 <p className="text-xs text-emerald-100">
                   {t("success.ref")}{" "}
                   <strong className="font-mono text-white text-sm">
                     {latestBooking.id}
                   </strong>
                 </p>
+                {latestBooking.status === "PENDING_VERIFICATION" && (
+                  <p className="text-xs text-amber-100">
+                    {t("success.pendingNote")} {t("bookings.payUpiUtr")}{" "}
+                    {latestBooking.utr}
+                  </p>
+                )}
               </div>
 
               <div className="p-6 sm:p-8 space-y-6">
@@ -5071,9 +5608,17 @@ function App() {
                 {/* Financial Accounting */}
                 <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-4 text-xs space-y-1.5">
                   <div className="flex justify-between font-medium text-amber-900">
-                    <span>{t("success.advancePaid")}</span>
+                    <span>
+                      {latestBooking.paymentMode === "CASH"
+                        ? t("success.advanceDue")
+                        : latestBooking.paymentMode === "UPI_MANUAL"
+                          ? t("success.advanceUpi")
+                          : t("success.advancePaid")}
+                    </span>
                     <span className="font-bold text-emerald-700">
-                      ₹{latestBooking.advancePaid} {t("success.verified")}
+                      ₹{latestBooking.advancePaid}
+                      {latestBooking.paymentMode === "RAZORPAY" &&
+                        ` ${t("success.verified")}`}
                     </span>
                   </div>
                   <div className="flex justify-between font-bold text-brand-navy text-sm pt-1 border-t border-amber-200/60">
@@ -5083,8 +5628,11 @@ function App() {
                     </span>
                   </div>
                   <p className="text-[10px] text-amber-800 mt-1">
-                    * Please tender exact cash or direct UPI to the vehicle
-                    conductor upon boarding at the authorized toll hub.
+                    {latestBooking.paymentMode === "CASH"
+                      ? t("success.cashNote")
+                      : latestBooking.paymentMode === "UPI_MANUAL"
+                        ? `${t("bookings.payUpiUtr")} ${latestBooking.utr}`
+                        : "* Please tender exact cash or direct UPI to the vehicle conductor upon boarding at the authorized toll hub."}
                   </p>
                 </div>
 
@@ -5301,10 +5849,9 @@ function App() {
               )}
             </div>
             <p className="text-xs text-slate-500">
-              Prototype limitation: SOS reports use localStorage and do not
-              automatically reach the admin on another device. Production
-              requires Firestore, authenticated server-side authorization, and
-              an operational monitoring/response process.
+              SOS reports are saved to the cloud and the admin can review
+              them from any device. There is no automatic alert yet — reports
+              wait in the admin SOS list until reviewed.
             </p>
           </section>
         )}
@@ -5657,6 +6204,40 @@ function App() {
                       : "Send password reset email"}
                   </button>
                 </div>
+                {currentUser?.role === "OPERATOR" && (
+                  <div className="border-t border-slate-100 pt-4">
+                    <h3 className="font-bold text-slate-800">
+                      {t("operator.upiIdTitle")}
+                    </h3>
+                    <p className="text-sm text-slate-500 mt-1">
+                      {t("operator.upiIdHint")}
+                    </p>
+                    {operatorStatusMap[currentUser.id] ? (
+                      <div className="flex flex-col sm:flex-row gap-2 mt-3">
+                        <input
+                          value={upiIdInput}
+                          onChange={(e) => setUpiIdInput(e.target.value)}
+                          placeholder={t("operator.upiIdPlaceholder")}
+                          inputMode="text"
+                          autoComplete="off"
+                          className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 font-mono focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                        />
+                        <button
+                          type="button"
+                          disabled={upiIdSaving}
+                          onClick={handleSaveUpiId}
+                          className="rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold px-5 py-2.5"
+                        >
+                          {t("operator.upiIdSave")}
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-3">
+                        {t("operator.upiIdActivateFirst")}
+                      </p>
+                    )}
+                  </div>
+                )}
                 <p className="text-xs text-slate-400">
                   Preferences are saved in this browser. These switches do not
                   send notifications yet.
@@ -5831,10 +6412,14 @@ function App() {
                               className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
                                 bkg.status === "CONFIRMED"
                                   ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-rose-100 text-rose-800"
+                                  : bkg.status === "PENDING_VERIFICATION"
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-rose-100 text-rose-800"
                               }`}
                             >
-                              {bkg.status}
+                              {bkg.status === "PENDING_VERIFICATION"
+                                ? "Payment Pending"
+                                : bkg.status}
                             </span>
                           </div>
                           <div className="text-xs text-slate-400">
@@ -5873,7 +6458,15 @@ function App() {
                               {t("bookings.total")} ₹{bkg.totalFare}
                             </div>
                             <div className="text-emerald-700 font-medium">
-                              {t("bookings.advancePaid")} ₹{bkg.advancePaid}
+                              {bkg.paymentMode === "CASH"
+                                ? `${t("bookings.payCash")}: ₹${bkg.advancePaid}`
+                                : `${t("bookings.advancePaid")} ₹${bkg.advancePaid}`}
+                              {bkg.paymentMode === "CASH" &&
+                                bkg.cashCollected && (
+                                  <span className="ml-1 text-[9px] bg-emerald-100 px-1.5 py-0.5 rounded text-emerald-800">
+                                    {t("bookings.cashCollected")}
+                                  </span>
+                                )}
                             </div>
                             <div className="text-amber-800 font-medium">
                               {t("bookings.balanceDue")} ₹{bkg.balanceDue}
@@ -5883,6 +6476,13 @@ function App() {
                                 </span>
                               )}
                             </div>
+                            {bkg.paymentMode === "UPI_MANUAL" &&
+                              bkg.status === "PENDING_VERIFICATION" && (
+                                <div className="text-amber-800 font-medium">
+                                  {t("bookings.payUpiPending")} —{" "}
+                                  {t("bookings.payUpiUtr")} {bkg.utr}
+                                </div>
+                              )}
                           </div>
                         </div>
 
@@ -5919,8 +6519,9 @@ function App() {
                           </div>
                         )}
 
-                        {/* Cancellation Button if confirmed */}
-                        {bkg.status === "CONFIRMED" && (
+                        {/* Cancellation Button if confirmed or payment pending */}
+                        {(bkg.status === "CONFIRMED" ||
+                          bkg.status === "PENDING_VERIFICATION") && (
                           <div className="pt-2 border-t border-slate-100 flex justify-end">
                             <button
                               onClick={() => handleCancelBooking(bkg.id)}
@@ -5928,7 +6529,9 @@ function App() {
                             >
                               <i className="fa-solid fa-ban"></i>
                               <span>
-                                {t("bookings.cancel")}
+                                {bkg.status === "PENDING_VERIFICATION"
+                                  ? t("bookings.cancelPending")
+                                  : t("bookings.cancel")}
                               </span>
                             </button>
                           </div>
@@ -6073,6 +6676,160 @@ function App() {
                 );
               })()}
 
+              {/* Manual activation (v2.2) — pay ₹30 via UPI/cash, admin approves.
+                  Shown only while the operator is not active. */}
+              {(() => {
+                const operatorActive = isOperatorActive(currentUser, nowTick);
+                if (operatorActive) return null;
+                const reqMillis = (v) => {
+                  if (!v) return 0;
+                  if (typeof v.toMillis === "function") return v.toMillis();
+                  if (typeof v === "number") return v;
+                  return 0;
+                };
+                const reqDate = (v) => {
+                  if (!v) return "—";
+                  try {
+                    const d =
+                      typeof v.toDate === "function" ? v.toDate() : new Date(v);
+                    return d.toLocaleString(
+                      language === "HI" ? "hi-IN" : "en-IN",
+                      {
+                        day: "numeric",
+                        month: "short",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      },
+                    );
+                  } catch {
+                    return "—";
+                  }
+                };
+                const mine = activationRequests
+                  .filter((r) => r.operatorId === currentUser?.id)
+                  .sort((a, b) => reqMillis(b.createdAt) - reqMillis(a.createdAt));
+                const pending = mine.find((r) => r.status === "PENDING");
+                const rejected = mine.find((r) => r.status === "REJECTED");
+                const adminUpiId = adminPaymentConfig?.adminUpiId || "";
+                const adminUpiPayString = adminUpiId
+                  ? `upi://pay?pa=${encodeURIComponent(adminUpiId)}&pn=${encodeURIComponent("ConfirmSeat")}&am=${ACTIVATION_RECHARGE_RUPEES}&cu=INR`
+                  : "";
+                return (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+                    <div>
+                      <h3 className="font-extrabold text-brand-navy text-base">
+                        {t("activation.manualTitle")}
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-1">
+                        {t("activation.manualNote")}
+                      </p>
+                    </div>
+                    {pending ? (
+                      <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1">
+                        <p className="font-bold">
+                          {t("activation.manualPending")}
+                        </p>
+                        <p>
+                          {pending.paymentMode === "UPI_MANUAL"
+                            ? `UTR: ${pending.utr || "—"}`
+                            : pending.note || "—"}
+                          {" • "}
+                          {reqDate(pending.createdAt)}
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        {rejected && (
+                          <div className="p-3 bg-rose-50 rounded-xl border border-rose-200 text-xs text-rose-900 space-y-1">
+                            <p className="font-bold">
+                              {t("activation.manualRejected")}
+                            </p>
+                            <p>
+                              {t("activation.manualRejectedReason")}:{" "}
+                              {rejected.rejectionReason || "—"}
+                            </p>
+                          </div>
+                        )}
+                        <div className="grid grid-cols-2 gap-2">
+                          {[
+                            { id: "UPI_MANUAL", label: t("activation.manualUpi") },
+                            { id: "CASH", label: t("activation.manualCash") },
+                          ].map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setActReqMode(m.id)}
+                              className={`p-3 rounded-xl border text-xs font-bold transition-all ${
+                                actReqMode === m.id
+                                  ? "border-brand-teal bg-teal-50/50 text-brand-teal shadow-sm"
+                                  : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+                        {actReqMode === "UPI_MANUAL" && adminUpiId && (
+                          <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-3">
+                            <p className="font-medium text-slate-600">
+                              {t("activation.manualUpiHint")}
+                            </p>
+                            <UpiQr
+                              upiString={adminUpiPayString}
+                              upiId={adminUpiId}
+                              size={180}
+                            />
+                            <div>
+                              <label className="block text-xs font-bold text-slate-600 mb-1">
+                                {t("activation.manualUtrLabel")}
+                              </label>
+                              <input
+                                value={actReqUtr}
+                                onChange={(e) => setActReqUtr(e.target.value)}
+                                placeholder={t("activation.manualUtrPlaceholder")}
+                                maxLength={64}
+                                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                              />
+                            </div>
+                          </div>
+                        )}
+                        {actReqMode === "UPI_MANUAL" && !adminUpiId && (
+                          <p className="text-[11px] text-slate-500">
+                            {t("activation.manualNoAdminUpi")}
+                          </p>
+                        )}
+                        {actReqMode === "CASH" && (
+                          <div>
+                            <label className="block text-xs font-bold text-slate-600 mb-1">
+                              {t("activation.manualNoteLabel")}
+                            </label>
+                            <input
+                              value={actReqNote}
+                              onChange={(e) => setActReqNote(e.target.value)}
+                              placeholder={t("activation.manualNotePlaceholder")}
+                              maxLength={200}
+                              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                            />
+                          </div>
+                        )}
+                        <button
+                          onClick={handleSubmitActivationRequest}
+                          disabled={
+                            actReqSaving ||
+                            (actReqMode === "UPI_MANUAL" && !adminUpiId)
+                          }
+                          className="bg-[#008CFF] hover:bg-[#0066CC] disabled:opacity-60 text-white font-bold text-sm px-5 py-3 rounded-xl shadow-md shadow-blue-500/30"
+                        >
+                          {actReqSaving
+                            ? t("activation.manualSubmitting")
+                            : t("activation.manualSubmit")}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Operator Stats Cards */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
@@ -6104,7 +6861,11 @@ function App() {
                   <div className="text-2xl font-black text-emerald-700">
                     ₹
                     {bookings
-                      .filter((b) => b.status === "CONFIRMED")
+                      .filter(
+                        (b) =>
+                          b.status === "CONFIRMED" &&
+                          b.paymentStatus === "ADVANCE_PAID",
+                      )
                       .reduce((acc, b) => acc + b.advancePaid, 0)}
                   </div>
                   <div className="text-[10px] text-emerald-600 font-semibold mt-1">
@@ -6980,6 +7741,7 @@ function App() {
                         <th className="py-2.5 px-3">Segment (Board → Drop)</th>
                         <th className="py-2.5 px-3">Seats</th>
                         <th className="py-2.5 px-3">Advance</th>
+                        <th className="py-2.5 px-3">{t("operator.payment")}</th>
                         <th className="py-2.5 px-3">Balance Status</th>
                         <th className="py-2.5 px-3 text-right">Action</th>
                       </tr>
@@ -7009,6 +7771,33 @@ function App() {
                             ₹{bkg.advancePaid}
                           </td>
                           <td className="py-3 px-3">
+                            {bkg.paymentMode === "CASH" ? (
+                              <span className="bg-slate-100 text-slate-700 text-[10px] font-bold px-2 py-0.5 rounded">
+                                {t("bookings.payCash")}
+                                {bkg.cashCollected
+                                  ? ` — ${t("bookings.cashCollected")}`
+                                  : ""}
+                              </span>
+                            ) : bkg.paymentMode === "UPI_MANUAL" ? (
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                                  bkg.status === "PENDING_VERIFICATION"
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                UPI
+                                {bkg.status === "PENDING_VERIFICATION"
+                                  ? ` — ${t("bookings.payUpiUtr")} ${bkg.utr}`
+                                  : ""}
+                              </span>
+                            ) : (
+                              <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded">
+                                Online
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3">
                             {bkg.operatorReportedCollected ? (
                               <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded">
                                 Operator Reported (₹{bkg.balanceDue})
@@ -7020,21 +7809,57 @@ function App() {
                             )}
                           </td>
                           <td className="py-3 px-3 text-right">
-                            {!bkg.operatorReportedCollected &&
-                            bkg.status === "CONFIRMED" ? (
-                              <button
-                                onClick={() =>
-                                  handleOperatorCollectBalance(bkg.id)
-                                }
-                                className="bg-brand-navy hover:bg-brand-slate text-white text-[11px] font-bold px-3 py-1.5 rounded shadow-sm"
-                              >
-                                Mark Collected
-                              </button>
-                            ) : (
-                              <span className="text-slate-400 text-[11px]">
-                                ✓ Settled
-                              </span>
-                            )}
+                            <div className="flex flex-col items-end gap-1.5">
+                              {bkg.status === "PENDING_VERIFICATION" &&
+                              bkg.operatorId === currentUser?.id ? (
+                                <>
+                                  <button
+                                    onClick={() =>
+                                      handleDecideUpiPayment(bkg.id, "CONFIRM")
+                                    }
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded shadow-sm"
+                                  >
+                                    {t("operator.confirmUpi")}
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      handleDecideUpiPayment(bkg.id, "REJECT")
+                                    }
+                                    className="bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 text-[11px] font-bold px-3 py-1.5 rounded shadow-sm"
+                                  >
+                                    {t("operator.rejectUpi")}
+                                  </button>
+                                </>
+                              ) : null}
+                              {bkg.paymentMode === "CASH" &&
+                              bkg.status === "CONFIRMED" &&
+                              !bkg.cashCollected &&
+                              bkg.operatorId === currentUser?.id ? (
+                                <button
+                                  onClick={() =>
+                                    handleMarkCashCollected(bkg.id)
+                                  }
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded shadow-sm"
+                                >
+                                  {t("operator.markCash")}
+                                </button>
+                              ) : null}
+                              {!bkg.operatorReportedCollected &&
+                              bkg.status === "CONFIRMED" ? (
+                                <button
+                                  onClick={() =>
+                                    handleOperatorCollectBalance(bkg.id)
+                                  }
+                                  className="bg-brand-navy hover:bg-brand-slate text-white text-[11px] font-bold px-3 py-1.5 rounded shadow-sm"
+                                >
+                                  Mark Collected
+                                </button>
+                              ) : bkg.status === "CONFIRMED" ? (
+                                <span className="text-slate-400 text-[11px]">
+                                  ✓ Settled
+                                </span>
+                              ) : null}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -7237,6 +8062,151 @@ function App() {
                                 className="rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 font-bold text-xs px-4 py-2.5"
                               >
                                 Reject
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Activation Requests (v2.2) — manual ₹30 activation: an
+                  operator pays via UPI/cash, the admin verifies and
+                  approves (24h active) or rejects with a reason. */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <h3 className="text-lg font-extrabold text-brand-navy">
+                  {t("activation.manualAdminTitle")}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1 mb-4">
+                  {t("activation.manualAdminNote")}
+                </p>
+                <div className="mb-5 p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    {t("activation.manualAdminUpiTitle")}
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    {t("activation.manualAdminUpiHint")}
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      value={adminUpiIdInput}
+                      onChange={(e) => setAdminUpiIdInput(e.target.value)}
+                      placeholder={t("operator.upiIdPlaceholder")}
+                      className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                    />
+                    <button
+                      onClick={handleSaveAdminUpiId}
+                      disabled={adminUpiIdSaving}
+                      className="shrink-0 rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-bold text-xs px-4 py-2.5"
+                    >
+                      {t("operator.upiIdSave")}
+                    </button>
+                  </div>
+                  {adminPaymentConfig?.adminUpiId && (
+                    <p className="text-[11px] text-slate-600">
+                      Current UPI ID:{" "}
+                      <span className="font-mono font-bold">
+                        {adminPaymentConfig.adminUpiId}
+                      </span>
+                    </p>
+                  )}
+                </div>
+                {(() => {
+                  const reqDate = (v) => {
+                    if (!v) return "—";
+                    try {
+                      const d =
+                        typeof v.toDate === "function" ? v.toDate() : new Date(v);
+                      return d.toLocaleString(
+                        language === "HI" ? "hi-IN" : "en-IN",
+                        {
+                          day: "numeric",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        },
+                      );
+                    } catch {
+                      return "—";
+                    }
+                  };
+                  const pending = activationRequests.filter(
+                    (r) => r.status === "PENDING",
+                  );
+                  if (pending.length === 0) {
+                    return (
+                      <p className="text-sm text-slate-500">
+                        {t("activation.manualNoPending")}
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="space-y-4">
+                      {pending.map((r) => {
+                        const opName =
+                          operatorStatusMap[r.operatorId]?.businessName ||
+                          r.operatorId;
+                        return (
+                          <div
+                            key={r.id}
+                            className="border border-slate-200 rounded-xl p-4 space-y-3"
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                              <div>
+                                <div className="font-bold text-sm text-slate-800">
+                                  {opName}
+                                </div>
+                                <div className="text-xs text-slate-500">
+                                  {r.operatorId} • {reqDate(r.createdAt)}
+                                </div>
+                              </div>
+                              <span className="self-start text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
+                                PENDING REVIEW
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3 text-xs">
+                              <div className="flex justify-between gap-3">
+                                <span className="text-slate-500 shrink-0">
+                                  {t("operator.payment")}
+                                </span>
+                                <span className="font-bold text-slate-800 text-right">
+                                  {r.paymentMode === "UPI_MANUAL"
+                                    ? "UPI"
+                                    : "Cash"}{" "}
+                                  • ₹{r.amount}
+                                </span>
+                              </div>
+                              <div className="flex justify-between gap-3">
+                                <span className="text-slate-500 shrink-0">
+                                  {r.paymentMode === "UPI_MANUAL"
+                                    ? t("activation.manualUtrLabel")
+                                    : t("activation.manualNoteLabel")}
+                                </span>
+                                <span className="font-bold text-slate-800 text-right break-all">
+                                  {r.paymentMode === "UPI_MANUAL"
+                                    ? r.utr || "—"
+                                    : r.note || "—"}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() =>
+                                  handleReviewActivationRequest(r, true)
+                                }
+                                className="rounded-lg bg-brand-teal hover:bg-brand-tealDark text-white font-bold text-xs px-4 py-2.5"
+                              >
+                                {t("activation.manualApprove")}
+                              </button>
+                              <button
+                                onClick={() =>
+                                  handleReviewActivationRequest(r, false)
+                                }
+                                className="rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 font-bold text-xs px-4 py-2.5"
+                              >
+                                {t("activation.manualReject")}
                               </button>
                             </div>
                           </div>
@@ -7646,11 +8616,10 @@ function App() {
                       ))}
                   </div>
                 )}
-                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                  Prototype limitation: tickets are stored in localStorage and
-                  will not sync between separate phones or browsers. Use
-                  Firestore and strict security rules before launching real
-                  customer support.
+                <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                  Tickets are saved to the cloud and sync between phones and
+                  browsers. The admin reviews and replies from the support
+                  dashboard.
                 </p>
               </div>
 
