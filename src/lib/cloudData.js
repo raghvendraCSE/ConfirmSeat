@@ -8,6 +8,7 @@ import {
   onSnapshot,
   runTransaction,
   setDoc,
+  updateDoc,
   serverTimestamp,
   query,
   where,
@@ -60,6 +61,12 @@ export const BOOKING_CREATE_FIELDS = [
   "razorpayPaymentId",
   "paymentMode",
   "status",
+  // Payment fallbacks (10 Dec 2026): UTR reference for direct-UPI bookings
+  // and the cash-collected flag for cash-at-boarding bookings. Every booking
+  // carries both fields (empty string / false when unused) so the create
+  // allowlist and the rules stay in sync.
+  "utr",
+  "cashCollected",
 ];
 
 // Fields that may change after creation (cancellation / balance collection).
@@ -363,7 +370,11 @@ export async function migrateLegacyBrowserData(user) {
         if (collectionName === "vehicles") {
           const built = buildCloudPayload("vehicles", { ...payload, id: documentId });
           // Server timestamps are re-added by the builder; keep import markers.
-          await setDoc(documentRef, { ...built.main, status: payload.status });
+          // Imported vehicles are ALWAYS PENDING — a local record that says
+          // APPROVED/REJECTED is never trusted; real admin review decides.
+          // (The rules reject anything else, so a non-PENDING status here
+          // would make the import fail and the record stay local.)
+          await setDoc(documentRef, { ...built.main, status: "PENDING" });
           if (built.details) {
             await setDoc(doc(db, "vehicleDocuments", documentId), built.details, {
               merge: true,
@@ -377,8 +388,9 @@ export async function migrateLegacyBrowserData(user) {
 
         imported++;
       } catch (error) {
-        // A vehicle the rules refuse to recreate (for example one that was
-        // already approved locally) stays in the browser recovery copy.
+        // A vehicle the rules refuse to recreate stays in the browser
+        // recovery copy (import never overwrites a cloud record, and a
+        // local APPROVED status is never trusted — imports are PENDING).
         if (
           collectionName === "vehicles" &&
           (error?.code === "permission-denied")
@@ -698,10 +710,45 @@ export async function saveCloudRecords(name, records, user) {
   return result;
 }
 
+// ---------------------------------------------------------------------------
+// Duplicate-UTR protection (direct-UPI bookings). A UTR may be used once per
+// operator: utrClaims/{operatorId_UTR} is created in the same transaction as
+// the booking, and Firestore refuses to create a document that already exists.
+// ---------------------------------------------------------------------------
+export const UTR_CLAIM_COLLECTION = "utrClaims";
+
+// Upper-case letters and digits only (spaces, dashes etc. removed) so the same
+// UTR typed differently maps to the same claim document.
+export function normalizeUtr(raw) {
+  return String(raw || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+export function utrClaimId(operatorId, utr) {
+  return `${operatorId}_${utr}`;
+}
+
+// Friendly pre-check for the checkout screen. Returns true only when the UTR
+// is known to be used already; any read problem returns false. The transaction
+// in createBookingWithSeats is the authoritative check.
+export async function isUtrAlreadyUsed(operatorId, utr) {
+  try {
+    const snap = await getDoc(
+      doc(db, UTR_CLAIM_COLLECTION, utrClaimId(operatorId, normalizeUtr(utr)))
+    );
+    return snap.exists();
+  } catch (error) {
+    console.warn("UTR pre-check unavailable:", error);
+    return false;
+  }
+}
+
 // Creates a CONFIRMED booking and claims its seats in ONE transaction, so a
 // paid booking either fully saves or does not exist. Only allowlisted fields
 // are sent. Throws SEAT_ALREADY_BOOKED / SEAT_LOCK_COLLISION when the seats are
-// gone, BOOKING_ALREADY_EXISTS on a duplicate id, or the Firestore error.
+// gone, UTR_ALREADY_USED when a direct-UPI UTR was used before,
+// BOOKING_ALREADY_EXISTS on a duplicate id, or the Firestore error.
 export async function createBookingWithSeats(booking, user) {
   if (!user?.id || booking?.passengerId !== user.id || !booking?.id) {
     throw new Error("BOOKING_OWNER_MISMATCH");
@@ -719,13 +766,31 @@ export async function createBookingWithSeats(booking, user) {
   const mapRef = doc(db, SEAT_MAP_COLLECTION, payload.tripId);
   const lockRef = doc(db, SEAT_LOCK_COLLECTION, payload.tripId);
 
+  // Direct-UPI bookings also claim their UTR (once per operator).
+  let utrRef = null;
+  if (payload.paymentMode === "UPI_MANUAL") {
+    payload.utr = normalizeUtr(payload.utr);
+    if (!/^[A-Z0-9]{6,64}$/.test(payload.utr)) {
+      throw new Error("UTR_INVALID");
+    }
+    utrRef = doc(
+      db,
+      UTR_CLAIM_COLLECTION,
+      utrClaimId(payload.operatorId, payload.utr)
+    );
+  }
+
   await runTransaction(db, async (tx) => {
     const bookingSnap = await tx.get(bookingRef);
     const mapSnap = await tx.get(mapRef);
     const lockSnap = await tx.get(lockRef);
+    const utrSnap = utrRef ? await tx.get(utrRef) : null;
 
     if (bookingSnap.exists()) {
       throw new Error("BOOKING_ALREADY_EXISTS");
+    }
+    if (utrSnap && utrSnap.exists()) {
+      throw new Error("UTR_ALREADY_USED");
     }
 
     const claims = mapSnap.exists() ? mapSnap.data().claims || {} : {};
@@ -757,6 +822,14 @@ export async function createBookingWithSeats(booking, user) {
     });
 
     tx.set(bookingRef, payload);
+    if (utrRef) {
+      tx.set(utrRef, {
+        utr: payload.utr,
+        operatorId: payload.operatorId,
+        bookingId,
+        createdAt: serverTimestamp(),
+      });
+    }
 
     // Add ONLY this booking's claim keys. An existing seat map is changed with
     // explicit field paths (claims.<seat>_<unit>), so other bookings' claims
@@ -783,10 +856,14 @@ export async function createBookingWithSeats(booking, user) {
   rememberSynced("bookings", { ...payload, id: bookingId });
 }
 
-// Cancels a CONFIRMED booking and frees its seat claims in ONE transaction.
-// Only the passenger who owns the booking may do this (see firestore.rules).
+// Cancels a CONFIRMED or PENDING_VERIFICATION booking and frees its seat
+// claims in ONE transaction. Only the passenger who owns the booking may do
+// this (see firestore.rules). A pending UPI booking can be cancelled before
+// the operator verifies it; its seat claims are released the same way.
 // NOTE: this records refundAmount; it does not move money. A real refund needs
-// a server-side Razorpay refund call (follow-up).
+// a server-side Razorpay refund call (follow-up) — for CASH bookings the
+// refund is 0 (nothing was paid) and for UPI_MANUAL the operator returns the
+// advance directly via UPI.
 export async function cancelBookingWithSeats(booking, refundAmount, user) {
   if (!user?.id || !booking?.id || booking.passengerId !== user.id) {
     throw new Error("BOOKING_OWNER_MISMATCH");
@@ -804,7 +881,10 @@ export async function cancelBookingWithSeats(booking, refundAmount, user) {
     if (!bookingSnap.exists()) {
       throw new Error("BOOKING_NOT_FOUND");
     }
-    if (bookingSnap.data().status !== "CONFIRMED") {
+    if (
+      bookingSnap.data().status !== "CONFIRMED" &&
+      bookingSnap.data().status !== "PENDING_VERIFICATION"
+    ) {
       throw new Error("BOOKING_NOT_CANCELLABLE");
     }
 
@@ -835,6 +915,91 @@ export async function cancelBookingWithSeats(booking, refundAmount, user) {
     status: "CANCELLED",
     refundAmount,
   });
+}
+
+// Operator decision on a UPI_MANUAL booking (status PENDING_VERIFICATION).
+// Only the trip's operator may decide (see firestore.rules).
+// - CONFIRM: the booking becomes CONFIRMED with paymentStatus ADVANCE_PAID;
+//   the seat claims stay — the seats were already claimed at creation.
+// - REJECT: the booking becomes CANCELLED and its seat claims are released
+//   in the SAME transaction, so the seats return to inventory atomically.
+//   The operator returns the advance to the passenger directly via UPI;
+//   refundAmount records the full advance paid (the app moves no money).
+export async function decideUpiPayment(booking, decision, user) {
+  if (!user?.id || !booking?.id || booking.operatorId !== user.id) {
+    throw new Error("BOOKING_OWNER_MISMATCH");
+  }
+  if (decision !== "CONFIRM" && decision !== "REJECT") {
+    throw new Error("INVALID_DECISION");
+  }
+
+  const bookingId = String(booking.id);
+  const bookingRef = doc(db, "bookings", bookingId);
+  const mapRef = doc(db, SEAT_MAP_COLLECTION, booking.tripId);
+  const keys = seatClaimKeys(booking.seats, booking.originSeq, booking.destSeq);
+
+  await runTransaction(db, async (tx) => {
+    const bookingSnap = await tx.get(bookingRef);
+    const mapSnap = await tx.get(mapRef);
+
+    if (!bookingSnap.exists()) {
+      throw new Error("BOOKING_NOT_FOUND");
+    }
+    if (bookingSnap.data().status !== "PENDING_VERIFICATION") {
+      throw new Error("BOOKING_NOT_PENDING");
+    }
+
+    if (decision === "CONFIRM") {
+      tx.update(bookingRef, {
+        status: "CONFIRMED",
+        paymentStatus: "ADVANCE_PAID",
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    // REJECT: cancel + release this booking's seat claims.
+    const claims = mapSnap.exists() ? mapSnap.data().claims || {} : {};
+    const ownsAllClaims = keys.every((key) => claims[key] === bookingId);
+    tx.update(bookingRef, {
+      status: "CANCELLED",
+      refundAmount: booking.advancePaid,
+      updatedAt: serverTimestamp(),
+    });
+    if (ownsAllClaims) {
+      const release = {
+        lastBookingId: bookingId,
+        updatedAt: serverTimestamp(),
+      };
+      keys.forEach((key) => {
+        release[`claims.${key}`] = deleteField();
+      });
+      tx.update(mapRef, release);
+    }
+  });
+
+  rememberSynced("bookings", {
+    ...booking,
+    status: decision === "CONFIRM" ? "CONFIRMED" : "CANCELLED",
+    paymentStatus:
+      decision === "CONFIRM" ? "ADVANCE_PAID" : booking.paymentStatus,
+    ...(decision === "REJECT" ? { refundAmount: booking.advancePaid } : {}),
+  });
+}
+
+// Operator marks the cash advance collected for a CASH booking (paid at
+// boarding). Only the trip's operator may do this (see firestore.rules).
+// A direct write (not the state write-through): the new state is remembered
+// so the write-through does not echo-write it back.
+export async function markCashCollected(booking, user) {
+  if (!user?.id || !booking?.id || booking.operatorId !== user.id) {
+    throw new Error("BOOKING_OWNER_MISMATCH");
+  }
+  await updateDoc(doc(db, "bookings", String(booking.id)), {
+    cashCollected: true,
+    updatedAt: serverTimestamp(),
+  });
+  rememberSynced("bookings", { ...booking, cashCollected: true });
 }
 
 // ADMIN ONE-OFF: moves RC owner / permit numbers out of the publicly readable
