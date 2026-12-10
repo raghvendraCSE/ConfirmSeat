@@ -185,7 +185,7 @@ function App() {
   const [resultSort, setResultSort] = useState("RECOMMENDED");
   const [resultAcOnly, setResultAcOnly] = useState(false);
   const [resultTimeOfDay, setResultTimeOfDay] = useState("ALL");
-  // Operator 24h activation — ₹30 recharge. Ticking clock so the
+  // Operator 24h activation — ₹49 recharge. Ticking clock so the
   // remaining-time countdown on the dashboard refreshes live.
   const [activationProcessing, setActivationProcessing] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -492,7 +492,7 @@ function App() {
   // Operator's own UPI ID (VPA) for direct payments — set in Profile settings.
   const [upiIdInput, setUpiIdInput] = useState("");
   const [upiIdSaving, setUpiIdSaving] = useState(false);
-  // Manual operator activation (v2.2): operator pays ₹30 via UPI/cash and
+  // Manual operator activation (v2.2): operator pays ₹49 via UPI/cash and
   // an admin approves; the admin's UPI ID lives in config/payment.
   const [activationRequests, setActivationRequests] = useState([]);
   const [adminPaymentConfig, setAdminPaymentConfig] = useState(null);
@@ -611,7 +611,7 @@ function App() {
       },
     );
   }, [currentUser?.id, currentUser?.role]);
-  // Admin payment config (v2.2): the admin UPI ID operators pay the ₹30
+  // Admin payment config (v2.2): the admin UPI ID operators pay the ₹49
   // manual activation fee to. Readable by every signed-in user.
   useEffect(() => {
     if (!currentUser?.id) {
@@ -2060,7 +2060,7 @@ function App() {
     }
   };
 
-  // OPERATOR 24H ACTIVATION (₹30 recharge) — see src/lib/activation.js.
+  // OPERATOR 24H ACTIVATION (₹49 recharge) — see src/lib/activation.js.
   const completeOperatorActivation = async (paymentId) => {
     if (!currentUser) return;
     // Fail closed: activation needs a real payment id AND the operatorStatus
@@ -2098,7 +2098,7 @@ function App() {
     showToast(`${t("activation.success")} ${expiryLabel}.`, "success");
   };
 
-  // ₹30 recharge for 24h operator activation — same Razorpay test-mode /
+  // ₹49 recharge for 24h operator activation — same Razorpay test-mode /
   // simulated pattern as the passenger advance (handleRazorpayPayment).
   const handleOperatorRecharge = async () => {
     if (!currentUser || activationProcessing) return;
@@ -2931,7 +2931,7 @@ function App() {
     }
   };
 
-  // Admin Action: save the admin UPI ID operators pay the ₹30 manual
+  // Admin Action: save the admin UPI ID operators pay the ₹49 manual
   // activation fee to (v2.2). VPA-validated in the lib; admin-only in rules.
   const handleSaveAdminUpiId = async () => {
     if (!currentUser || adminUpiIdSaving) return;
@@ -2952,7 +2952,7 @@ function App() {
     }
   };
 
-  // Operator Action: submit a manual activation request — ₹30 via UPI
+  // Operator Action: submit a manual activation request — ₹49 via UPI
   // (to the admin's UPI ID, UTR required) or cash (note required).
   const handleSubmitActivationRequest = async () => {
     if (!currentUser || actReqSaving) return;
@@ -6561,7 +6561,7 @@ function App() {
         {currentUser?.role === "OPERATOR" &&
           (currentView === "OPERATOR_DASH" || currentRole === "OPERATOR") && (
             <div className="space-y-6">
-              {/* Operator Activation — ₹30 recharge for 24h visibility */}
+              {/* Operator Activation — ₹49 recharge for 24h visibility */}
               {(() => {
                 const operatorActive = isOperatorActive(currentUser, nowTick);
                 const operatorExpired = isActivationExpired(
@@ -6676,7 +6676,7 @@ function App() {
                 );
               })()}
 
-              {/* Manual activation (v2.2) — pay ₹30 via UPI/cash, admin approves.
+              {/* Manual activation (v2.2) — pay ₹49 via UPI/cash, admin approves.
                   Shown only while the operator is not active. */}
               {(() => {
                 const operatorActive = isOperatorActive(currentUser, nowTick);
@@ -8072,7 +8072,7 @@ function App() {
                 })()}
               </div>
 
-              {/* Activation Requests (v2.2) — manual ₹30 activation: an
+              {/* Activation Requests (v2.2) — manual ₹49 activation: an
                   operator pays via UPI/cash, the admin verifies and
                   approves (24h active) or rejects with a reason. */}
               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
