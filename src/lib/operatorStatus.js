@@ -1,7 +1,7 @@
 // ConfirmSeat — public operator activation status (Phase 2 migration).
 //
 // Collection: operatorStatus/{operatorId}
-//   { operatorId, activeUntil (ms epoch), businessName, updatedAt }
+//   { operatorId, activeUntil (ms epoch), businessName, upiId, updatedAt }
 //
 // Why a separate collection: passengers must see whether a trip's operator is
 // active, but users/{uid} docs are private (a passenger may only read their
@@ -49,6 +49,33 @@ export function subscribeOperatorStatus(onData, onError) {
     if (onError) onError(error);
     return () => {};
   }
+}
+
+// UPI ID (VPA) for direct passenger payments. Stored on the public
+// operatorStatus doc because passengers must read it at checkout while
+// users/{uid} docs are private. Owner-only write, fenced by firestore.rules:
+// a valid VPA (one @, no spaces) or an empty string to clear it. The doc is
+// created by the operator's first activation, so a UPI ID can be saved once
+// the operator has activated at least once.
+export function isValidUpiId(value) {
+  const clean = String(value || "").trim();
+  return clean === "" || /^[^@\s]+@[^@\s]+$/.test(clean);
+}
+
+export async function saveOperatorUpiId(uid, upiId) {
+  const clean = String(upiId || "").trim();
+  if (!isValidUpiId(clean)) {
+    throw new Error("Enter a valid UPI ID (for example name@okhdfc).");
+  }
+  await setDoc(
+    doc(db, OPERATOR_STATUS_COLLECTION, uid),
+    {
+      operatorId: uid,
+      upiId: clean,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  );
 }
 
 // Publish the operator's activation (called only from the recharge flow).
