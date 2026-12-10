@@ -1,5 +1,5 @@
-// ConfirmSeat — Operator 24-hour activation via a ₹30 recharge.
-// An operator recharges ₹30 to stay visible/active on the website for
+// ConfirmSeat — Operator 24-hour activation via a ₹49 recharge.
+// An operator recharges ₹49 to stay visible/active on the website for
 // 24 hours, so passengers can find their trips and book rides.
 // The activation lives on the operator record as `activeUntil` (ms epoch,
 // or null when never activated). Firestore is the source of truth:
@@ -14,7 +14,7 @@ import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 
 import { auth, authReady, db } from "./firebase.js";
 
-export const ACTIVATION_RECHARGE_RUPEES = 30;
+export const ACTIVATION_RECHARGE_RUPEES = 49;
 export const ACTIVATION_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 // True when the operator record carries an expiry in the future.
@@ -63,7 +63,7 @@ export function computeNewActiveUntil(now = Date.now()) {
 // booking is accepted) and, best-effort, users/{uid} (for admin tooling).
 // Never throws. Returns true ONLY if the operatorStatus write landed — the
 // caller must treat false as "not activated" (fail closed). paymentId is the
-// Razorpay payment id of the Rs 30 recharge; the rules require it to be present.
+// Razorpay payment id of the Rs 49 recharge; the rules require it to be present.
 export async function mirrorActivationToFirestore(
   uid,
   activeUntil,

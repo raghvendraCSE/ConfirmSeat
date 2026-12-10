@@ -135,7 +135,7 @@ export const STRINGS = {
     "operator.payment": "Payment",
     "operator.upiIdTitle": "UPI ID for direct payments",
     "operator.upiIdHint": "Passengers can pay your ₹20 advance directly via UPI. The QR shows at checkout.",
-    "operator.upiIdActivateFirst": "Activate your operator account first (₹30 recharge), then add your UPI ID.",
+    "operator.upiIdActivateFirst": "Activate your operator account first (₹49 recharge), then add your UPI ID.",
     "operator.upiIdSaved": "UPI ID saved.",
     "operator.upiIdInvalid": "Enter a valid UPI ID (for example name@okhdfc).",
     "operator.upiIdPlaceholder": "name@okhdfc",
@@ -196,10 +196,10 @@ export const STRINGS = {
     "activation.activeNote":
       "Your trips are visible to passengers. Recharging again restarts the 24-hour countdown from that moment.",
     "activation.inactiveNote":
-      "Your trips are hidden from passengers right now. Recharge ₹30 to stay active for 24 hours and receive bookings.",
+      "Your trips are hidden from passengers right now. Recharge ₹49 to stay active for 24 hours and receive bookings.",
     "activation.expiredNote":
-      "Your 24-hour activation has expired. Recharge ₹30 to go live again.",
-    "activation.rechargeBtn": "₹30 Recharge — Stay Active 24 Hours",
+      "Your 24-hour activation has expired. Recharge ₹49 to go live again.",
+    "activation.rechargeBtn": "₹49 Recharge — Stay Active 24 Hours",
     "activation.processing": "Processing payment…",
     "activation.success": "Activation successful! You are active until",
     "activation.dismissed":
@@ -208,10 +208,10 @@ export const STRINGS = {
       "Demo payment — no Razorpay key configured. Recharge is simulated for this demo.",
     "activation.extendNote":
       "Already active? Recharging restarts the 24-hour countdown from the new recharge time.",
-    // v2.2: manual activation (operator pays ₹30 via UPI/cash, admin approves).
+    // v2.2: manual activation (operator pays ₹49 via UPI/cash, admin approves).
     "activation.manualTitle": "Request activation manually",
     "activation.manualNote":
-      "Pay ₹30 via UPI or cash and an admin will activate your account for 24 hours.",
+      "Pay ₹49 via UPI or cash and an admin will activate your account for 24 hours.",
     "activation.manualUpi": "Pay via UPI",
     "activation.manualCash": "Pay cash",
     "activation.manualUpiHint":
@@ -220,7 +220,7 @@ export const STRINGS = {
     "activation.manualUtrPlaceholder": "e.g. 123456789012",
     "activation.manualNoteLabel": "Payment note",
     "activation.manualNotePlaceholder":
-      "e.g. Paid ₹30 cash at the Lucknow office, 10 Dec 10:00",
+      "e.g. Paid ₹49 cash at the Lucknow office, 10 Dec 10:00",
     "activation.manualSubmit": "Submit activation request",
     "activation.manualSubmitting": "Submitting request…",
     "activation.manualPending":
@@ -235,10 +235,10 @@ export const STRINGS = {
       "UPI is not set up yet — please pay cash or check back later.",
     "activation.manualAdminTitle": "Activation Requests",
     "activation.manualAdminNote":
-      "Operators who paid ₹30 via UPI or cash. Approve to activate them for 24 hours.",
+      "Operators who paid ₹49 via UPI or cash. Approve to activate them for 24 hours.",
     "activation.manualAdminUpiTitle": "Admin UPI ID for activation payments",
     "activation.manualAdminUpiHint":
-      "Operators pay the ₹30 activation fee to this UPI ID. The QR shows on their activation screen.",
+      "Operators pay the ₹49 activation fee to this UPI ID. The QR shows on their activation screen.",
     "activation.manualAdminUpiSaved": "Admin UPI ID saved.",
     "activation.manualAdminUpiInvalid":
       "Enter a valid UPI ID (for example name@okhdfc).",
@@ -375,7 +375,7 @@ export const STRINGS = {
     "operator.payment": "भुगतान",
     "operator.upiIdTitle": "सीधे भुगतान के लिए UPI ID",
     "operator.upiIdHint": "यात्री आपका ₹20 अग्रिम सीधे UPI से दे सकते हैं। QR चेकआउट पर दिखेगा।",
-    "operator.upiIdActivateFirst": "पहले अपना ऑपरेटर खाता एक्टिव करें (₹30 रिचार्ज), फिर अपनी UPI ID जोड़ें।",
+    "operator.upiIdActivateFirst": "पहले अपना ऑपरेटर खाता एक्टिव करें (₹49 रिचार्ज), फिर अपनी UPI ID जोड़ें।",
     "operator.upiIdSaved": "UPI ID सहेजी गई।",
     "operator.upiIdInvalid": "सही UPI ID दर्ज करें (जैसे name@okhdfc)।",
     "operator.upiIdPlaceholder": "name@okhdfc",
@@ -436,10 +436,10 @@ export const STRINGS = {
     "activation.activeNote":
       "आपकी यात्राएं यात्रियों को दिख रही हैं। दोबारा रिचार्ज करने पर 24 घंटे की उलटी गिनती उसी पल से फिर शुरू होगी।",
     "activation.inactiveNote":
-      "आपकी यात्राएं अभी यात्रियों को नहीं दिख रही हैं। ₹30 रिचार्ज करके 24 घंटे एक्टिव रहें और बुकिंग पाएं।",
+      "आपकी यात्राएं अभी यात्रियों को नहीं दिख रही हैं। ₹49 रिचार्ज करके 24 घंटे एक्टिव रहें और बुकिंग पाएं।",
     "activation.expiredNote":
-      "आपका 24 घंटे का एक्टिवेशन समाप्त हो गया है। दोबारा लाइव होने के लिए ₹30 रिचार्ज करें।",
-    "activation.rechargeBtn": "₹30 रिचार्ज — 24 घंटे एक्टिव रहें",
+      "आपका 24 घंटे का एक्टिवेशन समाप्त हो गया है। दोबारा लाइव होने के लिए ₹49 रिचार्ज करें।",
+    "activation.rechargeBtn": "₹49 रिचार्ज — 24 घंटे एक्टिव रहें",
     "activation.processing": "भुगतान हो रहा है…",
     "activation.success": "एक्टिवेशन सफल! आप सक्रिय हैं",
     "activation.dismissed":
@@ -448,10 +448,10 @@ export const STRINGS = {
       "डेमो भुगतान — Razorpay की अभी सेट नहीं है। इस डेमो के लिए रिचार्ज सिम्युलेटेड है।",
     "activation.extendNote":
       "पहले से एक्टिव हैं? रिचार्ज करने पर 24 घंटे की उलटी गिनती नए रिचार्ज के पल से फिर शुरू होगी।",
-    // v2.2: मैन्युअल एक्टिवेशन (ऑपरेटर ₹30 UPI/नकद से दे, एडमिन अप्रूव करे)।
+    // v2.2: मैन्युअल एक्टिवेशन (ऑपरेटर ₹49 UPI/नकद से दे, एडमिन अप्रूव करे)।
     "activation.manualTitle": "मैन्युअल एक्टिवेशन का अनुरोध करें",
     "activation.manualNote":
-      "₹30 UPI या नकद से दें, एडमिन आपका खाता 24 घंटे के लिए एक्टिव कर देगा।",
+      "₹49 UPI या नकद से दें, एडमिन आपका खाता 24 घंटे के लिए एक्टिव कर देगा।",
     "activation.manualUpi": "UPI से दें",
     "activation.manualCash": "नकद दें",
     "activation.manualUpiHint":
@@ -460,7 +460,7 @@ export const STRINGS = {
     "activation.manualUtrPlaceholder": "जैसे 123456789012",
     "activation.manualNoteLabel": "भुगतान नोट",
     "activation.manualNotePlaceholder":
-      "जैसे लखनऊ ऑफिस में ₹30 नकद दिए, 10 दिसंबर सुबह 10:00",
+      "जैसे लखनऊ ऑफिस में ₹49 नकद दिए, 10 दिसंबर सुबह 10:00",
     "activation.manualSubmit": "एक्टिवेशन अनुरोध भेजें",
     "activation.manualSubmitting": "अनुरोध भेजा जा रहा है…",
     "activation.manualPending":
@@ -475,10 +475,10 @@ export const STRINGS = {
       "UPI अभी सेट नहीं है — कृपया नकद दें या बाद में देखें।",
     "activation.manualAdminTitle": "एक्टिवेशन अनुरोध",
     "activation.manualAdminNote":
-      "वे ऑपरेटर जिन्होंने ₹30 UPI या नकद से दिए। अप्रूव करके उन्हें 24 घंटे के लिए एक्टिव करें।",
+      "वे ऑपरेटर जिन्होंने ₹49 UPI या नकद से दिए। अप्रूव करके उन्हें 24 घंटे के लिए एक्टिव करें।",
     "activation.manualAdminUpiTitle": "एक्टिवेशन भुगतान के लिए एडमिन UPI ID",
     "activation.manualAdminUpiHint":
-      "ऑपरेटर ₹30 एक्टिवेशन शुल्क इसी UPI ID पर देंगे। QR उनकी एक्टिवेशन स्क्रीन पर दिखेगा।",
+      "ऑपरेटर ₹49 एक्टिवेशन शुल्क इसी UPI ID पर देंगे। QR उनकी एक्टिवेशन स्क्रीन पर दिखेगा।",
     "activation.manualAdminUpiSaved": "एडमिन UPI ID सहेजी गई।",
     "activation.manualAdminUpiInvalid":
       "सही UPI ID दर्ज करें (जैसे name@okhdfc)।",

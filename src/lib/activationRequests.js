@@ -1,14 +1,14 @@
 // ConfirmSeat — MANUAL operator activation (10 Dec 2026, v2.2).
 //
-// PROBLEM: the only activation path is a ₹30 Razorpay recharge, and there
+// PROBLEM: the only activation path is a ₹49 Razorpay recharge, and there
 // is no Razorpay key — so a never-activated operator can never become
 // active and their trips stay hidden from search. This file is the manual
-// path: the operator pays ₹30 via UPI (to the admin's UPI ID) or cash, an
+// path: the operator pays ₹49 via UPI (to the admin's UPI ID) or cash, an
 // admin verifies the payment and approves, and the operator becomes active
 // for 24 hours.
 //
 // Collection: activationRequests/{requestId}
-//   { operatorId, amount: 30, paymentMode: 'UPI_MANUAL' | 'CASH',
+//   { operatorId, amount: 49, paymentMode: 'UPI_MANUAL' | 'CASH',
 //     utr (UPI reference, required for UPI, '' for cash),
 //     note (cash note, required for cash, '' for UPI),
 //     status: 'PENDING' | 'APPROVED' | 'REJECTED',
@@ -19,7 +19,7 @@
 // The Razorpay recharge path (src/lib/activation.js) is untouched.
 //
 // Config doc: config/payment { adminUpiId, updatedAt } — the admin sets
-// their UPI ID once; operators pay the ₹30 activation fee to it. The QR
+// their UPI ID once; operators pay the ₹49 activation fee to it. The QR
 // on the operator screen is built from this ID.
 
 import {
@@ -174,7 +174,7 @@ export async function reviewActivationRequest(request, approved, reason, adminUs
   });
 }
 
-// Admin payment config — the UPI ID operators pay the ₹30 activation fee
+// Admin payment config — the UPI ID operators pay the ₹49 activation fee
 // to. Readable by every signed-in user (the operator screen shows its QR);
 // writable only by an admin (see firestore.rules). Saved via
 // saveAdminPaymentConfig; read live via subscribeAdminPaymentConfig.
