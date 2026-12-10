@@ -12,7 +12,7 @@ rules_version = '2';
 // operatorStatus. Changes marked "v2.1:" inline. NOT emulator-tested.
 //
 // Manual activation (10 Dec 2026, v2.2): activationRequests (operator pays
-// ₹30 via UPI/cash, admin approves -> 24h active) + config/payment (admin
+// ₹49 via UPI/cash, admin approves -> 24h active) + config/payment (admin
 // UPI ID) + an admin-only operatorStatus write for manual approval.
 // Changes marked "v2.2:" inline. NOT emulator-tested.
 //
@@ -22,6 +22,9 @@ rules_version = '2';
 // utrClaims/{operatorId_UTR} — a UTR can be used once per operator, enforced
 // in the booking-create transaction. Changes marked "v2.3:" inline.
 // NOT emulator-tested.
+//
+// Activation fee ₹30 -> ₹49 (10 Dec 2026, v2.4): activationRequests amount
+// must now be 49. Changes marked "v2.4:" inline. NOT emulator-tested.
 //
 // (original header follows)
 // ConfirmSeat — MERGED Firestore rules (9 Dec 2026).
@@ -411,7 +414,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // v2.2: manual activation requests. An approved operator pays ₹30 via
+    // v2.2: manual activation requests. An approved operator pays ₹49 via
     // UPI (to the admin's UPI ID) or cash and asks for activation; an admin
     // verifies the payment and approves (24h active) or rejects with a
     // reason. Operators see only their own requests; admins see all.
@@ -425,7 +428,7 @@ service cloud.firestore {
           'operatorId', 'amount', 'paymentMode', 'utr', 'note', 'status',
           'rejectionReason', 'createdAt', 'reviewedAt', 'reviewedBy'
         ])
-        && request.resource.data.amount == 30
+        && request.resource.data.amount == 49
         && request.resource.data.paymentMode in ['UPI_MANUAL', 'CASH']
         && request.resource.data.status == 'PENDING'
         && request.resource.data.rejectionReason == ''
@@ -454,7 +457,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // v2.2: admin payment config — the UPI ID operators pay the ₹30 manual
+    // v2.2: admin payment config — the UPI ID operators pay the ₹49 manual
     // activation fee to. Readable by every signed-in user (the operator
     // screen shows its QR); writable only by an admin.
     match /config/payment {
