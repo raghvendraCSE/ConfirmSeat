@@ -5,6 +5,13 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 
 initializeApp();
 const db = getFirestore();
+
+// Server-side Razorpay payments (Batch 1, 12 Dec 2026): createOrder,
+// signature verify, webhook-free confirm, refunds, seat-lock release.
+// Secrets RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET stay in Secret Manager;
+// nothing is deployed until the Blaze plan is enabled.
+Object.assign(exports, require("./payments"));
+
 const REGION = "asia-south1";
 const TIME_ZONE = "Asia/Kolkata";
 
