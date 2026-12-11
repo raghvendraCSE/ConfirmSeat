@@ -149,6 +149,11 @@ export const STRINGS = {
     "success.advancePaid": "Advance Paid Online (to Operator):",
     "success.balanceDue": "Balance Due on Boarding:",
     "success.print": "Print Ticket / Save PDF",
+    "success.downloadTicket": "Download Ticket (PDF)",
+    "success.downloadingTicket": "Preparing your ticket PDF…",
+    "success.ticketDownloaded": "Ticket PDF downloaded.",
+    "success.ticketDownloadFailed":
+      "Ticket PDF could not be made — use Print instead.",
     "success.viewBookings": "View All Bookings",
     "success.trackBus": "Track Your Bus",
     "success.verified": "(VERIFIED)",
@@ -444,6 +449,11 @@ export const STRINGS = {
     "success.advancePaid": "ऑनलाइन अग्रिम (ऑपरेटर को):",
     "success.balanceDue": "चढ़ते समय देय शेष राशि:",
     "success.print": "टिकट प्रिंट करें / PDF सहेजें",
+    "success.downloadTicket": "टिकट डाउनलोड करें (PDF)",
+    "success.downloadingTicket": "टिकट PDF तैयार हो रही है…",
+    "success.ticketDownloaded": "टिकट PDF डाउनलोड हो गई।",
+    "success.ticketDownloadFailed":
+      "टिकट PDF नहीं बन पाई — प्रिंट का इस्तेमाल करें।",
     "success.viewBookings": "सभी बुकिंग देखें",
     "success.trackBus": "अपनी बस ट्रैक करें",
     "success.verified": "(सत्यापित)",
