@@ -26,6 +26,9 @@ import {
   migrateLegacyBrowserData,
   saveCloudRecords,
   subscribeCloudCollection,
+  submitTripRating,
+  subscribeTripRatings,
+  TRIP_RATING_MAX_COMMENT,
 } from "./lib/cloudData.js";
 import {
   saveOperatorUpiId,
@@ -101,9 +104,315 @@ import {
   isOperatorActive,
   mirrorActivationToFirestore,
 } from "./lib/activation.js";
+import { verifyVehicleRc } from "./lib/rcVerification.js";
 import { motion, AnimatePresence } from "framer-motion";
 import { staggerContainer, staggerItem } from "./motion.jsx";
 import "./styles.css";
+
+// ---------------------------------------------------------------------------
+// v2.5: Rate your trip — gold star helpers + premium rating modal.
+// ---------------------------------------------------------------------------
+const RATING_POPUP_VIEWS = ["HOME", "SEARCH", "SEATS", "MY_BOOKINGS", "TRACK"];
+
+function RatingStar({ filled, size = 44, outline = false }) {
+  const emptyFill = outline ? "#FFFFFF" : "#E2E8F0";
+  const emptyStroke = outline ? "#475569" : "#CBD5E1";
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      style={{
+        display: "block",
+        filter: filled ? "drop-shadow(0 3px 5px rgba(245,179,1,0.45))" : "none",
+      }}
+    >
+      <defs>
+        <linearGradient id="csGold" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#FFD84D" />
+          <stop offset="1" stopColor="#F5A300" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M12 2.5l2.94 5.96 6.58.96-4.76 4.64 1.12 6.55L12 17.5l-5.88 3.09 1.12-6.55L2.48 9.42l6.58-.96L12 2.5z"
+        fill={filled ? "url(#csGold)" : emptyFill}
+        stroke={filled ? "#D99200" : emptyStroke}
+        strokeWidth="1"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function StarsReadonly({ value, size = 14 }) {
+  const rounded = Math.round(Number(value) || 0);
+  return (
+    <span
+      className="inline-flex items-center gap-0.5"
+      role="img"
+      aria-label={`${value} / 5`}
+    >
+      {[1, 2, 3, 4, 5].map((n) => (
+        <RatingStar key={n} filled={n <= rounded} size={size} />
+      ))}
+    </span>
+  );
+}
+
+// Rapido-style rating card (11 Dec 2026): Paid row, driver-safety question,
+// 5 gold stars, Done. No comment box. Renders whenever ratingModal is set —
+// the submit path + rules verify the booking belongs to the passenger, so no
+// role gate here (the old PASSENGER-only gate left the button dead for admins).
+function RateTripModal({ target, onSubmit, onClose, onNeedHelp, t, language }) {
+  const { booking, trip } = target;
+  const [stars, setStars] = useState(0);
+  const [hover, setHover] = useState(0);
+  const [feltSafe, setFeltSafe] = useState(null); // null | true | false
+  const [phase, setPhase] = useState("idle"); // idle | submitting | thanks
+  const [errorKey, setErrorKey] = useState("");
+
+  const fare = booking.totalFare ?? booking.fare ?? trip?.farePerPassenger ?? "";
+  const shown = hover || stars;
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key === "Escape" && phase !== "submitting") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phase, onClose]);
+
+  useEffect(() => {
+    if (phase !== "thanks") return undefined;
+    const timer = setTimeout(onClose, 2400);
+    return () => clearTimeout(timer);
+  }, [phase, onClose]);
+
+  const submit = async () => {
+    if (stars < 1 || phase === "submitting") return;
+    setPhase("submitting");
+    setErrorKey("");
+    try {
+      await onSubmit(stars, feltSafe);
+      setPhase("thanks");
+    } catch (error) {
+      const message = String(error?.message || "");
+      setErrorKey(
+        message.includes("RATING_ALREADY_EXISTS")
+          ? "rating.errorAlready"
+          : message.includes("RATING_TRIP_NOT_COMPLETED")
+            ? "rating.errorNotCompleted"
+            : "rating.errorGeneric",
+      );
+      setPhase("idle");
+    }
+  };
+
+  const pill =
+    "flex-1 min-h-[3rem] rounded-full border px-3 py-2.5 text-sm font-semibold transition-colors";
+
+  return (
+    <div
+      className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rate-trip-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && phase !== "submitting") onClose();
+      }}
+    >
+      <motion.div
+        initial={{ y: 40, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ duration: 0.25 }}
+        className="w-full sm:max-w-md bg-white rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl max-h-[92vh] overflow-y-auto"
+      >
+        {/* Paid row */}
+        <div className="flex items-center gap-3 px-5 pt-5 pb-4 text-base font-bold text-slate-900">
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-600 text-white">
+            <i className="fa-solid fa-check text-sm" aria-hidden="true" />
+          </span>
+          <span>
+            {t("rating.paid")} {fare !== "" ? `₹${fare}` : ""}
+          </span>
+          <i className="fa-solid fa-chevron-right ml-1 text-sm" aria-hidden="true" />
+        </div>
+
+        {phase === "thanks" ? (
+          <div className="mx-4 mb-5 flex flex-col items-center gap-3 rounded-3xl border border-slate-200 px-4 py-6 text-center">
+            <StarsReadonly value={stars} size={36} />
+            <p className="text-lg font-bold text-slate-900">{t("rating.thanksTitle")}</p>
+            <p className="text-sm text-slate-500">{t("rating.thanksNote")}</p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-2 w-full rounded-full bg-[#008CFF] hover:bg-[#0072E6] py-3.5 text-base font-bold text-white"
+            >
+              {t("rating.close")}
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="mx-4 rounded-3xl border border-slate-200 p-4">
+              {/* Driver safety question */}
+              <div className="flex items-center gap-4">
+                <span className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-blue-500 text-white">
+                  <i className="fa-solid fa-user-tie text-2xl" aria-hidden="true" />
+                </span>
+                <p
+                  id="rate-trip-title"
+                  className="flex-1 text-lg font-bold leading-snug text-slate-900"
+                >
+                  {t("rating.safeQuestion")}
+                </p>
+              </div>
+              <div className="mt-4 flex gap-3">
+                <button
+                  type="button"
+                  disabled={phase === "submitting"}
+                  onClick={() => setFeltSafe(true)}
+                  className={`${pill} border-emerald-700 ${
+                    feltSafe === true
+                      ? "bg-emerald-700 text-white"
+                      : "bg-white text-emerald-800 hover:bg-emerald-50"
+                  }`}
+                >
+                  {t("rating.safeYes")}
+                </button>
+                <button
+                  type="button"
+                  disabled={phase === "submitting"}
+                  onClick={() => setFeltSafe(false)}
+                  className={`${pill} border-red-800 ${
+                    feltSafe === false
+                      ? "bg-red-800 text-white"
+                      : "bg-white text-red-800 hover:bg-red-50"
+                  }`}
+                >
+                  {t("rating.safeNo")}
+                </button>
+              </div>
+
+              <div className="my-5 border-t border-dashed border-slate-300" />
+
+              {/* Stars */}
+              <div className="flex flex-col items-center gap-2">
+                <p className="text-center text-lg font-bold text-slate-900">
+                  {t("rating.starsTitle")}
+                </p>
+                <div
+                  className="flex items-center justify-center gap-1"
+                  role="radiogroup"
+                  aria-label={t("rating.starsTitle")}
+                  onMouseLeave={() => setHover(0)}
+                >
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      role="radio"
+                      aria-checked={stars === n}
+                      aria-label={`${n} — ${t(`rating.star${n}`)}`}
+                      disabled={phase === "submitting"}
+                      onMouseEnter={() => setHover(n)}
+                      onClick={() => setStars(n)}
+                      className="rounded-lg p-0.5 transition-transform active:scale-90"
+                    >
+                      <RatingStar filled={n <= shown} size={46} outline />
+                    </button>
+                  ))}
+                </div>
+                <div className="min-h-[1.25rem] text-center text-sm font-bold text-[#0B3D91]">
+                  {shown ? (
+                    t(`rating.star${shown}`)
+                  ) : (
+                    <span className="text-xs font-medium text-slate-400">
+                      {t("rating.tapToRate")}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {errorKey && (
+                <p className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
+                  {t(errorKey)}
+                </p>
+              )}
+
+              {/* Done */}
+              <button
+                type="button"
+                onClick={submit}
+                disabled={stars < 1 || phase === "submitting"}
+                className={`mt-4 w-full rounded-full py-3.5 text-base font-bold transition-colors ${
+                  stars < 1 || phase === "submitting"
+                    ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                    : "bg-[#008CFF] hover:bg-[#0072E6] text-white shadow-md shadow-blue-500/30"
+                }`}
+              >
+                {phase === "submitting" ? t("rating.submitting") : t("rating.done")}
+              </button>
+
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={phase === "submitting"}
+                className="mt-3 w-full text-center text-xs font-bold text-slate-500 hover:text-slate-700"
+              >
+                {t("rating.later")}
+              </button>
+            </div>
+
+            <div className="mt-5 border-t border-dashed border-slate-300" />
+
+            {/* Help */}
+            <div className="space-y-4 px-4 py-5">
+              <p className="flex items-center gap-4 px-1 text-base font-semibold text-slate-900">
+                <span
+                  className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-blue-600 text-base font-black text-white"
+                  aria-hidden="true"
+                >
+                  ?
+                  <span className="absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-blue-600" />
+                </span>
+                {t("rating.issueTitle")}
+              </p>
+              <button
+                type="button"
+                onClick={onNeedHelp}
+                className="flex w-full items-center gap-4 rounded-3xl border border-slate-200 p-4 text-left hover:bg-slate-50"
+              >
+                <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-500">
+                  <i className="fa-solid fa-headset text-xl" aria-hidden="true" />
+                </span>
+                <span className="flex-1">
+                  <span className="block text-base font-bold text-slate-900">
+                    {t("rating.needHelp")}
+                  </span>
+                  <span className="block text-sm text-slate-500">
+                    {t("rating.needHelpNote")}
+                  </span>
+                </span>
+                <i className="fa-solid fa-chevron-right text-slate-700" aria-hidden="true" />
+              </button>
+            </div>
+          </>
+        )}
+      </motion.div>
+    </div>
+  );
+}
+
+
+// Millis a trip was completed (Firestore Timestamp, ISO string, or fallback to
+// its scheduled date) — used to find the OLDEST unrated trip first.
+function tripCompletedMillis(trip) {
+  const done = trip?.completedAt;
+  if (done?.toMillis) return done.toMillis();
+  const parsed = Date.parse(done || `${trip?.date || ""} ${trip?.departureTime || ""}`);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
 
 // Stop photos (Unsplash / Pexels / CloudFront — all verified HTTP 200 + viewed).
 function App() {
@@ -157,6 +466,23 @@ function App() {
     fitnessValidUpto: "",
     insuranceValidUpto: "",
   });
+  // RC verification for the vehicle form (API Sathi primary, Way2API
+  // fallback — both called from the verifyVehicleRc Cloud Function).
+  // status: idle | checking | done | error. The result is a pre-submit
+  // check only: it is NOT put on the submitted vehicle (Firestore rules
+  // reject unknown keys on vehicle create) — after submit, the function is
+  // called once more with the real vehicle id and copies its cached result
+  // onto the vehicle document.
+  const [rcVerify, setRcVerify] = useState({
+    status: "idle",
+    result: null,
+    error: null,
+  });
+  // Id reserved for the vehicle being filled in, so the pre-submit RC
+  // check and the submitted vehicle share one id.
+  const [pendingVehId, setPendingVehId] = useState(
+    () => "VEH-" + Date.now().toString().slice(-8),
+  );
   const [tripStartCandidate, setTripStartCandidate] = useState(null);
   const [clockNow, setClockNow] = useState(Date.now());
 
@@ -167,6 +493,13 @@ function App() {
   }, []);
 
   const [bookings, setBookings] = useState([]);
+  // v2.5: trip ratings. ratingsLoaded gates every popup/button so a booking
+  // that is already rated never flashes a prompt before the first snapshot.
+  const [tripRatings, setTripRatings] = useState([]);
+  const [ratingsLoaded, setRatingsLoaded] = useState(false);
+  const [ratingModal, setRatingModal] = useState(null); // { booking, trip }
+  const [ratingShownIds, setRatingShownIds] = useState([]); // auto-shown this session
+  const ratingAutoShownRef = useRef(false); // at most one auto popup per "visit"
   const [seatLocks, setSeatLocks] = useState([]); // [{ tripId, seats: [], originSeq, destSeq, expiresAt, lockId }]
   const [auditLogs, setAuditLogs] = useState([]);
   // Language (EN / HI) — passenger screens; admin/operator stay English.
@@ -379,6 +712,9 @@ function App() {
       cloudReadyRef.current = false;
       cloudDataStartedRef.current = "";
       setBookings([]); setSupportTickets([]); setSosIncidents([]);
+      setTripRatings([]); setRatingsLoaded(false);
+      setRatingModal(null); setRatingShownIds([]);
+      ratingAutoShownRef.current = false;
       setSettingsPrefs({ bookingUpdates: true, productAnnouncements: false });
       return undefined;
     }
@@ -422,6 +758,16 @@ function App() {
           subscribe("bookings", setBookings),
           subscribe("supportTickets", setSupportTickets),
           subscribe("sosIncidents", setSosIncidents),
+          // v2.5: ratings (own for passengers, own trips for operators).
+          subscribeTripRatings(
+            currentUser,
+            (records) => {
+              if (!active) return;
+              setTripRatings(records);
+              setRatingsLoaded(true);
+            },
+            (error) => console.error("Could not subscribe to tripRatings:", error),
+          ),
         ];
         cloudReadyRef.current = true;
         if (currentUser.role === "ADMIN") {
@@ -2641,6 +2987,79 @@ function App() {
     }
   };
 
+  // ---- v2.5: Rate your trip ------------------------------------------------
+  const ratingByBooking = useMemo(() => {
+    const map = {};
+    tripRatings.forEach((rating) => {
+      map[rating.bookingId || rating.id] = rating;
+    });
+    return map;
+  }, [tripRatings]);
+
+  // Operator view: average + count per trip.
+  const ratingStatsByTrip = useMemo(() => {
+    const stats = {};
+    tripRatings.forEach((rating) => {
+      if (!rating.tripId || !Number.isInteger(rating.stars)) return;
+      const entry = stats[rating.tripId] || { sum: 0, count: 0 };
+      entry.sum += rating.stars;
+      entry.count += 1;
+      stats[rating.tripId] = entry;
+    });
+    return stats;
+  }, [tripRatings]);
+
+  // Unrated, rateable bookings of THIS passenger, oldest completed trip first.
+  // Passengers only: never for operators/admins; only CONFIRMED bookings on
+  // trips the cloud already reports as COMPLETED.
+  const pendingRatingTargets = useMemo(() => {
+    if (!currentUser?.id || currentUser.role !== "PASSENGER" || !ratingsLoaded) {
+      return [];
+    }
+    return bookings
+      .filter((booking) => booking.passengerId === currentUser.id && booking.status === "CONFIRMED" && !ratingByBooking[booking.id])
+      .map((booking) => ({ booking, trip: trips.find((trip) => trip.id === booking.tripId) }))
+      .filter((entry) => entry.trip && entry.trip.status === "COMPLETED")
+      .sort((a, b) => tripCompletedMillis(a.trip) - tripCompletedMillis(b.trip));
+  }, [bookings, trips, ratingByBooking, ratingsLoaded, currentUser?.id, currentUser?.role]);
+
+  // A new "visit" starts when the passenger opens search or seat selection:
+  // the next unrated trip may then be offered once (re-remind).
+  useEffect(() => {
+    if (currentView === "SEARCH" || currentView === "SEATS") {
+      ratingAutoShownRef.current = false;
+    }
+  }, [currentView]);
+
+  // Auto popup: one at a time, oldest unrated first, at most once per booking
+  // per session, never during checkout/payment. Always dismissible — it never
+  // blocks booking.
+  useEffect(() => {
+    if (ratingModal || ratingAutoShownRef.current) return;
+    if (!RATING_POPUP_VIEWS.includes(currentView)) return;
+    const next = pendingRatingTargets.find(
+      (entry) => !ratingShownIds.includes(entry.booking.id),
+    );
+    if (!next) return;
+    ratingAutoShownRef.current = true;
+    setRatingShownIds((previous) => [...previous, next.booking.id]);
+    setRatingModal(next);
+  }, [pendingRatingTargets, ratingShownIds, ratingModal, currentView]);
+
+  const openRatingModal = (booking, trip) => {
+    setRatingShownIds((previous) =>
+      previous.includes(booking.id) ? previous : [...previous, booking.id],
+    );
+    setRatingModal({ booking, trip });
+  };
+  const closeRatingModal = () => setRatingModal(null);
+  const handleSubmitTripRating = async (stars, feltSafe) => {
+    const saved = await submitTripRating(ratingModal.booking, stars, feltSafe, currentUser);
+    setTripRatings((previous) =>
+      previous.some((rating) => rating.id === saved.id) ? previous : [...previous, saved],
+    );
+  };
+
   // Operator Action: End an in-progress trip. After the operator starts a
   // trip, the card shows "End trip" in place of "Start trip" so the
   // operator can finish it himself. The trip moves to Past Trips as
@@ -3080,6 +3499,50 @@ function App() {
       type: approved ? "success" : "info",
     });
     setCurrentView("ADMIN_DASH");
+  };
+
+  // RC verification for the vehicle form: runs the verifyVehicleRc
+  // Cloudflare Worker (API Sathi primary, Way2API fallback). Optional — a
+  // failed or unavailable check never blocks vehicle submission.
+  const handleVerifyRc = async () => {
+    if (!isValidReg(vehicleForm.regNo)) {
+      setRcVerify({ status: "error", result: null, error: "invalid" });
+      return;
+    }
+    setRcVerify({ status: "checking", result: null, error: null });
+    try {
+      const result = await verifyVehicleRc(
+        pendingVehId,
+        vehicleForm.regNo,
+      );
+      setRcVerify({ status: "done", result, error: null });
+    } catch (error) {
+      setRcVerify({
+        status: "error",
+        result: null,
+        error: error?.code || "unavailable",
+      });
+    }
+  };
+
+  // Badge for a vehicle's stored RC verification (operator + admin lists).
+  const rcVerificationBadge = (vehicle) => {
+    const rv = vehicle?.rcVerification;
+    if (!rv) {
+      return {
+        label: t("rcVerify.notVerified"),
+        cls: "bg-slate-100 text-slate-600",
+      };
+    }
+    return rv.isCommercial
+      ? {
+          label: t("rcVerify.verifiedCommercial"),
+          cls: "bg-emerald-100 text-emerald-800",
+        }
+      : {
+          label: t("rcVerify.verifiedPersonal"),
+          cls: "bg-amber-100 text-amber-800",
+        };
   };
 
   // Admin Action: Verify Vehicle Document & Approve Vehicle
@@ -6519,6 +6982,33 @@ function App() {
                           </div>
                         )}
 
+                        {/* v2.5: rate a completed trip (until rated), then show the stars */}
+                        {bkg.status === "CONFIRMED" &&
+                          trip?.status === "COMPLETED" &&
+                          ratingsLoaded &&
+                          (ratingByBooking[bkg.id] ? (
+                            <div className="pt-3 border-t border-slate-100 flex items-center gap-2 text-xs">
+                              <span className="text-slate-400">{t("rating.yourRating")}</span>
+                              <StarsReadonly value={ratingByBooking[bkg.id].stars} size={16} />
+                              {ratingByBooking[bkg.id].comment && (
+                                <span className="text-slate-500 italic truncate">
+                                  “{ratingByBooking[bkg.id].comment}”
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="pt-3 border-t border-slate-100 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => openRatingModal(bkg, trip)}
+                                className="bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 font-bold py-2 px-4 rounded-xl text-xs flex items-center gap-2"
+                              >
+                                <RatingStar filled size={16} />
+                                <span>{t("rating.rateButton")}</span>
+                              </button>
+                            </div>
+                          ))}
+
                         {/* Cancellation Button if confirmed or payment pending */}
                         {(bkg.status === "CONFIRMED" ||
                           bkg.status === "PENDING_VERIFICATION") && (
@@ -6931,6 +7421,19 @@ function App() {
                         >
                           {v.status || "PENDING"}
                         </span>
+                        {(() => {
+                          const badge = rcVerificationBadge(v);
+                          return (
+                            <span
+                              className={
+                                "inline-block mt-2 ml-2 rounded-full px-2 py-1 text-[10px] font-bold " +
+                                badge.cls
+                              }
+                            >
+                              {badge.label}
+                            </span>
+                          );
+                        })()}
                       </div>
                     ))}
                   {vehicles.filter((v) => v.operatorId === currentUser?.id)
@@ -7003,7 +7506,7 @@ function App() {
                       return;
                     }
                     const item = {
-                      id: "VEH-" + Date.now().toString().slice(-8),
+                      id: pendingVehId,
                       operatorId: currentUser.id,
                       operatorName:
                         currentUser.businessName ||
@@ -7065,6 +7568,51 @@ function App() {
                       "Vehicle submitted for admin review. It cannot publish trips until approved.",
                       "success",
                     );
+                    // If the RC was verified in this form, copy the cached
+                    // result onto the new vehicle document (the Worker
+                    // reuses its 7-day KV cache — no second API charge).
+                    // Unlike the old Cloud Function the Worker cannot write
+                    // to Firestore, so the app writes the verification onto
+                    // the document itself. The document is written by the
+                    // cloud sync effect just after this submit, so the call
+                    // is delayed slightly. Best-effort: a failure here only
+                    // means the admin list shows "Not verified" until
+                    // someone verifies again.
+                    if (
+                      rcVerify.status === "done" &&
+                      rcVerify.result &&
+                      normalizeReg(rcVerify.result.rcNumber) ===
+                        normalizeReg(regNo)
+                    ) {
+                      const verifiedVehId = pendingVehId;
+                      const verifiedRegNo = regNo;
+                      const verifiedResult = rcVerify.result;
+                      window.setTimeout(() => {
+                        verifyVehicleRc(verifiedVehId, verifiedRegNo)
+                          .then((fresh) => {
+                            const src = fresh || verifiedResult;
+                            return updateDoc(
+                              doc(db, "vehicles", verifiedVehId),
+                              {
+                                rcVerification: {
+                                  provider: src.provider,
+                                  isCommercial: src.isCommercial === true,
+                                  commercialConfidence: "inferred",
+                                  vehicleClass: String(src.vehicleClass || ""),
+                                  rcStatus: String(src.rcStatus || ""),
+                                  rcNumber: String(src.rcNumber || ""),
+                                  verifiedAt: String(src.verifiedAt || ""),
+                                },
+                              },
+                            );
+                          })
+                          .catch(() => {});
+                      }, 3000);
+                    }
+                    setPendingVehId(
+                      "VEH-" + Date.now().toString().slice(-8),
+                    );
+                    setRcVerify({ status: "idle", result: null, error: null });
                   }}
                   className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 border-t border-slate-100 pt-4"
                 >
@@ -7073,16 +7621,93 @@ function App() {
                     <input
                       required
                       value={vehicleForm.regNo}
-                      onChange={(e) =>
+                      onChange={(e) => {
                         setVehicleForm((p) => ({
                           ...p,
                           regNo: e.target.value.toUpperCase(),
-                        }))
-                      }
+                        }));
+                        // A changed number invalidates the previous check.
+                        setRcVerify((prev) =>
+                          prev.status === "idle"
+                            ? prev
+                            : { status: "idle", result: null, error: null },
+                        );
+                      }}
                       placeholder="UP 32 CZ 8920"
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
                     />
                   </label>
+                  {/* RC verification (optional): checks the number against
+                      VAHAN via the Cloudflare Worker — API Sathi first,
+                      Way2API as fallback. Never blocks submission. */}
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <button
+                      type="button"
+                      onClick={handleVerifyRc}
+                      disabled={rcVerify.status === "checking"}
+                      className="rounded-xl bg-white border border-brand-teal text-brand-teal hover:bg-teal-50 font-bold px-4 py-2 text-sm disabled:opacity-50"
+                    >
+                      <i className="fa-solid fa-shield-halved mr-2"></i>
+                      {rcVerify.status === "checking"
+                        ? t("rcVerify.checking")
+                        : t("rcVerify.title")}
+                    </button>
+                    {rcVerify.status === "done" && rcVerify.result && (
+                      <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={
+                              "inline-block rounded-full px-2 py-1 text-[10px] font-bold " +
+                              (rcVerify.result.isCommercial
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-800")
+                            }
+                          >
+                            {rcVerify.result.isCommercial
+                              ? t("rcVerify.commercial")
+                              : t("rcVerify.personal")}
+                          </span>
+                          <span>
+                            {t("rcVerify.vehicleClass")}:{" "}
+                            <strong>
+                              {rcVerify.result.vehicleClass || "—"}
+                            </strong>
+                          </span>
+                          <span>
+                            {t("rcVerify.rcStatus")}:{" "}
+                            <strong>{rcVerify.result.rcStatus || "—"}</strong>
+                          </span>
+                        </div>
+                        <div className="text-slate-500">
+                          {t("rcVerify.checkedBy")}:{" "}
+                          {rcVerify.result.provider === "apisathi"
+                            ? "API Sathi"
+                            : "Way2API"}
+                          {" · "}
+                          {t("rcVerify.verifiedOn")}:{" "}
+                          {rcVerify.result.verifiedAt
+                            ? new Date(
+                                rcVerify.result.verifiedAt,
+                              ).toLocaleString()
+                            : "—"}
+                        </div>
+                        <div className="text-slate-500">
+                          {t("rcVerify.inferredNote")}
+                        </div>
+                      </div>
+                    )}
+                    {rcVerify.status === "error" && (
+                      <p className="mt-2 text-xs text-slate-600">
+                        {rcVerify.error === "invalid"
+                          ? t("rcVerify.invalid")
+                          : rcVerify.error === "failed-precondition"
+                            ? t("rcVerify.notConfigured")
+                            : rcVerify.error === "not-found"
+                              ? t("rcVerify.notFound")
+                              : t("rcVerify.unavailable")}
+                      </p>
+                    )}
+                  </div>
                   <label className="text-xs font-bold text-slate-600">
                     Vehicle type
                     <select
@@ -7634,6 +8259,24 @@ function App() {
                                                   ? "Expired · Never started"
                                                   : "Scheduled"}
                                         </div>
+                                        {/* v2.5: read-only passenger rating summary */}
+                                        {trip.status === "COMPLETED" &&
+                                          ratingStatsByTrip[trip.id] && (
+                                            <div className="flex items-center gap-1.5 text-slate-700">
+                                              <span className="text-slate-500">
+                                                {t("rating.operatorAverage")}:
+                                              </span>
+                                              <StarsReadonly
+                                                value={ratingStatsByTrip[trip.id].sum / ratingStatsByTrip[trip.id].count}
+                                              />
+                                              <span className="font-bold">
+                                                {(ratingStatsByTrip[trip.id].sum / ratingStatsByTrip[trip.id].count).toFixed(1)}
+                                              </span>
+                                              <span className="text-slate-500">
+                                                ({ratingStatsByTrip[trip.id].count} {t("rating.operatorCount")})
+                                              </span>
+                                            </div>
+                                          )}
                                       </div>
 
                                       {trip.status === "SCHEDULED" && (() => {
@@ -8290,6 +8933,34 @@ function App() {
                         </div>
                       </div>
 
+                      {/* RC verification (VAHAN check via Cloud Function) */}
+                      {(() => {
+                        const badge = rcVerificationBadge(veh);
+                        return (
+                          <div className="text-[10px] text-slate-600">
+                            RC check:{" "}
+                            <span
+                              className={
+                                "inline-block rounded-full px-2 py-1 font-bold " +
+                                badge.cls
+                              }
+                            >
+                              {badge.label}
+                            </span>
+                            {veh.rcVerification?.vehicleClass && (
+                              <span className="ml-2">
+                                {veh.rcVerification.vehicleClass}
+                                {veh.rcVerification.provider === "apisathi"
+                                  ? " · API Sathi"
+                                  : veh.rcVerification.provider === "way2api"
+                                    ? " · Way2API"
+                                    : ""}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {/* Document Badges */}
                       <div className="pt-2 border-t border-slate-200 grid grid-cols-2 gap-1 text-[10px]">
                         <span className="text-slate-600">
@@ -8926,6 +9597,22 @@ function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* v2.5: Rate your trip popup (passengers only; always dismissible). */}
+      {ratingModal && (
+        <RateTripModal
+          key={ratingModal.booking.id}
+          target={ratingModal}
+          onSubmit={handleSubmitTripRating}
+          onClose={closeRatingModal}
+          onNeedHelp={() => {
+            closeRatingModal();
+            setCurrentView("SUPPORT");
+          }}
+          t={t}
+          language={language}
+        />
       )}
 
       <AppFooter onNavigate={setCurrentView} />

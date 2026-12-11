@@ -5,6 +5,7 @@ import {
   browserLocalPersistence,
 } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
+import { getFunctions } from "firebase/functions";
 import { getDatabase } from "firebase/database";
 
 
@@ -35,6 +36,10 @@ export const firebaseApp = getApps().length
 
 export const auth = getAuth(firebaseApp);
 export const db = getFirestore(firebaseApp);
+// Cloud Functions (asia-south1) — callable functions only. No API keys live
+// in this client; the RC verification keys now live in the Cloudflare Worker
+// (cloudflare-worker/worker.js), not in Functions env/secrets.
+export const functions = getFunctions(firebaseApp, "asia-south1");
 export const rtdb = getDatabase(
   firebaseApp,
   "https://confirmseat-e39a8-default-rtdb.asia-southeast1.firebasedatabase.app"
