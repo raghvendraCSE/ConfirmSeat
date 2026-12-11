@@ -67,12 +67,20 @@ export const BOOKING_CREATE_FIELDS = [
   // allowlist and the rules stay in sync.
   "utr",
   "cashCollected",
+  // Phase 4 (Dec 2026): reschedule link — the old booking id when this
+  // booking replaces a cancelled one, "" otherwise. Every booking carries
+  // it (buildBookingBase always sends it) because the rules require the
+  // field on ALL new bookings.
+  "rescheduledFrom",
 ];
 
-// Fields that may change after creation (cancellation / balance collection).
+// Fields that may change after creation (cancellation / balance collection /
+// QR boarding check-in, Phase 5).
 const BOOKING_UPDATE_FIELDS = [
   "refundAmount",
   "balanceCollectedAt",
+  "checkedIn",
+  "checkedInAt",
   "updatedAt",
 ];
 
@@ -1000,6 +1008,42 @@ export async function markCashCollected(booking, user) {
     updatedAt: serverTimestamp(),
   });
   rememberSynced("bookings", { ...booking, cashCollected: true });
+}
+
+// QR boarding check-in (Phase 5, 12 Dec 2026): the operator scans the
+// passenger's ticket QR and the booking is marked checked-in. Only the
+// trip's operator may do this (see firestore.rules). The transaction
+// refuses an already-checked-in or non-CONFIRMED booking, so two phones
+// scanning the same ticket cannot double-check-in the passenger.
+// A direct write (not the state write-through): the new state is remembered
+// so the write-through does not echo-write it back.
+export async function markCheckedIn(booking, user) {
+  if (!user?.id || !booking?.id || booking.operatorId !== user.id) {
+    throw new Error("BOOKING_OWNER_MISMATCH");
+  }
+  const bookingRef = doc(db, "bookings", String(booking.id));
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(bookingRef);
+    if (!snap.exists()) {
+      throw new Error("BOOKING_NOT_FOUND");
+    }
+    if (snap.data().status !== "CONFIRMED") {
+      throw new Error("BOOKING_NOT_CONFIRMED");
+    }
+    if (snap.data().checkedIn === true) {
+      throw new Error("ALREADY_CHECKED_IN");
+    }
+    tx.update(bookingRef, {
+      checkedIn: true,
+      checkedInAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  });
+  rememberSynced("bookings", {
+    ...booking,
+    checkedIn: true,
+    checkedInAt: new Date().toISOString(),
+  });
 }
 
 // ADMIN ONE-OFF: moves RC owner / permit numbers out of the publicly readable
