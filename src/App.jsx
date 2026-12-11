@@ -50,6 +50,7 @@ import {
   submitOperatorApplication,
   subscribeOperatorApplications,
 } from "./lib/operatorApplications.js";
+import { uploadOperatorDocs } from "./lib/storageUpload.js";
 import {
   reviewActivationRequest,
   saveAdminPaymentConfig,
@@ -1090,7 +1091,7 @@ function App() {
 
     try {
       showToast("Uploading profile photo...", "info");
-      // Upload the image to Cloudinary, then save its URL to Firestore.
+      // Upload the image to Firebase Storage, then save its URL to Firestore.
       const photoURL = await uploadProfilePhoto(file, currentUser.id);
       const savedProfile = await saveUserProfile(currentUser.id, {
         fullName: profileForm.fullName || currentUser.fullName || "",
@@ -1399,8 +1400,14 @@ function App() {
 
   const setOp = (key, value) => setOpForm((p) => ({ ...p, [key]: value }));
 
+  // Operator document files, kept out of form state (File objects are not
+  // serialisable). handleOpDoc stores the File here; the files are uploaded
+  // to Firebase Storage when the application is submitted.
+  const opDocFiles = useRef({});
+
   const handleOpDoc = (key, file) => {
     if (!file) {
+      delete opDocFiles.current[key];
       setOpForm((p) => ({ ...p, docs: { ...p.docs, [key]: null } }));
       return;
     }
@@ -1417,7 +1424,7 @@ function App() {
       return;
     }
     setAuthError("");
-    // Prototype: only file metadata is kept. Production should upload to private storage.
+    opDocFiles.current[key] = file;
     setOpForm((p) => ({
       ...p,
       docs: { ...p.docs, [key]: { name: file.name, size: file.size } },
@@ -1517,7 +1524,11 @@ function App() {
     return "";
   };
 
-  const buildOperatorProfile = () => {
+  // uploadedDocs (optional): Storage upload results from
+  // uploadOperatorDocs, keyed by document type. When present, the stored
+  // document entry carries the download URL + Storage path; otherwise it
+  // keeps the plain {name, size} metadata (no file attached).
+  const buildOperatorProfile = (uploadedDocs) => {
     const f = opForm;
     const aadhaarDigits = f.aadhaar.replace(/\s/g, "");
     return {
@@ -1552,7 +1563,11 @@ function App() {
       documents: Object.fromEntries(
         Object.entries(f.docs).map(([k, v]) => [
           k,
-          v ? { name: v.name, size: v.size } : null,
+          uploadedDocs && uploadedDocs[k]
+            ? uploadedDocs[k]
+            : v
+              ? { name: v.name, size: v.size }
+              : null,
         ]),
       ),
     };
@@ -1608,6 +1623,40 @@ function App() {
     }
     const requestedRole =
       authPurpose === "OPERATOR" ? "OPERATOR_PENDING" : "PASSENGER";
+    // Operator documents: upload the attached files to Firebase Storage
+    // before the application is submitted, so the stored application
+    // carries real download URLs (previously only {name, size} was kept).
+    // On upload failure the account stays created but the application is
+    // not submitted; the form and files are kept so the user can retry
+    // from Operator Login, same as the application-failure path below.
+    let uploadedDocs = {};
+    if (requestedRole === "OPERATOR_PENDING") {
+      try {
+        uploadedDocs = await uploadOperatorDocs(
+          firebaseUser.uid,
+          opDocFiles.current,
+        );
+      } catch (uploadError) {
+        console.error(
+          "Operator document upload to Firebase Storage failed:",
+          uploadError,
+        );
+        await signOut(auth).catch(() => {});
+        setAuthMode("login");
+        setAuthPurpose("OPERATOR");
+        setAuthForm({
+          fullName: "",
+          email,
+          phone: authForm.phone.trim(),
+          password: "",
+          confirmPassword: "",
+        });
+        setAuthError(
+          "Your documents could not be uploaded to Firebase Storage. Check your connection, then log in with Operator Login to retry submission.",
+        );
+        return;
+      }
+    }
     const user = {
       id: firebaseUser.uid,
       fullName: authForm.fullName.trim(),
@@ -1617,7 +1666,7 @@ function App() {
       profilePhoto: "",
       createdAt: new Date().toISOString(),
       ...(requestedRole === "OPERATOR_PENDING"
-        ? { operatorProfile: buildOperatorProfile() }
+        ? { operatorProfile: buildOperatorProfile(uploadedDocs) }
         : {}),
     };
     if (requestedRole === "OPERATOR_PENDING") {
@@ -1657,6 +1706,7 @@ function App() {
         confirmPassword: "",
       });
       setOpForm(EMPTY_OP_FORM);
+      opDocFiles.current = {};
       setOpStep(1);
       setAuthMode("login");
       setAuthPurpose("OPERATOR");
