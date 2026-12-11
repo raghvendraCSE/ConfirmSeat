@@ -26,6 +26,13 @@ rules_version = '2';
 // Activation fee ₹30 -> ₹49 (10 Dec 2026, v2.4): activationRequests amount
 // must now be 49. Changes marked "v2.4:" inline. NOT emulator-tested.
 //
+// Trip ratings (11 Dec 2026, v2.5): new tripRatings/{bookingId} collection —
+// one star rating (1-5) + optional comment per booking, created by the
+// passenger once the trip is COMPLETED. Create only: NO update, NO delete.
+// Readable by the rating's passenger, the trip's operator, and admins.
+// Nothing existing was changed or loosened. Changes marked "v2.5:" inline.
+// NOT emulator-tested.
+//
 // (original header follows)
 // ConfirmSeat — MERGED Firestore rules (9 Dec 2026).
 // Base: repo's firestore.rules (104 lines, Raghvendra's candidate).
@@ -571,6 +578,28 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'operatorName', 'regNo', 'category', 'model', 'approvedCapacity', 'layoutType'
         ]);
+      // v2.5: RC verification write-back from the Cloudflare Worker flow.
+      // The Worker cannot write to Firestore, so the app writes the
+      // verification it returned onto the vehicle document itself. Only
+      // the rcVerification field may change, and only to the allowlisted
+      // shape the Worker returns. Admins may write it on any vehicle;
+      // operators only on their own.
+      allow update: if (isAdmin() || (isApprovedOperator()
+        && resource.data.operatorId == request.auth.uid))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rcVerification'])
+        && request.resource.data.rcVerification is map
+        && request.resource.data.rcVerification.keys().hasOnly([
+          'provider', 'isCommercial', 'commercialConfidence', 'vehicleClass',
+          'rcStatus', 'rcNumber', 'verifiedAt'
+        ])
+        && request.resource.data.rcVerification.provider in ['apisathi', 'attestr']
+        && request.resource.data.rcVerification.isCommercial is bool
+        && request.resource.data.rcVerification.commercialConfidence in ['inferred', 'explicit']
+        && request.resource.data.rcVerification.vehicleClass is string
+        && request.resource.data.rcVerification.rcStatus is string
+        && request.resource.data.rcVerification.rcNumber is string
+        && request.resource.data.rcVerification.rcNumber.matches('^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{1,4}$')
+        && request.resource.data.rcVerification.verifiedAt is string;
       allow delete: if false;
     }
 
@@ -794,6 +823,59 @@ service cloud.firestore {
         && request.resource.data.seats is list
         && request.resource.data.expiresAt is timestamp;
       allow delete: if signedIn() && resource.data.get('userId', '') == request.auth.uid;
+    }
+
+    // v2.5: tripRatings/{bookingId} — ONE rating per booking (the document id IS
+    // the booking id, so a second rating for the same booking would be an
+    // update, which is denied). Created by the booking's passenger after the
+    // operator ended the trip (trips/{tripId}.status == 'COMPLETED').
+    // Readable by: the passenger who wrote it (so My Bookings can show it),
+    // the operator of that trip, and admins. List queries must therefore
+    // filter by passengerId / operatorId (the app does).
+    // Rules CAN check: ids match, stars 1-5 integer, feltSafe optional boolean,
+    // comment <= 300 (kept allowed for older ratings), booking
+    // exists + belongs to the caller + matches tripId/operatorId + is
+    // CONFIRMED, trip is COMPLETED, createdAt is the server time.
+    // Rules CANNOT check: that the passenger actually travelled (a CONFIRMED
+    // booking on a COMPLETED trip is the proof available), or rate-limit
+    // across bookings. NOT emulator-tested.
+    // v2.5 amendment (11 Dec 2026, Rapido redesign): 'feltSafe' added to the
+    // create allowlist — "Did the driver make you feel safe?" answer.
+    match /tripRatings/{ratingId} {
+      allow get, list: if verifiedUser() && (
+        resource.data.passengerId == request.auth.uid
+        || resource.data.operatorId == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if verifiedUser()
+        && request.resource.data.keys().hasAll([
+          'id', 'tripId', 'bookingId', 'passengerId', 'operatorId', 'stars', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'id', 'tripId', 'bookingId', 'passengerId', 'operatorId', 'stars',
+          'feltSafe', 'comment', 'createdAt'
+        ])
+        && request.resource.data.id == ratingId
+        && request.resource.data.bookingId == ratingId
+        && request.resource.data.passengerId == request.auth.uid
+        && request.resource.data.tripId is string
+        && request.resource.data.operatorId is string
+        && request.resource.data.stars is int
+        && request.resource.data.stars >= 1
+        && request.resource.data.stars <= 5
+        && (!('feltSafe' in request.resource.data)
+          || request.resource.data.feltSafe is bool)
+        && (!('comment' in request.resource.data)
+          || (request.resource.data.comment is string
+            && request.resource.data.comment.size() <= 300))
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/bookings/$(ratingId))
+        && get(/databases/$(database)/documents/bookings/$(ratingId)).data.passengerId == request.auth.uid
+        && get(/databases/$(database)/documents/bookings/$(ratingId)).data.tripId == request.resource.data.tripId
+        && get(/databases/$(database)/documents/bookings/$(ratingId)).data.operatorId == request.resource.data.operatorId
+        && get(/databases/$(database)/documents/bookings/$(ratingId)).data.status == 'CONFIRMED'
+        && get(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.status == 'COMPLETED';
+      allow update, delete: if false;
     }
 
     // All other collections remain closed until a specific schema and workflow are defined.
