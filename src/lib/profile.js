@@ -6,10 +6,8 @@ import {
 } from "firebase/firestore";
 
 import { updateProfile } from "firebase/auth";
-import { auth, authReady, db } from "./firebase.js";
-
-const CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || "uxhkydwn";
-const UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || "confirmseat_profile";
+import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { auth, authReady, db, storage } from "./firebase.js";
 
 // Load the saved profile from Firestore.
 export async function loadUserProfile(uid) {
@@ -33,7 +31,7 @@ export async function loadUserProfile(uid) {
   };
 }
 
-// Save profile details and the persistent Cloudinary photo URL.
+// Save profile details and the persistent Firebase Storage photo URL.
 export async function saveUserProfile(uid, profile) {
   await authReady;
 
@@ -72,18 +70,13 @@ export async function saveUserProfile(uid, profile) {
   };
 }
 
-// Upload the image to Cloudinary, not to local browser storage.
+// Upload the image to Firebase Storage (12 Dec 2026 — moved off
+// Cloudinary), not to local browser storage. Returns the download URL.
 export async function uploadProfilePhoto(file, uid) {
   await authReady;
 
   if (!uid || auth.currentUser?.uid !== uid) {
     throw new Error("Please sign in again before uploading.");
-  }
-
-  if (!CLOUD_NAME || !UPLOAD_PRESET) {
-    throw new Error(
-      "Check VITE_CLOUDINARY_CLOUD_NAME and VITE_CLOUDINARY_UPLOAD_PRESET in your .env file."
-    );
   }
 
   if (!file || !file.type.startsWith("image/")) {
@@ -94,25 +87,12 @@ export async function uploadProfilePhoto(file, uid) {
     throw new Error("Choose an image smaller than 5 MB.");
   }
 
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("upload_preset", UPLOAD_PRESET);
+  const ext =
+    (String(file.name).split(".").pop() || "jpg").replace(/[^A-Za-z0-9]/g, "") ||
+    "jpg";
+  const path = "profile-photos/" + uid + "/" + Date.now() + "." + ext;
+  const fileRef = ref(storage, path);
+  await uploadBytes(fileRef, file, { contentType: file.type });
 
-  const response = await fetch(
-    `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`,
-    {
-      method: "POST",
-      body: formData,
-    }
-  );
-
-  const result = await response.json();
-
-  if (!response.ok || !result.secure_url) {
-    throw new Error(
-      result.error?.message || "Photo upload failed."
-    );
-  }
-
-  return result.secure_url;
+  return getDownloadURL(fileRef);
 }

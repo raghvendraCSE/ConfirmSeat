@@ -7,6 +7,7 @@ import {
 import { getFirestore } from "firebase/firestore";
 import { getFunctions } from "firebase/functions";
 import { getDatabase } from "firebase/database";
+import { getStorage } from "firebase/storage";
 
 
 const firebaseConfig = {
@@ -36,6 +37,9 @@ export const firebaseApp = getApps().length
 
 export const auth = getAuth(firebaseApp);
 export const db = getFirestore(firebaseApp);
+// Firebase Storage (12 Dec 2026) — profile photos + operator documents.
+// Bucket confirmseat-e39a8.firebasestorage.app, rules in storage.rules.
+export const storage = getStorage(firebaseApp);
 // Cloud Functions (asia-south1) — callable functions only. No API keys live
 // in this client; the RC verification keys now live in the Cloudflare Worker
 // (cloudflare-worker/worker.js), not in Functions env/secrets.
