@@ -10,7 +10,7 @@ export const calculateFare = (trip, origId, destId) => {
       return Math.round(rawFare / 10) * 10; // Rounded to nearest ₹10
     };
 
-    // --- SEGMENT OVERLAP LOGIC (THE HEART OF CONFIRM SEAT) ---
+    // --- SEGMENT OVERLAP LOGIC (THE HEART OF CONFIRM SEATS) ---
     // Two bookings [A, B] and [C, D] overlap if and only if: Max(A, C) < Min(B, D)
 export const doSegmentsOverlap = (start1, end1, start2, end2) => {
       return Math.max(start1, start2) < Math.min(end1, end2);
