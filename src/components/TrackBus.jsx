@@ -10,6 +10,10 @@ import {
   coordsForStop,
   routePolyline,
   fetchLiveBusPosition,
+  subscribeLiveBusPosition,
+  liveBusPosition,
+  minutesFromLiveToStop,
+  isLiveFresh,
   simulateBusPosition,
 } from "../lib/tracking.js";
 
@@ -35,7 +39,7 @@ function ensureLeaflet() {
   document.head.appendChild(js);
 }
 
-export default function TrackBus({ trips, preselectTrip, onBack, t }) {
+export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStopId }) {
   const mapElRef = useRef(null);
   const mapRef = useRef(null);
   const busMarkerRef = useRef(null);
@@ -45,6 +49,8 @@ export default function TrackBus({ trips, preselectTrip, onBack, t }) {
   const [mapFailed, setMapFailed] = useState(false);
   const [mapRetry, setMapRetry] = useState(0);
   const [liveGps, setLiveGps] = useState(false);
+  const [liveFix, setLiveFix] = useState(null);
+  const [nowTick, setNowTick] = useState(Date.now());
 
   useEffect(() => {
     if (preselectTrip) setSelectedTrip(preselectTrip);
@@ -124,29 +130,68 @@ export default function TrackBus({ trips, preselectTrip, onBack, t }) {
     };
   }, [selectedTrip, mapRetry]);
 
-  // Update the bus position every 5 seconds (live GPS when available, else demo).
+  // Live GPS (Phase 5): subscribe to the operator's shared position for
+  // this trip. A fresh fix (< 90s) drives the map + ETA; anything else
+  // (no doc, stopped, stale, denied) falls back to the demo simulator
+  // and the screen keeps its "DEMO — live GPS pending" label. The 15s
+  // tick re-checks freshness even when no new fix arrives (e.g. the
+  // operator's phone died mid-trip) so a frozen pin never looks live.
   useEffect(() => {
-    if (!selectedTrip) return;
-    let cancelled = false;
-    const update = async () => {
-      const live = await fetchLiveBusPosition(selectedTrip.id).catch(() => null);
-      if (cancelled) return;
-      if (live && live.lat && live.lng) {
-        setLiveGps(true);
-        const sim = simulateBusPosition(selectedTrip);
-        setPosition({ ...sim, lat: live.lat, lng: live.lng });
-      } else {
-        setLiveGps(false);
-        setPosition(simulateBusPosition(selectedTrip));
-      }
-    };
-    update();
-    const timer = setInterval(update, 5000);
+    if (!selectedTrip) return undefined;
+    setLiveFix(null);
+    const unsubscribe = subscribeLiveBusPosition(selectedTrip.id, (fix) => {
+      setLiveFix(fix);
+    });
     return () => {
-      cancelled = true;
-      clearInterval(timer);
+      unsubscribe();
     };
   }, [selectedTrip]);
+
+  useEffect(() => {
+    if (!selectedTrip) return undefined;
+    const id = setInterval(() => setNowTick(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, [selectedTrip]);
+
+  // Derive the shown position: live fix when fresh, else the simulator.
+  useEffect(() => {
+    if (!selectedTrip) return undefined;
+    const now = new Date(nowTick);
+    if (liveFix && isLiveFresh(liveFix, now.getTime())) {
+      const livePos = liveBusPosition(selectedTrip, liveFix, now);
+      if (livePos) {
+        setLiveGps(true);
+        setPosition(livePos);
+        return undefined;
+      }
+    }
+    // One-shot fallback for the very first paint (before the subscription
+    // delivers): a fix already in Firestore shows as live immediately.
+    // The subscription normally delivers first; this only covers a race.
+    let cancelled = false;
+    fetchLiveBusPosition(selectedTrip.id)
+      .then((fix) => {
+        if (cancelled) return;
+        if (fix && isLiveFresh(fix)) {
+          const livePos = liveBusPosition(selectedTrip, fix, new Date());
+          if (livePos) {
+            setLiveGps(true);
+            setPosition(livePos);
+            return;
+          }
+        }
+        setLiveGps(false);
+        setPosition(simulateBusPosition(selectedTrip));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLiveGps(false);
+        setPosition(simulateBusPosition(selectedTrip));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTrip, liveFix, nowTick]);
 
   // Move the marker when the position changes.
   useEffect(() => {
@@ -172,8 +217,16 @@ export default function TrackBus({ trips, preselectTrip, onBack, t }) {
           <i className="fa-solid fa-chevron-left mr-1"></i>
           {t ? t("seats.back").replace("Back to Trip Results", "Back") : "Back"}
         </button>
-        <span className="text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-full">
-          <i className="fa-solid fa-flask mr-1"></i>
+        <span
+          className={`text-xs font-bold px-2.5 py-1 rounded-full border ${
+            liveGps
+              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+              : "bg-amber-50 text-amber-800 border-amber-200"
+          }`}
+        >
+          <i
+            className={`fa-solid mr-1 ${liveGps ? "fa-satellite-dish" : "fa-flask"}`}
+          ></i>
           {liveGps ? "LIVE GPS" : "DEMO — live GPS pending"}
         </span>
       </div>
@@ -287,6 +340,32 @@ export default function TrackBus({ trips, preselectTrip, onBack, t }) {
                           : "Bus has not departed yet"
                         : `${position.etaMinutes} min`}
                   </span>
+                  {liveGps && position.speedKmph != null && (
+                    <span className="text-slate-600">
+                      <strong className="text-[#0F172A]">Speed:</strong>{" "}
+                      {Math.round(position.speedKmph)} km/h
+                    </span>
+                  )}
+                  {liveGps &&
+                    boardingStopId &&
+                    (() => {
+                      const mins = minutesFromLiveToStop(
+                        selectedTrip,
+                        liveFix,
+                        boardingStopId,
+                        new Date(nowTick),
+                      );
+                      if (mins == null) return null;
+                      const stop = AUTHORIZED_STOPS.find(
+                        (s) => s.id === boardingStopId,
+                      );
+                      return (
+                        <span className="text-emerald-700 font-semibold">
+                          Bus ~{mins} min from your boarding stop
+                          {stop ? ` (${stopShortName(stop)})` : ""}
+                        </span>
+                      );
+                    })()}
                 </div>
               </div>
             )}
