@@ -87,7 +87,9 @@ export function simulateBusPosition(trip, now = new Date()) {
   });
 
   const depMin = minutesOf(trip.departureTime);
-  const arrMin = minutesOf(trip.estimatedArrivalTime);
+  let arrMin = minutesOf(trip.estimatedArrivalTime);
+  // Overnight trip: arrival time earlier than departure means next day.
+  if (arrMin <= depMin) arrMin += 1440;
   const totalMin = Math.max(1, arrMin - depMin);
   const tripDate = trip.date || now.toISOString().slice(0, 10);
   const depDate = new Date(`${tripDate}T00:00:00`);

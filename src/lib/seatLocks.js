@@ -154,6 +154,38 @@ export function subscribeRemoteSeatLocks(onLocks, onError) {
   }
 }
 
+// Live listener for CONFIRMED seats only (seatMaps claims), for guests.
+// Guests cannot read seatLocks (live holds are keyed by uid) and cannot
+// book, so they only need the permanent claims to see which seats are
+// taken. Claims carry no PII (keys "<seat>_<unit>" -> bookingId), and the
+// rules open seatMaps list/get to everyone. Signed-in users keep using
+// subscribeRemoteSeatLocks() (holds + claims).
+export function subscribeRemoteSeatClaims(onLocks, onError) {
+  const fail = (error) => {
+    console.warn("Remote seat claims unavailable, using local locks only:", error);
+    if (onError) onError(error);
+  };
+  try {
+    const stopClaims = onSnapshot(
+      collection(db, SEAT_MAP_COLLECTION),
+      (snapshot) => {
+        const claims = [];
+        snapshot.docs.forEach((d) => {
+          claims.push(...claimsToLocal(d.id, (d.data() || {}).claims));
+        });
+        onLocks(claims);
+      },
+      fail,
+    );
+    return () => {
+      stopClaims();
+    };
+  } catch (error) {
+    fail(error);
+    return () => {};
+  }
+}
+
 // Transactional hold creation. Reads the trip's two documents BY REFERENCE
 // (seatMaps/{tripId} and seatLocks/{tripId}) and refuses if a seat is already
 // claimed by a confirmed booking, or held by another user's live hold, on an
