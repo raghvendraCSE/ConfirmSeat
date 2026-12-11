@@ -8,7 +8,7 @@ const cleanSpaces = (s) => String(s || "").replace(/\s+/g, " ").trim();
 // DD/MM/YYYY, DD-MM-YYYY or DD.MM.YYYY -> YYYY-MM-DD ("" when invalid).
 export function toIsoDate(raw) {
   if (!raw) return "";
-  const m = String(raw).match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/);
+  const m = String(raw).match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
   if (!m) return "";
   const dd = Number(m[1]);
   const mm = Number(m[2]);
@@ -19,7 +19,7 @@ export function toIsoDate(raw) {
   return `${yyyy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
 }
 
-const DATE_RE = /(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/g;
+const DATE_RE = /(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/g;
 
 // Every DD/MM/YYYY-style date in the text, as { iso, index }.
 function findDates(text) {
@@ -38,7 +38,7 @@ function dateAfterLabel(text, labelRe) {
   const lm = text.match(labelRe);
   if (!lm) return "";
   const after = text.slice(lm.index + lm[0].length, lm.index + lm[0].length + 40);
-  const dm = after.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/);
+  const dm = after.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
   return dm ? toIsoDate(dm[0]) : "";
 }
 
@@ -81,14 +81,14 @@ function nameAfterLabel(text, labelRes) {
 
 // Driving licence number: 2 letters + 12-14 digits (spaces removed first).
 function findDlNumber(text) {
-  const flat = String(text || "").toUpperCase().replace(/[\s\-]/g, "");
+  const flat = String(text || "").toUpperCase().replace(/[\s-]/g, "");
   const m = flat.match(/[A-Z]{2}[0-9]{12,14}/);
   return m ? m[0] : "";
 }
 
 // Vehicle registration: UP32CZ8920 shape (spaces removed first, then validated).
 function findRegNo(text) {
-  const flat = String(text || "").toUpperCase().replace(/[\s\-]/g, "");
+  const flat = String(text || "").toUpperCase().replace(/[\s-]/g, "");
   const m = flat.match(/[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}/);
   if (!m) return "";
   return /^[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}$/.test(m[0]) ? m[0] : "";
@@ -106,7 +106,7 @@ function findMfgYear(text) {
 
 // Permit number: token after a "Permit No" label.
 function findPermitNo(text) {
-  const m = String(text || "").match(/Permit\s*No\.?\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-\/]{3,20})/i);
+  const m = String(text || "").match(/Permit\s*No\.?\s*[:-]?\s*([A-Z0-9][A-Z0-9/-]{3,20})/i);
   return m ? m[1].toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
 }
 

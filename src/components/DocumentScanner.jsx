@@ -74,7 +74,7 @@ export default function DocumentScanner({
     if (workerRef.current) {
       try {
         await workerRef.current.terminate();
-      } catch (e) {
+      } catch {
         /* ignore */
       }
       workerRef.current = null;
@@ -130,7 +130,7 @@ export default function DocumentScanner({
       getWorker().catch(() => {
         if (!stoppedRef.current) setStatus("noworker");
       });
-    } catch (e) {
+    } catch {
       setError(
         "Camera nahi khul paya. Camera permission allow karo, ya neeche se photo upload karo.",
       );
@@ -231,7 +231,7 @@ export default function DocumentScanner({
         );
         setStatus("detecting");
       }
-    } catch (e) {
+    } catch {
       stableCountRef.current = 0;
       setStatus("detecting");
     } finally {
@@ -291,7 +291,7 @@ export default function DocumentScanner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, cameraReady]);
 
-  const runOcr = async (dataUrl, file) => {
+  const runOcr = async (dataUrl) => {
     setPhase("ocr");
     setOcrProgress(0);
     try {
@@ -301,7 +301,7 @@ export default function DocumentScanner({
       setRawText(data.text || "");
       setFields(parsed);
       setOcrFailed(false);
-    } catch (e) {
+    } catch {
       // OCR failed, but the photo is still usable as the document:
       // the operator fills the fields by hand.
       setRawText("");
@@ -331,7 +331,7 @@ export default function DocumentScanner({
         });
         const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
         setCaptured({ dataUrl, file });
-        runOcr(dataUrl, file);
+        runOcr(dataUrl);
       },
       "image/jpeg",
       0.85,
@@ -349,7 +349,7 @@ export default function DocumentScanner({
     reader.onload = () => {
       const dataUrl = String(reader.result || "");
       setCaptured({ dataUrl, file: picked });
-      runOcr(dataUrl, picked);
+      runOcr(dataUrl);
     };
     reader.readAsDataURL(picked);
   };

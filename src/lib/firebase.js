@@ -17,9 +17,7 @@ const firebaseConfig = {
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "confirmseat-e39a8.firebasestorage.app",
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "310297372257",
   appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:310297372257:web:caaed3d3146b58a9faac20",
-  ...((import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || "G-NX9RL5JL2Y")
-    ? { measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || "G-NX9RL5JL2Y" }
-    : {}),
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || "G-NX9RL5JL2Y",
 };
 
 const requiredKeys = ["apiKey", "authDomain", "projectId", "appId"];

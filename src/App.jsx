@@ -28,7 +28,6 @@ import {
   subscribeCloudCollection,
   submitTripRating,
   subscribeTripRatings,
-  TRIP_RATING_MAX_COMMENT,
 } from "./lib/cloudData.js";
 import {
   saveOperatorUpiId,
@@ -64,14 +63,12 @@ import {
   DEMO_DATE,
   INITIAL_VEHICLES,
   INITIAL_TRIPS,
-  INITIAL_BOOKINGS,
   ADMIN_EMAIL,
   OP_VEHICLE_TYPES,
   OP_DL_TYPES,
   OP_DOC_LABELS,
   EMPTY_OP_FORM,
   calculateFare,
-  doSegmentsOverlap,
   getOccupiedSeatsForSegment,
   isValidAadhaar,
   normalizeDl,
@@ -176,7 +173,7 @@ function StarsReadonly({ value, size = 14 }) {
 // 5 gold stars, Done. No comment box. Renders whenever ratingModal is set —
 // the submit path + rules verify the booking belongs to the passenger, so no
 // role gate here (the old PASSENGER-only gate left the button dead for admins).
-function RateTripModal({ target, onSubmit, onClose, onNeedHelp, t, language }) {
+function RateTripModal({ target, onSubmit, onClose, onNeedHelp, t }) {
   const { booking, trip } = target;
   const [stars, setStars] = useState(0);
   const [hover, setHover] = useState(0);
@@ -468,7 +465,7 @@ function App() {
   const renderConsentLine = () => (
     <div className="mt-4 space-y-2">
       <p className="text-xs text-slate-500 text-center leading-relaxed">
-        By proceeding, you agree to ConfirmSeats'{" "}
+        By proceeding, you agree to ConfirmSeats&apos;{" "}
         <button
           type="button"
           onClick={() => openLegal("terms-use")}
@@ -519,7 +516,8 @@ function App() {
   // stale demo data.
   const [vehicles, setVehicles] = useState([]);
   const [trips, setTrips] = useState([]);
-  const [firestoreDataLoading, setFirestoreDataLoading] = useState(true);
+  // Loading flag is set by the Firestore subscriptions; no UI reads it yet.
+  const [, setFirestoreDataLoading] = useState(true);
   const [firestoreDataError, setFirestoreDataError] = useState("");
   // True while trips are hidden because nobody is signed in (the rules
   // require a signed-in user to read trips/vehicles).
@@ -835,7 +833,9 @@ function App() {
         const result = await migrateLegacyBrowserData(currentUser);
         const settingsSnapshot = await getDoc(doc(db, "userSettings", uid));
         if (active && settingsSnapshot.exists()) {
-          const { uid: _uid, legacyImportedAt: _legacyImportedAt, ...cloudSettings } = settingsSnapshot.data();
+          const cloudSettings = { ...settingsSnapshot.data() };
+          delete cloudSettings.uid;
+          delete cloudSettings.legacyImportedAt;
           setSettingsPrefs((previous) => ({ ...previous, ...cloudSettings }));
         }
         if (!active) return;
@@ -1421,14 +1421,14 @@ function App() {
       viewHistoryReadyRef.current = true;
       try {
         window.history.replaceState({ view: currentView }, "");
-      } catch (e) {}
+      } catch { /* history API unavailable; non-fatal */ }
     }
   }, []);
   useEffect(() => {
     try {
       if (window.history.state?.view !== currentView)
         window.history.pushState({ view: currentView }, "");
-    } catch (e) {}
+    } catch { /* history API unavailable; non-fatal */ }
   }, [currentView]);
   useEffect(() => {
     const onPopState = (e) => {
@@ -1615,25 +1615,6 @@ function App() {
     };
   };
 
-  const hashPassword = async (password) => {
-    // Prefer Web Crypto when served from HTTPS/localhost. Some browsers disable
-    // crypto.subtle for file:// pages, so use a deterministic demo-only fallback
-    // to keep this standalone prototype testable. Do not use this fallback in production.
-    if (window.crypto?.subtle) {
-      const bytes = new TextEncoder().encode(password);
-      const digest = await window.crypto.subtle.digest("SHA-256", bytes);
-      return Array.from(new Uint8Array(digest))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-    }
-    let h1 = 0x811c9dc5;
-    let h2 = 0x01000193;
-    for (let i = 0; i < password.length; i++) {
-      h1 = Math.imul(h1 ^ password.charCodeAt(i), 0x01000193);
-      h2 = Math.imul(h2 ^ password.charCodeAt(i), 0x5bd1e995);
-    }
-    return "demo-fallback:" + (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16);
-  };
 
   const openAuth = (mode = "login", purpose = "PASSENGER") => {
     setAuthMode(mode);
@@ -2917,7 +2898,7 @@ const downloadTicketPdf = async () => {
     setSelectedSeats([]);
     try {
       window.history.replaceState({ view: "SUCCESS" }, "");
-    } catch (e) {}
+    } catch { /* history API unavailable; non-fatal */ }
     setCurrentView("SUCCESS");
     showToast(successToast, "success");
     return true;
@@ -5417,7 +5398,7 @@ const downloadTicketPdf = async () => {
                 src="https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=1400&q=70"
                 srcSet="https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=800&q=70 800w, https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=1400&q=70 1400w"
                 sizes="(max-width: 768px) 800px, 1400px"
-                fetchpriority="high"
+                fetchPriority="high"
                 alt="Purvanchal Expressway from above"
                 className="absolute inset-0 w-full h-full object-cover"
               />
@@ -6760,7 +6741,7 @@ const downloadTicketPdf = async () => {
               </div>
               <p className="text-sm text-rose-50 mt-3">
                 If you are in immediate danger, do not wait for this website.
-                Call India's emergency number now.
+                Call India&apos;s emergency number now.
               </p>
               <a
                 href="tel:112"
@@ -7416,7 +7397,7 @@ const downloadTicketPdf = async () => {
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-5">
                 <p className="text-sm text-slate-500">
-                  Bookings in this session's local data
+                  Bookings in this session&apos;s local data
                 </p>
                 <p className="text-lg font-extrabold mt-1">
                   {
@@ -10371,7 +10352,7 @@ const downloadTicketPdf = async () => {
                   </h4>
                   <p>
                     Operators must submit a valid driving licence with a PSV
-                    badge, an Aadhaar number, and the vehicle's RC, permit,
+                    badge, an Aadhaar number, and the vehicle&apos;s RC, permit,
                     fitness certificate and insurance before they can publish
                     trips. Only the last 4 digits of an Aadhaar number are
                     stored, and all details are used for verification only.
@@ -10585,7 +10566,6 @@ const downloadTicketPdf = async () => {
             setCurrentView("SUPPORT");
           }}
           t={t}
-          language={language}
         />
       )}
 
