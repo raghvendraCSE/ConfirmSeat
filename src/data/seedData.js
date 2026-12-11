@@ -14,7 +14,7 @@ export const AUTHORIZED_STOPS = [
     ];
 
     // Default search date (kept for compatibility with the existing App import).
-export const DEMO_DATE = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); })();
+export const DEMO_DATE = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10); // IST date (UTC+5:30) — toISOString() is UTC, so 00:00-05:30 IST it returned tomorrow
 export const INITIAL_VEHICLES = [];
 
 export const INITIAL_TRIPS = [];
@@ -50,6 +50,5 @@ export const EMPTY_OP_FORM = {
       docs: { dl: null, rc: null, permit: null, fitness: null, insurance: null },
       consent: false
     };
-export const DEMO_AADHAAR_OTP = '123456';
 
 
