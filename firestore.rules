@@ -38,6 +38,12 @@ rules_version = '2';
 // vehicles are snapshots (operator edits only while PENDING); trip create
 // must reference an APPROVED vehicle owned by the operator with matching
 // regNo; trips can be cancelled via status (SCHEDULED -> CANCELLED).
+//
+// Live GPS + QR boarding (12 Dec 2026, Phase 5, LOCAL ONLY — not deployed):
+// livePositions/{tripId} — operator writes, passengers with a booking on
+// the trip read; bookings gain an operator-only checkedIn/checkedInAt
+// update (QR boarding). Changes marked "Phase 5:" inline. NOT
+// emulator-tested (needs Java; runs in CI).
 // Changes marked "v2.6:" inline. NOT emulator-tested.
 //
 // (original header follows)
@@ -53,8 +59,14 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    // Phase 4 (Dec 2026): a phone-OTP user has no email, so email_verified
+    // can never be true for them. A phone sign-in counts as verified — the
+    // OTP itself is the verification. Operator signup stays email-only:
+    // operatorApplications create additionally requires email_verified.
     function verifiedUser() {
-      return signedIn() && request.auth.token.email_verified == true;
+      return signedIn()
+        && (request.auth.token.email_verified == true
+          || request.auth.token.firebase.sign_in_provider == 'phone');
     }
     function isOwner(uid) {
       return verifiedUser() && request.auth.uid == uid;
@@ -154,7 +166,12 @@ service cloud.firestore {
         'operatorReportedCollected', 'bookingTime', 'groupSize',
         'razorpayPaymentId', 'paymentMode', 'status',
         // v2.1: UTR reference for direct-UPI bookings; cash-collected flag.
-        'utr', 'cashCollected'
+        'utr', 'cashCollected',
+        // Phase 4 (Dec 2026): reschedule link — "" normally, the old booking
+        // id when this booking replaces a cancelled one. Required on EVERY
+        // new booking (hasAll), so the app always sends it (see
+        // buildBookingBase in App.jsx).
+        'rescheduledFrom'
       ];
     }
 
@@ -196,6 +213,7 @@ service cloud.firestore {
         && b.balanceStatus == 'PENDING'
         && b.operatorReportedCollected == false
         && b.cashCollected == false
+        && b.rescheduledFrom is string
         && (
           (b.paymentMode == 'RAZORPAY'
             && b.status == 'CONFIRMED'
@@ -491,7 +509,13 @@ service cloud.firestore {
       // app lowercases the form email before writing, while the auth token
       // keeps the case typed at sign-up, so the check could reject a real
       // application.
+      // Phase 4 (Dec 2026): email_verified is required instead — operator
+      // applications are only ever submitted after email verification
+      // (completeSignupAfterVerification in App.jsx), and a phone-OTP user
+      // has no verified email, so this keeps operator signup email-only
+      // now that verifiedUser() also accepts phone sign-ins.
       allow create: if isOwner(uid)
+        && request.auth.token.email_verified == true
         && request.resource.data.keys().hasOnly([
           'uid', 'fullName', 'email', 'phone', 'operatorProfile',
           'status', 'rejectionReason', 'createdAt', 'reviewedAt'
@@ -564,6 +588,45 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt'])
             && request.resource.data.cancelledAt is timestamp)
         );
+      allow delete: if false;
+    }
+
+    // Live GPS positions (Phase 5, 12 Dec 2026). One doc per trip:
+    // livePositions/{tripId}. Only the trip's operator may write it;
+    // reads are for the operator, admins, and verified passengers holding
+    // a booking on that trip (their uid is listed in passengerIds, which
+    // the operator app maintains while sharing). No list — a passenger
+    // must know the trip id to read its position.
+    match /livePositions/{tripId} {
+      allow get: if verifiedUser() && (
+        isAdmin()
+        || resource.data.operatorId == request.auth.uid
+        || ('passengerIds' in resource.data
+          && request.auth.uid in resource.data.passengerIds)
+      );
+      allow list: if false;
+      allow create, update: if verifiedUser()
+        && exists(/databases/$(database)/documents/trips/$(tripId))
+        && get(/databases/$(database)/documents/trips/$(tripId)).data.operatorId == request.auth.uid
+        && request.resource.data.operatorId == request.auth.uid
+        && request.resource.data.tripId == tripId
+        && request.resource.data.status in ['LIVE', 'STOPPED']
+        && request.resource.data.lat is number
+        && request.resource.data.lng is number
+        && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+        && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
+        && (!('speedKmph' in request.resource.data)
+          || request.resource.data.speedKmph is number
+          || request.resource.data.speedKmph == null)
+        && (!('heading' in request.resource.data)
+          || request.resource.data.heading is number
+          || request.resource.data.heading == null)
+        && request.resource.data.passengerIds is list
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.keys().hasOnly([
+          'tripId', 'operatorId', 'lat', 'lng', 'speedKmph', 'heading',
+          'status', 'passengerIds', 'updatedAt'
+        ]);
       allow delete: if false;
     }
 
@@ -658,12 +721,25 @@ service cloud.firestore {
           // as a confirmed one; its seat claims are released with it.
           && resource.data.status in ['CONFIRMED', 'PENDING_VERIFICATION']
           && request.resource.data.status == 'CANCELLED'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'refundAmount', 'cancelledAt', 'updatedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'refundAmount', 'cancelledAt', 'updatedAt', 'rescheduledTo'])
           && (!('refundAmount' in request.resource.data)
             || (request.resource.data.refundAmount is number
               && request.resource.data.refundAmount >= 0
               && request.resource.data.refundAmount <= resource.data.advancePaid))
+          && (!('rescheduledTo' in request.resource.data)
+            || request.resource.data.rescheduledTo is string)
           && (!('cancelledAt' in request.resource.data) || request.resource.data.cancelledAt is timestamp))
+        ||
+        // Phase 4 (Dec 2026): reschedule link on an ALREADY-cancelled
+        // booking. RescheduleFlow cancels first, then links the old booking
+        // to the new one in a second write — the branch above cannot match
+        // that write (its resource status is already CANCELLED), so this
+        // narrow branch allows only rescheduledTo + updatedAt, nothing else.
+        (resource.data.passengerId == request.auth.uid
+          && resource.data.status == 'CANCELLED'
+          && request.resource.data.status == 'CANCELLED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rescheduledTo', 'updatedAt'])
+          && request.resource.data.rescheduledTo is string)
         ||
         (resource.data.operatorId == request.auth.uid
           && resource.data.status == 'CONFIRMED'
@@ -700,6 +776,14 @@ service cloud.firestore {
           && resource.data.paymentMode == 'CASH'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cashCollected', 'updatedAt'])
           && request.resource.data.cashCollected == true)
+        ||
+        // Phase 5 (12 Dec 2026): QR boarding check-in — the operator marks
+        // their own CONFIRMED booking checked-in. Nothing else may change.
+        (resource.data.operatorId == request.auth.uid
+          && resource.data.status == 'CONFIRMED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checkedIn', 'checkedInAt', 'updatedAt'])
+          && request.resource.data.checkedIn == true
+          && request.resource.data.checkedInAt is timestamp)
         || isAdmin()
       );
       allow delete: if false;
