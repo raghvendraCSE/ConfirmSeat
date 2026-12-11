@@ -830,6 +830,8 @@ function App() {
   });
   const [activeLockTimer, setActiveLockTimer] = useState(null); // remaining seconds
   const [latestBooking, setLatestBooking] = useState(null);
+  // True while the ticket PDF is being rendered for download.
+  const [downloadingTicket, setDownloadingTicket] = useState(false);
   const [paymentSimState, setPaymentSimState] = useState("IDLE"); // IDLE, PROCESSING, SUCCESS, FAILED
   // Checkout payment mode: RAZORPAY (online), CASH (pay at boarding), or
   // UPI_MANUAL (pay the operator directly via UPI, operator confirms).
@@ -2010,6 +2012,41 @@ function App() {
   const showToast = (msg, type = "info") => {
     setToastMsg({ text: msg, type });
     setTimeout(() => setToastMsg(null), 4000);
+  };
+
+  // Download the full ticket as a PDF (11 Dec 2026 fix: the ticket had no
+  // real download — only Print, which printed the whole page, and a QR-only
+  // PNG). Renders the #print-ticket card with html2pdf.js (lazy-loaded so
+  // the main bundle stays small); falls back to window.print() if the
+  // library fails to load or render.
+  const downloadTicketPdf = async () => {
+    if (!latestBooking || downloadingTicket) return;
+    const el = document.getElementById("print-ticket");
+    if (!el) {
+      window.print();
+      return;
+    }
+    setDownloadingTicket(true);
+    showToast(t("success.downloadingTicket"), "info");
+    try {
+      const html2pdf = (await import("html2pdf.js")).default;
+      await html2pdf()
+        .set({
+          margin: 8,
+          filename: `${latestBooking.id}-ticket.pdf`,
+          image: { type: "jpeg", quality: 0.95 },
+          html2canvas: { scale: 2, useCORS: true },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+        })
+        .from(el)
+        .save();
+      showToast(t("success.ticketDownloaded"), "success");
+    } catch {
+      showToast(t("success.ticketDownloadFailed"), "warning");
+      window.print();
+    } finally {
+      setDownloadingTicket(false);
+    }
   };
 
   // Periodic Seat Lock Expiry Checker (toast is fired outside the state updater)
@@ -5974,7 +6011,10 @@ function App() {
             ========================================================================== */}
         {currentView === "SUCCESS" && latestBooking && (
           <div className="max-w-2xl mx-auto space-y-6">
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
+            <div
+              id="print-ticket"
+              className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden"
+            >
               {/* Top Success Banner */}
               <div
                 className={`${
@@ -6099,8 +6139,20 @@ function App() {
                   </p>
                 </div>
 
-                {/* Actions */}
-                <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                {/* Actions — hidden in print, only the ticket prints */}
+                <div className="no-print flex flex-col sm:flex-row gap-3 pt-2">
+                  <button
+                    onClick={downloadTicketPdf}
+                    disabled={downloadingTicket}
+                    className="flex-1 bg-[#008CFF] hover:bg-[#0072E6] disabled:opacity-60 text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
+                  >
+                    <i className="fa-solid fa-download"></i>
+                    <span>
+                      {downloadingTicket
+                        ? t("success.downloadingTicket")
+                        : t("success.downloadTicket")}
+                    </span>
+                  </button>
                   <button
                     onClick={() => window.print()}
                     className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"

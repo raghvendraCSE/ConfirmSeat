@@ -111,3 +111,21 @@
     .route-dot { animation: none !important; }
     .stop-card-img { transition: none !important; }
   }
+
+/* Ticket printing (11 Dec 2026): window.print() used to print the whole app
+   — header, nav and buttons included — because there was no print CSS.
+   Now only the #print-ticket card prints; buttons and everything else hide. */
+@media print {
+  body * { visibility: hidden !important; }
+  #print-ticket, #print-ticket * { visibility: visible !important; }
+  #print-ticket {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-shadow: none !important;
+    border: 1px solid #CBD5E1 !important;
+  }
+  .no-print { display: none !important; }
+  @page { margin: 12mm; }
+}
