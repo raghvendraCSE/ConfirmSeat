@@ -11,6 +11,9 @@ export const LEGAL_TABS = [
   { id: "terms-service", label: "Terms of Service" },
   { id: "privacy", label: "Privacy Policy" },
   { id: "disclaimer", label: "Disclaimer" },
+  // Phase 4 (Dec 2026): the tab renders <RefundPolicy /> in App.jsx, not a
+  // LegalDocContent doc — see the POLICIES view branch for "refund-policy".
+  { id: "refund-policy", label: "Refund Policy" },
 ];
 
 const DOCS = {

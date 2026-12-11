@@ -1,0 +1,247 @@
+// ConfirmSeats — Phone OTP login UI (Phase 4, Dec 2026).
+//
+// Standalone component: it only talks to src/lib/phoneAuth.js and reports
+// the signed-in user upward. It does NOT touch App.jsx state directly.
+// Mount it in the AUTH view next to the email login (see
+// PHASE4-INTEGRATION.md for the exact anchor).
+//
+// Props:
+//   onSuccess(userCredential) — called after OTP verify + profile check.
+//   onUseEmail()              — "Use email instead" link.
+//   initialPhone?             — optional prefilled 10-digit number.
+//
+// Flow: phone number (+91) -> "Send OTP" -> 6-digit code -> "Verify".
+// Resend has a 30s cooldown. The invisible reCAPTCHA container must be
+// present in the DOM, so it is rendered here (empty div).
+
+import { useEffect, useRef, useState } from "react";
+import {
+  PHONE_AUTH_CONTAINER_ID,
+  clearRecaptcha,
+  ensurePhoneUserProfile,
+  friendlyPhoneAuthError,
+  normalizePhoneNumber,
+  startPhoneLogin,
+  verifyOtp,
+} from "../lib/phoneAuth.js";
+
+const RESEND_COOLDOWN_SECONDS = 30;
+
+export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "" }) {
+  const [step, setStep] = useState("phone"); // "phone" | "otp" | "done"
+  const [phone, setPhone] = useState(initialPhone);
+  const [otp, setOtp] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [profileNote, setProfileNote] = useState("");
+  const confirmationRef = useRef(null);
+  const timerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+      clearRecaptcha();
+    };
+  }, []);
+
+  const startCooldown = () => {
+    setCooldown(RESEND_COOLDOWN_SECONDS);
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = setInterval(() => {
+      setCooldown((prev) => {
+        if (prev <= 1) {
+          clearInterval(timerRef.current);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  };
+
+  const handleSendOtp = async (event) => {
+    event?.preventDefault();
+    setError("");
+    if (!normalizePhoneNumber(phone)) {
+      setError("Enter a valid 10-digit mobile number.");
+      return;
+    }
+    setBusy(true);
+    try {
+      confirmationRef.current = await startPhoneLogin(phone);
+      setStep("otp");
+      setOtp("");
+      startCooldown();
+    } catch (err) {
+      console.error("Could not send OTP:", err);
+      setError(friendlyPhoneAuthError(err));
+      clearRecaptcha();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (event) => {
+    event?.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      const credential = await verifyOtp(confirmationRef.current, otp);
+      const profile = await ensurePhoneUserProfile(credential.user);
+      if (!profile.alreadyExisted && !profile.profileCreated) {
+        // Login succeeded; only the profile write failed (rules not yet
+        // updated for phone users). The app should prompt for name/email.
+        setProfileNote(
+          "Signed in. Please complete your name and email in your profile before booking.",
+        );
+      }
+      setStep("done");
+      onSuccess?.(credential);
+    } catch (err) {
+      console.error("OTP verification failed:", err);
+      setError(friendlyPhoneAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4" aria-live="polite">
+      {/* Invisible reCAPTCHA mount point — must stay in the DOM. */}
+      <div id={PHONE_AUTH_CONTAINER_ID} />
+
+      {step === "phone" && (
+        <form onSubmit={handleSendOtp} className="space-y-4">
+          <div>
+            <label
+              htmlFor="phone-login-number"
+              className="block text-xs font-bold text-slate-600 mb-1.5"
+            >
+              Mobile number
+            </label>
+            <div className="flex rounded-xl border border-slate-300 overflow-hidden focus-within:border-brand-teal focus-within:ring-2 focus-within:ring-teal-100">
+              <span className="px-3 py-3 bg-slate-50 text-sm font-bold text-slate-600 border-r border-slate-300">
+                +91
+              </span>
+              <input
+                id="phone-login-number"
+                type="tel"
+                inputMode="numeric"
+                autoComplete="tel-national"
+                placeholder="98765 43210"
+                value={phone}
+                onChange={(e) =>
+                  setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
+                }
+                className="flex-1 px-3 py-3 text-sm outline-none"
+              />
+            </div>
+            <p className="text-xs text-slate-500 mt-1.5">
+              We will send a 6-digit code by SMS. Standard SMS charges may
+              apply.
+            </p>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs p-3"
+            >
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy || phone.replace(/\D/g, "").length !== 10}
+            className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm"
+          >
+            {busy ? "Sending code…" : "Send OTP"}
+          </button>
+        </form>
+      )}
+
+      {step === "otp" && (
+        <form onSubmit={handleVerifyOtp} className="space-y-4">
+          <p className="text-sm text-slate-600">
+            Code sent to <strong>+91 {phone.replace(/\D/g, "")}</strong>.{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setStep("phone");
+                setError("");
+              }}
+              className="font-bold text-brand-teal hover:underline"
+            >
+              Change number
+            </button>
+          </p>
+
+          <div>
+            <label
+              htmlFor="phone-login-otp"
+              className="block text-xs font-bold text-slate-600 mb-1.5"
+            >
+              6-digit code
+            </label>
+            <input
+              id="phone-login-otp"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="123456"
+              value={otp}
+              onChange={(e) =>
+                setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+              }
+              className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm tracking-[0.3em] text-center outline-none focus:border-brand-teal focus:ring-2 focus:ring-teal-100"
+            />
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs p-3"
+            >
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy || otp.replace(/\D/g, "").length !== 6}
+            className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm"
+          >
+            {busy ? "Verifying…" : "Verify & sign in"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSendOtp}
+            disabled={busy || cooldown > 0}
+            className="w-full text-xs font-bold text-brand-teal hover:underline disabled:opacity-60 disabled:no-underline"
+          >
+            {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
+          </button>
+        </form>
+      )}
+
+      {step === "done" && profileNote && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-xs p-3"
+        >
+          {profileNote}
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={onUseEmail}
+        className="w-full text-xs font-bold text-slate-500 hover:text-brand-teal"
+      >
+        Use email instead
+      </button>
+    </div>
+  );
+}
