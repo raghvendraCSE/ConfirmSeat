@@ -42,6 +42,8 @@ export default function TrackBus({ trips, preselectTrip, onBack, t }) {
   const [selectedTrip, setSelectedTrip] = useState(preselectTrip || null);
   const [position, setPosition] = useState(null);
   const [mapReady, setMapReady] = useState(false);
+  const [mapFailed, setMapFailed] = useState(false);
+  const [mapRetry, setMapRetry] = useState(0);
   const [liveGps, setLiveGps] = useState(false);
 
   useEffect(() => {
@@ -57,13 +59,15 @@ export default function TrackBus({ trips, preselectTrip, onBack, t }) {
   useEffect(() => {
     if (!selectedTrip || !mapElRef.current) return;
     ensureLeaflet();
+    setMapFailed(false);
     let cancelled = false;
     let tries = 0;
     const init = () => {
       if (cancelled) return;
       if (!window.L) {
         tries += 1;
-        if (tries < 25) setTimeout(init, 200); // wait up to ~5s for CDN
+        if (tries < 60) setTimeout(init, 200); // wait up to ~12s for CDN
+        else setMapFailed(true);
         return;
       }
       const L = window.L;
@@ -118,7 +122,7 @@ export default function TrackBus({ trips, preselectTrip, onBack, t }) {
         setMapReady(false);
       }
     };
-  }, [selectedTrip]);
+  }, [selectedTrip, mapRetry]);
 
   // Update the bus position every 5 seconds (live GPS when available, else demo).
   useEffect(() => {
@@ -291,12 +295,30 @@ export default function TrackBus({ trips, preselectTrip, onBack, t }) {
           <div
             ref={mapElRef}
             className="w-full rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
-            style={{ height: 420, background: "#EAF4FF", zIndex: 0 }}
+            style={{ height: "50dvh", background: "#EAF4FF", zIndex: 0 }}
           />
-          {!mapReady && (
+          {!mapReady && !mapFailed && (
             <p className="text-xs text-slate-400 text-center -mt-2">
               {t ? t("track.mapLoading") : "Loading map…"}
             </p>
+          )}
+          {mapFailed && (
+            <div className="text-center -mt-2 space-y-2">
+              <p className="text-xs text-rose-600 font-semibold">
+                {t
+                  ? t("track.mapFailed")
+                  : "Map could not load. Check your connection and try again."}
+              </p>
+              <button
+                onClick={() => {
+                  setMapFailed(false);
+                  setMapRetry((r) => r + 1);
+                }}
+                className="text-xs font-bold text-white bg-[#008CFF] hover:bg-[#0072E6] px-4 py-2 rounded-lg"
+              >
+                {t ? t("track.mapRetry") : "Retry map"}
+              </button>
+            </div>
           )}
         </div>
       )}

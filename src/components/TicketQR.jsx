@@ -103,7 +103,7 @@ export default function TicketQR({ booking, size = 200, t }) {
         ) : (
           <canvas ref={canvasRef} width={size} height={size} />
         )}
-        <div className="text-[9px] font-mono text-slate-400 mt-1 text-center">
+        <div className="text-xs font-mono text-slate-400 mt-1 text-center">
           {t ? t("ticket.qrTitle") : "Conductor Scan"}
         </div>
       </div>
@@ -166,7 +166,7 @@ export function UpiQr({ upiString, upiId, size = 200 }) {
         ) : (
           <canvas ref={canvasRef} width={size} height={size} />
         )}
-        <div className="text-[11px] font-mono font-bold text-slate-700 mt-1 text-center break-all">
+        <div className="text-xs font-mono font-bold text-slate-700 mt-1 text-center break-all">
           {upiId}
         </div>
       </div>
