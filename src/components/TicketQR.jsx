@@ -1,4 +1,4 @@
-// ConfirmSeat — real QR-code ticket (qrcode package, MIT).
+// ConfirmSeats — real QR-code ticket (qrcode package, MIT).
 // The QR encodes real booking data so a conductor can verify the ticket:
 // booking id, route, date, seats, passenger and fare. Download saves the QR
 // as a PNG; Share uses the Web Share API with a clipboard fallback.
@@ -8,7 +8,7 @@ import QRCode from "qrcode";
 export function ticketQrPayload(booking) {
   return JSON.stringify({
     v: 1,
-    app: "ConfirmSeat",
+    app: "ConfirmSeats",
     id: booking.id,
     route: `${booking.originId}->${booking.destinationId}`,
     date: booking.bookingTime,
@@ -73,12 +73,12 @@ export default function TicketQR({ booking, size = 200, t }) {
 
   const shareTicket = async () => {
     const text =
-      `ConfirmSeat ticket ${booking.id} — ${booking.originId} to ` +
+      `ConfirmSeats ticket ${booking.id} — ${booking.originId} to ` +
       `${booking.destinationId}, seats ${booking.seats.join(", ")}, ` +
       `passenger ${booking.passengerName}.`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: "ConfirmSeat Ticket", text });
+        await navigator.share({ title: "ConfirmSeats Ticket", text });
         return;
       } catch {
         return; // user dismissed the share sheet

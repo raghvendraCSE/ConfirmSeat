@@ -1,4 +1,4 @@
-// ConfirmSeat — Track Bus screen (Leaflet + OpenStreetMap, free, no key).
+// ConfirmSeats — Track Bus screen (Leaflet + OpenStreetMap, free, no key).
 // Leaflet is lazy-loaded from the unpkg CDN the first time this screen
 // opens (keeps the first paint fast); this component waits for window.L
 // before creating the map. The bus position comes from

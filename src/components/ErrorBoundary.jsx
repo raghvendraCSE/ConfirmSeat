@@ -1,0 +1,54 @@
+import React from "react";
+
+// Error boundary (12 Dec 2026): the app previously had NO error boundary,
+// so a single bad Firestore record (e.g. a booking without a seats array)
+// crashing one view unmounted the whole React tree into a blank white
+// screen — seen after Operator login. This boundary catches render errors,
+// shows a recovery screen instead of white, and logs the error to the
+// console so the cause can be diagnosed.
+export default class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error, info) {
+    console.error("ConfirmSeats render error:", error, info);
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F4F8FB] p-6">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 max-w-md w-full text-center space-y-3">
+          <div className="text-lg font-extrabold text-[#0B2A4A]">
+            Confirm Seats
+          </div>
+          <p className="font-bold text-slate-800">
+            Something went wrong while opening this page.
+          </p>
+          <p className="text-sm text-slate-500">
+            Your booking and account are safe. Please reload the page to
+            continue.
+          </p>
+          {this.state.error ? (
+            <p className="text-xs text-slate-400 break-words">
+              {String(this.state.error.message || this.state.error)}
+            </p>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="bg-[#008CFF] hover:bg-[#0066CC] text-white font-bold text-sm px-5 py-3 rounded-xl shadow-md w-full"
+          >
+            Reload page
+          </button>
+        </div>
+      </div>
+    );
+  }
+}

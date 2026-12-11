@@ -1,6 +1,6 @@
 import React from "react";
 
-// Legal documents for ConfirmSeat — shown in the Policies view and linked
+// Legal documents for ConfirmSeats — shown in the Policies view and linked
 // from the MakeMyTrip-style consent line on the sign-up / log-in screen.
 // English only, matching the Expressway Regulations page. Last updated
 // 11 December 2026.
@@ -17,11 +17,11 @@ const DOCS = {
   "terms-use": {
     title: "Terms of Use",
     intro:
-      "These Terms of Use govern your access to and use of the ConfirmSeat website and app (the “Service”). By creating an account, signing in, or using the Service, you agree to these terms. If you do not agree, please do not use the Service.",
+      "These Terms of Use govern your access to and use of the ConfirmSeats website and app (the “Service”). By creating an account, signing in, or using the Service, you agree to these terms. If you do not agree, please do not use the Service.",
     sections: [
       [
-        "What ConfirmSeat is",
-        "ConfirmSeat is a booking platform that connects passengers with independent, verified bus and van operators running scheduled trips on the Purvanchal Expressway between Lucknow and Ghazipur. ConfirmSeat is a technology intermediary — it does not own or operate any vehicle, and it is not the transport operator for your journey.",
+        "What ConfirmSeats is",
+        "ConfirmSeats is a booking platform that connects passengers with independent, verified bus and van operators running scheduled trips on the Purvanchal Expressway between Lucknow and Ghazipur. ConfirmSeats is a technology intermediary — it does not own or operate any vehicle, and it is not the transport operator for your journey.",
       ],
       [
         "Your account",
@@ -37,7 +37,7 @@ const DOCS = {
       ],
       [
         "Content and intellectual property",
-        "The ConfirmSeat name, logo, design and content of the Service belong to ConfirmSeat and may not be copied or reproduced without permission. Content you submit (such as ratings or support messages) may be used by us to run and improve the Service.",
+        "The ConfirmSeats name, logo, design and content of the Service belong to ConfirmSeats and may not be copied or reproduced without permission. Content you submit (such as ratings or support messages) may be used by us to run and improve the Service.",
       ],
       [
         "Availability",
@@ -45,7 +45,7 @@ const DOCS = {
       ],
       [
         "Liability",
-        "To the extent permitted by law, ConfirmSeat's total liability for any claim relating to the Service is limited to the amount you paid for the affected booking. Nothing in these terms limits liability that cannot be limited under Indian law.",
+        "To the extent permitted by law, ConfirmSeats' total liability for any claim relating to the Service is limited to the amount you paid for the affected booking. Nothing in these terms limits liability that cannot be limited under Indian law.",
       ],
       [
         "Changes to these terms",
@@ -68,7 +68,7 @@ const DOCS = {
     sections: [
       [
         "The service",
-        "ConfirmSeat lets you search scheduled passenger vehicles, reserve seats, hold seats while you complete a booking, pay the advance online or at boarding, track your trip, and rate completed trips. Seat availability and trip details are published by the operator and shown to you before you book.",
+        "ConfirmSeats lets you search scheduled passenger vehicles, reserve seats, hold seats while you complete a booking, pay the advance online or at boarding, track your trip, and rate completed trips. Seat availability and trip details are published by the operator and shown to you before you book.",
       ],
       [
         "Fares and the ₹20 advance",
@@ -108,14 +108,14 @@ const DOCS = {
       ],
       [
         "Our role",
-        "ConfirmSeat is an intermediary. Operators are independent businesses, and the journey itself is provided by the operator. Beyond the refund set out above, ConfirmSeat is not liable for delays, vehicle condition, or the operator's conduct.",
+        "ConfirmSeats is an intermediary. Operators are independent businesses, and the journey itself is provided by the operator. Beyond the refund set out above, ConfirmSeats is not liable for delays, vehicle condition, or the operator's conduct.",
       ],
     ],
   },
   privacy: {
     title: "Privacy Policy",
     intro:
-      "This policy explains what personal information ConfirmSeat collects, how it is used, what is shared, and the choices you have. By using the Service you agree to this policy.",
+      "This policy explains what personal information ConfirmSeats collects, how it is used, what is shared, and the choices you have. By using the Service you agree to this policy.",
     sections: [
       [
         "What we collect",
@@ -135,7 +135,7 @@ const DOCS = {
       ],
       [
         "Storage and security",
-        "Data is stored with Firebase (Google Cloud) and protected by access controls. Passwords are never stored in plain text. Access to your data inside ConfirmSeat is limited to what is needed to run the Service and support you.",
+        "Data is stored with Firebase (Google Cloud) and protected by access controls. Passwords are never stored in plain text. Access to your data inside ConfirmSeats is limited to what is needed to run the Service and support you.",
       ],
       [
         "How long we keep it",
@@ -162,15 +162,15 @@ const DOCS = {
   disclaimer: {
     title: "Disclaimer",
     intro:
-      "Please read this disclaimer carefully. It explains the limits of what ConfirmSeat provides and is responsible for.",
+      "Please read this disclaimer carefully. It explains the limits of what ConfirmSeats provides and is responsible for.",
     sections: [
       [
-        "ConfirmSeat is an intermediary",
-        "ConfirmSeat is a technology platform that connects passengers with independent bus and van operators. It does not own, operate or control any vehicle, driver or conductor. The journey itself is provided by the operator, not by ConfirmSeat.",
+        "ConfirmSeats is an intermediary",
+        "ConfirmSeats is a technology platform that connects passengers with independent bus and van operators. It does not own, operate or control any vehicle, driver or conductor. The journey itself is provided by the operator, not by ConfirmSeats.",
       ],
       [
         "Accuracy of trip information",
-        "Trip timings, routes, fares, seat availability and vehicle details are published by the operator and displayed as given. ConfirmSeat cannot guarantee that this information is complete, current or error-free, and the operator may change it.",
+        "Trip timings, routes, fares, seat availability and vehicle details are published by the operator and displayed as given. ConfirmSeats cannot guarantee that this information is complete, current or error-free, and the operator may change it.",
       ],
       [
         "Track Bus is an estimate",
@@ -182,19 +182,19 @@ const DOCS = {
       ],
       [
         "Travel at your own risk",
-        "Travel is at your own risk. Follow the operator's safety instructions, board only at authorised stops, and keep your belongings safe. ConfirmSeat is not responsible for loss, injury or delay arising from the journey itself.",
+        "Travel is at your own risk. Follow the operator's safety instructions, board only at authorised stops, and keep your belongings safe. ConfirmSeats is not responsible for loss, injury or delay arising from the journey itself.",
       ],
       [
         "Payments to operators",
-        "Cash and UPI payments are made directly to the operator. Before paying by UPI, always confirm the operator's UPI ID shown on your ticket. ConfirmSeat is not responsible for payments made to a wrong UPI ID.",
+        "Cash and UPI payments are made directly to the operator. Before paying by UPI, always confirm the operator's UPI ID shown on your ticket. ConfirmSeats is not responsible for payments made to a wrong UPI ID.",
       ],
       [
         "Limit of liability",
-        "To the extent permitted by law, ConfirmSeat's liability for any booking is limited to the advance paid for that booking. ConfirmSeat is not liable for indirect or consequential losses, including missed connections or onward travel.",
+        "To the extent permitted by law, ConfirmSeats' liability for any booking is limited to the advance paid for that booking. ConfirmSeats is not liable for indirect or consequential losses, including missed connections or onward travel.",
       ],
       [
         "Third-party content",
-        "Content, links or information provided by operators or other third parties are their responsibility, not ConfirmSeat's.",
+        "Content, links or information provided by operators or other third parties are their responsibility, not ConfirmSeats'.",
       ],
     ],
   },
