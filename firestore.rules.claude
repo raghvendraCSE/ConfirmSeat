@@ -1,0 +1,324 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
+    }
+    function isApprovedOperator() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/operatorApplications/$(request.auth.uid))
+        && get(/databases/$(database)/documents/operatorApplications/$(request.auth.uid)).data.status == 'APPROVED';
+    }
+    // An operator is active only while operatorStatus/{id}.activeUntil is in
+    // the future. No operatorStatus document means NOT active. A trip with no
+    // operator at all (admin-created) is not gated.
+    function operatorIsActive(operatorId) {
+      return operatorId == ''
+        || (exists(/databases/$(database)/documents/operatorStatus/$(operatorId))
+            && get(/databases/$(database)/documents/operatorStatus/$(operatorId)).data.activeUntil > request.time.toMillis());
+    }
+    function isPaymentId(value) {
+      return value is string && value.matches('pay_[A-Za-z0-9]+');
+    }
+
+    match /admins/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if false; // Bootstrap/manage admins manually in Firebase Console.
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly([
+          'fullName', 'email', 'phone', 'photoURL', 'profilePhoto',
+          'updatedAt', 'createdAt', 'legacyImportedAt'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    match /operatorApplications/{uid} {
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.status == 'PENDING';
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'rejectionReason', 'reviewedAt', 'reviewedBy'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    // Public activation status. Passengers read it to filter trips; users/{uid}
+    // stays private. An operator may only publish a recharge: activeUntil must
+    // land within the next 24 hours and a Razorpay payment id must be present.
+    // (The payment id is a client-supplied string, not server verification.)
+    match /operatorStatus/{operatorId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && request.auth.uid == operatorId
+        && isApprovedOperator()
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'activeUntil', 'businessName', 'razorpayPaymentId', 'updatedAt'
+        ])
+        && request.resource.data.operatorId == operatorId
+        && request.resource.data.activeUntil is int
+        && request.resource.data.activeUntil > request.time.toMillis()
+        && request.resource.data.activeUntil <= request.time.toMillis() + 86400000 + 300000
+        && isPaymentId(request.resource.data.razorpayPaymentId);
+      allow delete: if isAdmin();
+    }
+
+    match /trips/{tripId} {
+      allow read: if signedIn();
+      allow create: if isAdmin() || (
+        isApprovedOperator() && request.resource.data.operatorId == request.auth.uid
+      );
+      // Operators may only change trips they already own.
+      allow update: if isAdmin() || (
+        isApprovedOperator()
+        && resource.data.operatorId == request.auth.uid
+        && request.resource.data.operatorId == request.auth.uid
+      );
+      allow delete: if isAdmin() || (isApprovedOperator() && resource.data.operatorId == request.auth.uid);
+    }
+
+    // vehicles/{id} is readable by every signed-in user (trip search needs it),
+    // so it must not hold RC owner / permit numbers. Those fields live in
+    // vehicleDocuments/{id}. Existing documents that still carry them must be
+    // moved with moveLegacyVehicleSecrets() (cloudData.js), run once by an admin.
+    match /vehicles/{vehicleId} {
+      allow read: if signedIn();
+      allow create: if isAdmin() || (
+        isApprovedOperator()
+        && request.resource.data.operatorId == request.auth.uid
+        && request.resource.data.get('id', vehicleId) == vehicleId
+        && request.resource.data.status == 'PENDING'
+        && !request.resource.data.keys().hasAny(['rcOwner', 'permitNo', 'permitValidUpto', 'fitnessValidUpto', 'insuranceValidUpto'])
+      );
+      allow update: if isAdmin() || (
+        isApprovedOperator()
+        && resource.data.operatorId == request.auth.uid
+        && request.resource.data.operatorId == request.auth.uid
+        && request.resource.data.get('id', vehicleId) == vehicleId
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'status', 'documents', 'approvedCapacity',
+          'rcOwner', 'permitNo', 'permitValidUpto', 'fitnessValidUpto', 'insuranceValidUpto'
+        ])
+      );
+      allow delete: if isAdmin() || (isApprovedOperator() && resource.data.operatorId == request.auth.uid);
+    }
+
+    match /vehicleDocuments/{vehicleId} {
+      allow read: if signedIn() && (resource.data.operatorId == request.auth.uid || isAdmin());
+      allow create: if isAdmin() || (
+        isApprovedOperator()
+        && request.resource.data.operatorId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'rcOwner', 'permitNo', 'permitValidUpto',
+          'fitnessValidUpto', 'insuranceValidUpto', 'updatedAt'
+        ])
+      );
+      allow update: if isAdmin() || (
+        isApprovedOperator()
+        && resource.data.operatorId == request.auth.uid
+        && request.resource.data.operatorId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'rcOwner', 'permitNo', 'permitValidUpto',
+          'fitnessValidUpto', 'insuranceValidUpto', 'updatedAt'
+        ])
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ---- Bookings -------------------------------------------------------
+    // Keep this list identical to BOOKING_CREATE_FIELDS in lib/cloudData.js.
+    function bookingFields() {
+      return [
+        'passengerId', 'operatorId', 'tripId', 'vehicleId', 'passengerName',
+        'passengerPhone', 'passengerEmail', 'seats', 'originId', 'destinationId',
+        'originSeq', 'destSeq', 'totalFare', 'advancePaid', 'balanceDue',
+        'paymentStatus', 'balanceStatus', 'balanceMethod',
+        'operatorReportedCollected', 'bookingTime', 'groupSize',
+        'razorpayPaymentId', 'paymentMode', 'status'
+      ];
+    }
+
+    // A booking can only be created together with its seat claims (same
+    // transaction / batch): seatMaps/{tripId} must, AFTER the write, hold this
+    // booking's first and last seat-segment keys.
+    function validBookingCreate(bookingId) {
+      let b = request.resource.data;
+      let trip = get(/databases/$(database)/documents/trips/$(b.tripId)).data;
+      let seatMap = getAfter(/databases/$(database)/documents/seatMaps/$(b.tripId)).data;
+      let firstKey = string(b.seats[0]) + '_' + string(b.originSeq);
+      let lastKey = string(b.seats[b.seats.size() - 1]) + '_' + string(b.destSeq - 1);
+      return signedIn()
+        && b.passengerId == request.auth.uid
+        && b.keys().hasAll(bookingFields())
+        && b.keys().hasOnly(bookingFields().concat(['updatedAt']))
+        && b.seats is list
+        && b.seats.size() > 0
+        && b.seats.size() <= 12
+        && b.seats.toSet().size() == b.seats.size()
+        && b.originSeq is int
+        && b.destSeq is int
+        && b.destSeq > b.originSeq
+        && b.groupSize == b.seats.size()
+        && b.advancePaid == 20 * b.seats.size()
+        && b.totalFare is number
+        && b.totalFare >= b.advancePaid
+        && b.balanceDue == b.totalFare - b.advancePaid
+        && b.status == 'CONFIRMED'
+        && b.paymentStatus == 'ADVANCE_PAID'
+        && b.balanceStatus == 'PENDING'
+        && b.operatorReportedCollected == false
+        && b.paymentMode == 'RAZORPAY'
+        && isPaymentId(b.razorpayPaymentId)
+        && trip.status == 'SCHEDULED'
+        && trip.get('operatorId', '') == b.operatorId
+        && trip.get('vehicleId', '') == b.vehicleId
+        && operatorIsActive(b.operatorId)
+        && seatMap.lastBookingId == bookingId
+        && seatMap.claims[firstKey] == bookingId
+        && seatMap.claims[lastKey] == bookingId;
+    }
+
+    function passengerBookingUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return resource.data.passengerId == request.auth.uid
+        && request.resource.data.passengerId == request.auth.uid
+        && changed.hasOnly(['status', 'refundAmount', 'updatedAt'])
+        && (!changed.hasAny(['status'])
+            || (resource.data.status == 'CONFIRMED' && request.resource.data.status == 'CANCELLED'))
+        && (!changed.hasAny(['refundAmount'])
+            || (request.resource.data.refundAmount is number
+                && request.resource.data.refundAmount >= 0
+                && request.resource.data.refundAmount <= resource.data.advancePaid));
+    }
+
+    match /bookings/{bookingId} {
+      allow create: if validBookingCreate(bookingId);
+      allow read: if signedIn() && (
+        resource.data.passengerId == request.auth.uid ||
+        resource.data.operatorId == request.auth.uid || isAdmin()
+      );
+      allow update: if signedIn() && (
+        isAdmin() ||
+        passengerBookingUpdate() ||
+        (resource.data.operatorId == request.auth.uid
+          && request.resource.data.operatorId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'balanceStatus', 'operatorReportedCollected', 'balanceCollectedAt', 'updatedAt'
+          ]))
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ---- Seat claims (confirmed bookings) -------------------------------
+    // seatMaps/{tripId}.claims is a map "<seat>_<segmentUnit>" -> bookingId.
+    // Keys can only be ADDED (together with a NEW booking owned by the caller,
+    // exactly seats x segments of them) or REMOVED (together with that same
+    // booking turning CONFIRMED -> CANCELLED). An existing key can never be
+    // overwritten, which is what prevents two bookings on the same seat and
+    // overlapping segment.
+    //
+    // Limit: Rules cannot loop, so the rule checks the exact COUNT of keys plus
+    // the first and last key of the booking rather than every key. An honest
+    // client is fully protected; a hand-crafted client could still skip middle
+    // keys. Full enforcement needs a server-side booking function.
+    function claimsBefore() {
+      return resource == null ? {} : resource.data.get('claims', {});
+    }
+    function validSeatMapWrite(tripId) {
+      let after = request.resource.data;
+      let bookingPath = /databases/$(database)/documents/bookings/$(after.lastBookingId);
+      let bk = getAfter(bookingPath).data;
+      let delta = after.claims.diff(claimsBefore());
+      let expected = bk.seats.size() * (bk.destSeq - bk.originSeq);
+      let firstKey = string(bk.seats[0]) + '_' + string(bk.originSeq);
+      let lastKey = string(bk.seats[bk.seats.size() - 1]) + '_' + string(bk.destSeq - 1);
+      return signedIn()
+        && after.keys().hasOnly(['tripId', 'claims', 'lastBookingId', 'updatedAt'])
+        && after.tripId == tripId
+        && bk.tripId == tripId
+        && bk.passengerId == request.auth.uid
+        && (
+          (
+            !exists(bookingPath)
+            && bk.status == 'CONFIRMED'
+            && delta.affectedKeys() == delta.addedKeys()
+            && delta.addedKeys().size() == expected
+            && after.claims[firstKey] == after.lastBookingId
+            && after.claims[lastKey] == after.lastBookingId
+          ) || (
+            exists(bookingPath)
+            && get(bookingPath).data.status == 'CONFIRMED'
+            && bk.status == 'CANCELLED'
+            && delta.affectedKeys() == delta.removedKeys()
+            && delta.removedKeys().size() == expected
+            && claimsBefore()[firstKey] == after.lastBookingId
+            && claimsBefore()[lastKey] == after.lastBookingId
+          )
+        );
+    }
+
+    match /seatMaps/{tripId} {
+      allow read: if signedIn();
+      allow create, update: if validSeatMapWrite(tripId);
+      allow delete: if false;
+    }
+
+    // ---- Temporary seat holds (10 minutes) ------------------------------
+    // seatLocks/{tripId}.holds is a map keyed by the holder's uid, so a user
+    // can only add, replace or remove THEIR OWN entry. Holds are advisory;
+    // confirmed seats are protected by seatMaps above.
+    match /seatLocks/{tripId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['tripId', 'holds', 'updatedAt'])
+        && request.resource.data.tripId == tripId
+        && request.resource.data.holds.diff(
+             resource == null ? {} : resource.data.get('holds', {})
+           ).affectedKeys().hasOnly([request.auth.uid])
+        && (
+          !(request.auth.uid in request.resource.data.holds)
+          || (
+            request.resource.data.holds[request.auth.uid].userId == request.auth.uid
+            && request.resource.data.holds[request.auth.uid].tripId == tripId
+            && request.resource.data.holds[request.auth.uid].expiresAt is int
+            && request.resource.data.holds[request.auth.uid].expiresAt <= request.time.toMillis() + 660000
+            && request.resource.data.holds[request.auth.uid].seats is list
+            && request.resource.data.holds[request.auth.uid].seats.size() > 0
+            && request.resource.data.holds[request.auth.uid].seats.size() <= 12
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /userSettings/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /supportTickets/{ticketId} {
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /sosIncidents/{incidentId} {
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

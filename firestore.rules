@@ -33,6 +33,13 @@ rules_version = '2';
 // Nothing existing was changed or loosened. Changes marked "v2.5:" inline.
 // NOT emulator-tested.
 //
+// Guest seat map + vehicle snapshots (11 Dec 2026, v2.6): seatMaps list/get
+// is public for guests (claims hold only bookingIds, no PII); approved
+// vehicles are snapshots (operator edits only while PENDING); trip create
+// must reference an APPROVED vehicle owned by the operator with matching
+// regNo; trips can be cancelled via status (SCHEDULED -> CANCELLED).
+// Changes marked "v2.6:" inline. NOT emulator-tested.
+//
 // (original header follows)
 // ConfirmSeat — MERGED Firestore rules (9 Dec 2026).
 // Base: repo's firestore.rules (104 lines, Raghvendra's candidate).
@@ -502,20 +509,31 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Public trip fields only. Reads use plain signedIn() (not verifiedUser):
-    // the app's trips listener is unfiltered and runs for every signed-in
-    // user, including phone-auth users who have no verified email.
+    // Public trip fields only (no phone, email or UPI on a trip doc).
+    // list is public so guests can browse before signing in; get stays
+    // signed-in (booking, rating and tracking all need an account).
     // NOTE: create allows non-SCHEDULED statuses only for legacy imports
     // (legacyImportedAt present) — old trips already in progress/completed
     // must be importable.
     match /trips/{tripId} {
-      allow get, list: if signedIn();
+      allow list: if true;
+      allow get: if signedIn();
       allow create: if isApprovedOperator()
         && request.resource.data.operatorId == request.auth.uid
         && request.resource.data.id == tripId
         && (request.resource.data.status == 'SCHEDULED'
           || (('legacyImportedAt' in request.resource.data)
             && request.resource.data.status in ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED']))
+        // v2.6 (11 Dec 2026, P0 #6 — approved vehicles are snapshots): a
+        // new trip must reference an APPROVED vehicle owned by the operator,
+        // with the regNo matching the trip doc. Legacy imports are exempt
+        // (their vehicles arrive PENDING and are re-reviewed).
+        && (('legacyImportedAt' in request.resource.data)
+          || (
+            get(/databases/$(database)/documents/vehicles/$(request.resource.data.vehicleId)).data.status == 'APPROVED'
+            && get(/databases/$(database)/documents/vehicles/$(request.resource.data.vehicleId)).data.operatorId == request.auth.uid
+            && get(/databases/$(database)/documents/vehicles/$(request.resource.data.vehicleId)).data.regNo == request.resource.data.regNo
+          ))
         && request.resource.data.keys().hasOnly([
           'id', 'vehicleId', 'operatorId', 'operatorName', 'vehicleModel', 'regNo',
           'originId', 'destinationId', 'departureTime', 'estimatedArrivalTime',
@@ -537,6 +555,14 @@ service cloud.firestore {
             && request.resource.data.status == 'COMPLETED'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt'])
             && request.resource.data.completedAt is timestamp)
+          ||
+          // v2.6 (P0 #6): Cancel — SCHEDULED -> CANCELLED. Trips are
+          // immutable: only the status (plus cancelledAt) may change, and
+          // the doc is never deleted; operators cancel via the status field.
+          (resource.data.status == 'SCHEDULED'
+            && request.resource.data.status == 'CANCELLED'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt'])
+            && request.resource.data.cancelledAt is timestamp)
         );
       allow delete: if false;
     }
@@ -553,7 +579,11 @@ service cloud.firestore {
     // arrive already APPROVED or REJECTED (that was a self-approval hole:
     // anyone could approve their own vehicle by importing it).
     match /vehicles/{vehicleId} {
-      allow get, list: if signedIn();
+      // Vehicle docs carry no PII or payment data (reg, model, capacity,
+      // verification status only), so list is public for guest search.
+      // get stays signed-in (operator/admin flows).
+      allow list: if true;
+      allow get: if signedIn();
       allow create: if isApprovedOperator()
         && request.resource.data.operatorId == request.auth.uid
         && request.resource.data.id == vehicleId
@@ -572,8 +602,14 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'documents'])
         && request.resource.data.status in ['APPROVED', 'REJECTED']
         && request.resource.data.documents is map;
+      // v2.6 (11 Dec 2026, P0 #6 — approved vehicles are snapshots): the
+      // operator may edit their vehicle ONLY while it is still PENDING.
+      // Once APPROVED (or REJECTED) no operator edit is possible — a change
+      // means submitting a new vehicle for review. (Admins may still change
+      // status/documents via the rule above; rcVerification via its own rule.)
       allow update: if isApprovedOperator()
         && resource.data.operatorId == request.auth.uid
+        && resource.data.status == 'PENDING'
         && request.resource.data.operatorId == resource.data.operatorId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'operatorName', 'regNo', 'category', 'model', 'approvedCapacity', 'layoutType'
@@ -777,11 +813,15 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // v2: seatMaps/{tripId} — permanent claims of confirmed bookings (see
-    // validSeatMapWrite). Every signed-in user can SEE them so occupied seats
-    // show correctly; writes only happen together with a booking.
+    // v2.6 (11 Dec 2026, guest seat map): seat claims are public for guests.
+    // A seatMaps doc holds ONLY "<seat>_<segment>" -> bookingId keys — no
+    // passenger names, phones, emails, UPI IDs or payment refs — so guests
+    // can see which seats are taken before signing in. Bookings themselves
+    // stay signed-in-only. seatLocks (live holds, keyed by uid) stay
+    // signed-in-only; guests subscribe to claims only (see seatLocks.js
+    // subscribeRemoteSeatClaims).
     match /seatMaps/{tripId} {
-      allow get, list: if signedIn();
+      allow get, list: if true;
       allow create, update: if validSeatMapWrite(tripId);
       allow delete: if false;
     }
