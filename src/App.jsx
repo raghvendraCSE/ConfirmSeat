@@ -87,6 +87,15 @@ import AppFooter from "./components/AppFooter.jsx";
 import LegalDocContent, { LEGAL_TABS } from "./components/LegalDocs.jsx";
 import TicketQR, { UpiQr } from "./components/TicketQR.jsx";
 import TrackBus from "./components/TrackBus.jsx";
+import BoardingScanner from "./components/BoardingScanner.jsx";
+import PhoneLogin from "./components/PhoneLogin.jsx";
+import RescheduleFlow from "./components/RescheduleFlow.jsx";
+import RefundPolicy from "./components/RefundPolicy.jsx";
+import {
+  startLiveSharing,
+  stopLiveSharing,
+  setLiveSharingPassengers,
+} from "./lib/liveLocation.js";
 import DocumentScanner from "./components/DocumentScanner.jsx";
 import { STRINGS } from "./lib/i18n.js";
 import {
@@ -440,6 +449,15 @@ function App() {
   // (the existing Expressway Regulations page); the consent line and the
   // footer open one of the four legal documents instead.
   const [legalTab, setLegalTab] = useState("regulations");
+  // Phase 4 (Dec 2026): phone OTP login form open in the AUTH view.
+  const [phoneLoginOpen, setPhoneLoginOpen] = useState(false);
+  // Phase 4 (Dec 2026): booking being rescheduled, reschedule checkout
+  // meta (carries rescheduledFrom into the new booking), and the
+  // cancel-confirm step (booking id + computed refund amount).
+  const [rescheduleBooking, setRescheduleBooking] = useState(null);
+  const [rescheduleDone, setRescheduleDone] = useState(false);
+  const [rescheduleMeta, setRescheduleMeta] = useState(null);
+  const [cancelConfirm, setCancelConfirm] = useState(null);
   const openLegal = (doc) => {
     setLegalTab(doc);
     setCurrentView("POLICIES");
@@ -596,6 +614,23 @@ function App() {
   // Real-time seat locks from Firestore (local locks stay as fallback).
   const [remoteSeatLocks, setRemoteSeatLocks] = useState([]);
   const [trackTrip, setTrackTrip] = useState(null);
+  // Live GPS sharing (Phase 5): which of the operator's trips is sharing
+  // its phone location right now, or null. Never auto-starts.
+  const [liveSharingTripId, setLiveSharingTripId] = useState(null);
+  const [liveSharingError, setLiveSharingError] = useState("");
+  // QR boarding scanner modal (operator manifest).
+  const [showBoardingScanner, setShowBoardingScanner] = useState(false);
+  // Keep the live-position doc's passenger list fresh while sharing, so
+  // passengers who book after sharing started can still read the bus
+  // position (the read rule checks membership in that list).
+  useEffect(() => {
+    if (!liveSharingTripId) return;
+    setLiveSharingPassengers(
+      bookings
+        .filter((b) => b.tripId === liveSharingTripId && b.status === "CONFIRMED")
+        .map((b) => b.passengerId),
+    );
+  }, [bookings, liveSharingTripId]);
   const ownRemoteLockRef = useRef(null);
   const razorpayPaymentIdRef = useRef(null);
   const [supportTickets, setSupportTickets] = useState([]);
@@ -1225,7 +1260,14 @@ function App() {
             await firebaseUser.reload();
 
             // Never restore an unverified Firebase account as signed in.
-            if (!firebaseUser.emailVerified) {
+            // Phase 4: a phone-OTP user has no email, so a phone sign-in
+            // counts as verified — otherwise OTP login would sign itself
+            // straight back out here.
+            const isPhoneUser =
+              (firebaseUser.providerData || []).some(
+                (p) => p.providerId === "phone",
+              ) || !!firebaseUser.phoneNumber;
+            if (!firebaseUser.emailVerified && !isPhoneUser) {
               setCurrentUser(null);
               setCurrentRole("PASSENGER");
               setAuthMode("login");
@@ -1810,6 +1852,148 @@ function App() {
     }
   };
 
+  // Shared post-login setup (email login + phone OTP login, Phase 4).
+  // Runs the admin check, legacy migration, operator-application check and
+  // profile load, then sets the session and navigates. The email path calls
+  // this AFTER its emailVerified check; the phone path skips that check
+  // because the OTP itself is the verification. Throws on migration
+  // failure (the caller shows the message); returns early (after signing
+  // out) when the account may not use the requested purpose.
+  const completeSignIn = async (firebaseUser, email) => {
+    const adminSnapshot = await getDoc(doc(db, "admins", firebaseUser.uid));
+    const isAdmin = adminSnapshot.exists() && adminSnapshot.data()?.enabled === true;
+    const migrationResult = await migrateLegacyBrowserData({
+      id: firebaseUser.uid, email, role: isAdmin ? "ADMIN" : "PASSENGER",
+      fullName: firebaseUser.displayName || email.split("@")[0],
+    });
+    if (migrationResult.complete === false) {
+      await signOut(auth);
+      throw new Error(`Legacy data migration is incomplete (${migrationResult.rejected} records failed). Your local recovery data has been retained; retry after checking Firestore rules and connectivity.`);
+    }
+
+    let operatorApplication = null;
+    try {
+      operatorApplication = await getOperatorApplication(
+        firebaseUser.uid,
+      );
+
+    } catch (applicationReadError) {
+      console.error(
+        "Could not verify the operator application from Firestore:",
+        applicationReadError,
+      );
+
+      await signOut(auth);
+
+      setAuthError(
+        "Unable to verify your account permissions. Please check your connection and try again.",
+      );
+
+      return;
+    }
+    const role = isAdmin
+      ? "ADMIN"
+      : operatorApplication?.status === "APPROVED"
+        ? "OPERATOR"
+        : operatorApplication?.status === "PENDING"
+          ? "OPERATOR_PENDING"
+          : "PASSENGER";
+    if (authPurpose === "OPERATOR" && role !== "OPERATOR") {
+      await signOut(auth);
+      setAuthError(
+        role === "OPERATOR_PENDING"
+          ? "Your operator access request is pending admin approval."
+          : operatorApplication?.status === "REJECTED"
+            ? "Your operator request was not approved: " +
+              (operatorApplication.rejectionReason ||
+                "Please contact support to apply again.")
+            : "This account is not approved for operator access. Use Passenger Login or request operator access.",
+      );
+      return;
+    }
+    if (authPurpose === "PASSENGER" && role === "OPERATOR_PENDING") {
+      await signOut(auth);
+      setAuthError(
+        "Your account is awaiting operator approval. Choose Operator Login to check access status.",
+      );
+      return;
+    }
+    // Firestore is the source of truth for the signed-in profile.
+    let cloudProfile = null;
+    try {
+      cloudProfile = await loadUserProfile(firebaseUser.uid);
+    } catch (profileError) {
+      console.warn(
+        "Could not load the Firestore profile:",
+        profileError,
+      );
+    }
+    const session = {
+      id: firebaseUser.uid,
+      fullName:
+        cloudProfile?.fullName ||
+        firebaseUser.displayName ||
+        email.split("@")[0],
+      email,
+      // Phase 4: a phone user may have no profile phone yet — fall back to
+      // the verified phone number from the OTP sign-in.
+      phone: cloudProfile?.phone || firebaseUser.phoneNumber || "",
+      profilePhoto:
+        cloudProfile?.photoURL ||
+        cloudProfile?.profilePhoto ||
+        firebaseUser.photoURL ||
+        "",
+      businessName: operatorApplication?.operatorProfile?.businessName || "",
+      role,
+    };
+    setCurrentUser(session);
+    setProfilePhoto(session.profilePhoto || "");
+    setProfileForm({
+      fullName: session.fullName || "",
+      phone: session.phone || "",
+    });
+    setCurrentRole(session.role);
+    setPassengerDetails((prev) => ({
+      ...prev,
+      fullName: session.fullName,
+      email: session.email,
+      phone: session.phone,
+    }));
+    setAuthForm({
+      fullName: "",
+      email: "",
+      phone: "",
+      password: "",
+      confirmPassword: "",
+    });
+    setCurrentView(
+      role === "OPERATOR"
+        ? "OPERATOR_DASH"
+        : role === "ADMIN"
+          ? "ADMIN_DASH"
+          : "HOME",
+    );
+    showToast(
+      role === "OPERATOR"
+        ? "Welcome to the Operator Portal, " + (session.fullName || "there") + "."
+        : "Welcome back, " + (session.fullName || "there") + ".",
+      "success",
+    );
+  };
+
+  // Phone OTP login success (Phase 4): the OTP itself is the verification,
+  // so the shared post-login setup runs without the emailVerified check.
+  const handlePhoneLoginSuccess = async (credential) => {
+    setPhoneLoginOpen(false);
+    setAuthError("");
+    try {
+      await completeSignIn(credential.user, credential.user.email || "");
+    } catch (err) {
+      console.error("Phone login session setup failed:", err);
+      setAuthError(err.message || "Could not finish signing you in.");
+    }
+  };
+
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
     setAuthError("");
@@ -1959,128 +2143,8 @@ function App() {
           return;
         }
 
-        const adminSnapshot = await getDoc(doc(db, "admins", credential.user.uid));
-        const isAdmin = adminSnapshot.exists() && adminSnapshot.data()?.enabled === true;
-        const migrationResult = await migrateLegacyBrowserData({
-          id: credential.user.uid, email, role: isAdmin ? "ADMIN" : "PASSENGER",
-          fullName: credential.user.displayName || email.split("@")[0],
-        });
-        if (migrationResult.complete === false) {
-          await signOut(auth);
-          throw new Error(`Legacy data migration is incomplete (${migrationResult.rejected} records failed). Your local recovery data has been retained; retry after checking Firestore rules and connectivity.`);
-        }
-
-        let user = {
-          id: credential.user.uid,
-          fullName: credential.user.displayName || email.split("@")[0],
-          email, phone: "", role: "PASSENGER", profilePhoto: "",
-        };
-        let operatorApplication = null;
-        try {
-          operatorApplication = await getOperatorApplication(
-            credential.user.uid,
-          );
-
-        } catch (applicationReadError) {
-          console.error(
-            "Could not verify the operator application from Firestore:",
-            applicationReadError,
-          );
-
-          await signOut(auth);
-
-          setAuthError(
-            "Unable to verify your account permissions. Please check your connection and try again.",
-          );
-
-          return;
-        }
-        const role = isAdmin
-          ? "ADMIN"
-          : operatorApplication?.status === "APPROVED"
-            ? "OPERATOR"
-            : operatorApplication?.status === "PENDING"
-              ? "OPERATOR_PENDING"
-              : "PASSENGER";
-        if (authPurpose === "OPERATOR" && role !== "OPERATOR") {
-          await signOut(auth);
-          setAuthError(
-            role === "OPERATOR_PENDING"
-              ? "Your operator access request is pending admin approval."
-              : operatorApplication?.status === "REJECTED"
-                ? "Your operator request was not approved: " +
-                  (operatorApplication.rejectionReason ||
-                    "Please contact support to apply again.")
-                : "This account is not approved for operator access. Use Passenger Login or request operator access.",
-          );
-          return;
-        }
-        if (authPurpose === "PASSENGER" && role === "OPERATOR_PENDING") {
-          await signOut(auth);
-          setAuthError(
-            "Your account is awaiting operator approval. Choose Operator Login to check access status.",
-          );
-          return;
-        }
-        // Firestore is the source of truth for the signed-in profile.
-        let cloudProfile = null;
-        try {
-          cloudProfile = await loadUserProfile(credential.user.uid);
-        } catch (profileError) {
-          console.warn(
-            "Could not load the Firestore profile:",
-            profileError,
-          );
-        }
-        const session = {
-          id: credential.user.uid,
-          fullName:
-            cloudProfile?.fullName ||
-            credential.user.displayName ||
-            email.split("@")[0],
-          email,
-          phone: cloudProfile?.phone || "",
-          profilePhoto:
-            cloudProfile?.photoURL ||
-            cloudProfile?.profilePhoto ||
-            credential.user.photoURL ||
-            "",
-          businessName: operatorApplication?.operatorProfile?.businessName || "",
-          role,
-        };
-        setCurrentUser(session);
-        setProfilePhoto(session.profilePhoto || "");
-        setProfileForm({
-          fullName: session.fullName || "",
-          phone: session.phone || "",
-        });
-        setCurrentRole(session.role);
-        setPassengerDetails((prev) => ({
-          ...prev,
-          fullName: session.fullName,
-          email: session.email,
-          phone: session.phone,
-        }));
-        setAuthForm({
-          fullName: "",
-          email: "",
-          phone: "",
-          password: "",
-          confirmPassword: "",
-        });
-        setCurrentView(
-          role === "OPERATOR"
-            ? "OPERATOR_DASH"
-            : role === "ADMIN"
-              ? "ADMIN_DASH"
-              : "HOME",
-        );
-        showToast(
-          role === "OPERATOR"
-            ? "Welcome to the Operator Portal, " + session.fullName + "."
-            : "Welcome back, " + session.fullName + ".",
-          "success",
-        );
+        // Shared post-login setup (also used by phone OTP login, Phase 4).
+        await completeSignIn(credential.user, email);
       }
     } catch (err) {
       if (err.code === "auth/email-already-in-use") {
@@ -2456,6 +2520,8 @@ const downloadTicketPdf = async () => {
     setSelectedTrip(tripResult);
     setSelectedSeats([]);
     setActiveLockTimer(null);
+    // Phase 4: a fresh search selection is a new booking, not a reschedule.
+    setRescheduleMeta(null);
     setCurrentView("SEATS");
   };
 
@@ -2772,6 +2838,10 @@ const downloadTicketPdf = async () => {
       // Payment-fallback fields: empty / false unless the mode sets them.
       utr: "",
       cashCollected: false,
+      // Phase 4: reschedule link — "" for a normal booking, the old booking
+      // id when this booking replaces a cancelled one. Always present:
+      // the rules require this field on EVERY new booking.
+      rescheduledFrom: rescheduleMeta?.rescheduledFrom || "",
     };
   };
 
@@ -2836,6 +2906,9 @@ const downloadTicketPdf = async () => {
 
     setLatestBooking(newBooking);
     razorpayPaymentIdRef.current = null;
+    // Phase 4: the reschedule link is consumed by this booking; a later
+    // unrelated booking must not carry it.
+    setRescheduleMeta(null);
     setPaymentSimState("SUCCESS");
     setActiveLockTimer(null);
     // Back-button fix (11 Dec 2026): clear the seats and replace the
@@ -2944,6 +3017,58 @@ const downloadTicketPdf = async () => {
         `Booking ${base.id} confirmed: ₹${base.advancePaid} advance paid for seats [${selectedSeats.join(", ")}] on route ${fromStop.id}->${toStop.id}.`,
       );
     }, 1200);
+  };
+
+  // Cancel confirm step (Phase 4): show the refund amount + a link to the
+  // refund policy first. Nothing is cancelled until Confirm is pressed.
+  // The refund formula itself is unchanged (see handleCancelBooking).
+  const requestCancelBooking = (bookingId) => {
+    const bkg = bookings.find((b) => b.id === bookingId);
+    if (!bkg) return;
+    const refundAmt =
+      bkg.paymentMode === "CASH"
+        ? 0
+        : Math.max(0, bkg.advancePaid - 10 * bkg.groupSize);
+    setRescheduleBooking(null);
+    setRescheduleDone(false);
+    setCancelConfirm({ bookingId, refundAmount: refundAmt });
+  };
+
+  const executeCancelBooking = async (bookingId) => {
+    setCancelConfirm(null);
+    await handleCancelBooking(bookingId);
+  };
+
+  // Reschedule checkout (Phase 4): the old booking is already cancelled by
+  // RescheduleFlow; run the EXISTING checkout for the new trip (seat map ->
+  // checkout -> payment). The search query is re-pointed at the new trip's
+  // route/date and group size so fromStop/toStop, the fare and the seat
+  // count check all follow the new trip. rescheduleMeta carries
+  // rescheduledFrom into the booking buildBookingBase() creates.
+  const handleRescheduleCheckout = (newTrip, seats, meta) => {
+    const oldBooking = rescheduleBooking;
+    setRescheduleBooking(null);
+    setRescheduleDone(false);
+    setRescheduleMeta(meta || null);
+    const originId = oldBooking?.originId || newTrip.originId;
+    const destinationId = oldBooking?.destinationId || newTrip.destinationId;
+    setSelectedTrip({
+      ...newTrip,
+      farePerPassenger: calculateFare(newTrip, originId, destinationId),
+    });
+    setSelectedSeats([...seats].sort((a, b) => a - b));
+    setSearchQuery((prev) => ({
+      ...prev,
+      fromStopId: originId,
+      toStopId: destinationId,
+      passengersCount: seats.length,
+      date: newTrip.date,
+    }));
+    setCurrentView("SEATS");
+    showToast(
+      "Old booking cancelled. Pick the seats on the new trip to continue to checkout.",
+      "info",
+    );
   };
 
   // Cancel a Booking with Refund Policy Rules
@@ -3364,6 +3489,13 @@ const downloadTicketPdf = async () => {
       return;
     }
 
+    // Ending the trip also stops live sharing — passengers fall back to
+    // the demo map instead of a frozen "live" pin.
+    if (liveSharingTripId === tripId) {
+      stopLiveSharing().catch(() => {});
+      setLiveSharingTripId(null);
+    }
+
     setTrips((previous) =>
       previous.map((trip) =>
         trip.id === tripId
@@ -3381,6 +3513,50 @@ const downloadTicketPdf = async () => {
       ...previous,
     ]);
     showToast("Trip ended. It is now in Past Trips.", "success");
+  };
+
+  // Live GPS sharing (Phase 5): the operator taps to start/stop sharing
+  // their phone location with passengers on this trip. Never auto-starts.
+  const handleToggleLiveSharing = async (trip) => {
+    if (!currentUser || currentUser.role !== "OPERATOR") return;
+    if (liveSharingTripId === trip.id) {
+      await stopLiveSharing().catch(() => {});
+      setLiveSharingTripId(null);
+      setLiveSharingError("");
+      showToast("Live sharing stopped.", "info");
+      return;
+    }
+    const passengerIds = bookings
+      .filter((b) => b.tripId === trip.id && b.status === "CONFIRMED")
+      .map((b) => b.passengerId);
+    try {
+      await startLiveSharing(trip.id, currentUser.id, passengerIds);
+      setLiveSharingTripId(trip.id);
+      setLiveSharingError("");
+      showToast(
+        "Sharing your live location with passengers on this trip.",
+        "success",
+      );
+    } catch (error) {
+      const message = error?.message || "Live sharing could not start.";
+      setLiveSharingError(message);
+      showToast(message, "error");
+    }
+  };
+
+  // QR boarding: a scanned ticket checked in — refresh the manifest row.
+  const handleCheckedIn = (booking) => {
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === booking.id
+          ? { ...b, checkedIn: true, checkedInAt: new Date().toISOString() }
+          : b,
+      ),
+    );
+    showToast(
+      `${booking.passengerName} checked in (seats ${(booking.seats || []).join(", ")}).`,
+      "success",
+    );
   };
 
   const confirmStartTrip = async () => {
@@ -5152,6 +5328,35 @@ const downloadTicketPdf = async () => {
                         {authMode === "signup" && renderConsentLine()}
                       </form>
                     )}
+                    {/* Phase 4: phone OTP login — passenger login only
+                        (operator login stays email-based). */}
+                    {authMode === "login" && authPurpose === "PASSENGER" && !phoneLoginOpen && (
+                      <>
+                        <div className="flex items-center gap-3 mt-4">
+                          <span className="flex-1 h-px bg-slate-200" />
+                          <span className="text-xs font-bold text-slate-400">or</span>
+                          <span className="flex-1 h-px bg-slate-200" />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPhoneLoginOpen(true);
+                            setAuthError("");
+                          }}
+                          className="w-full mt-4 rounded-xl border border-slate-300 bg-white hover:border-brand-teal text-slate-700 font-extrabold py-3.5 text-sm"
+                        >
+                          Continue with phone OTP
+                        </button>
+                      </>
+                    )}
+                    {authMode === "login" && authPurpose === "PASSENGER" && phoneLoginOpen && (
+                      <div className="mt-4">
+                        <PhoneLogin
+                          onSuccess={handlePhoneLoginSuccess}
+                          onUseEmail={() => setPhoneLoginOpen(false)}
+                        />
+                      </div>
+                    )}
                     {authMode === "login" && (
                       <button
                         type="button"
@@ -6513,6 +6718,26 @@ const downloadTicketPdf = async () => {
             preselectTrip={trackTrip || selectedTrip}
             onBack={() => setCurrentView("HOME")}
             t={t}
+            boardingStopId={
+              (bookings.find(
+                (b) =>
+                  b.passengerId === currentUser?.id &&
+                  b.tripId === (trackTrip || selectedTrip)?.id &&
+                  b.status === "CONFIRMED",
+              ) || {}).originId || null
+            }
+          />
+        )}
+
+        {/* QR boarding scanner (Phase 5): operator manifest → Scan ticket. */}
+        {showBoardingScanner && currentUser?.role === "OPERATOR" && (
+          <BoardingScanner
+            trips={trips.filter((tr) => tr.operatorId === currentUser.id)}
+            bookings={bookings.filter((b) => b.operatorId === currentUser.id)}
+            operatorId={currentUser.id}
+            currentUser={currentUser}
+            onCheckedIn={handleCheckedIn}
+            onClose={() => setShowBoardingScanner(false)}
           />
         )}
 
@@ -7411,12 +7636,24 @@ const downloadTicketPdf = async () => {
                             </div>
                           ))}
 
-                        {/* Cancellation Button if confirmed or payment pending */}
+                        {/* Cancellation / Reschedule if confirmed or payment pending */}
                         {(bkg.status === "CONFIRMED" ||
                           bkg.status === "PENDING_VERIFICATION") && (
-                          <div className="pt-2 border-t border-slate-100 flex justify-end">
+                          <div className="pt-2 border-t border-slate-100 flex justify-end gap-4">
                             <button
-                              onClick={() => handleCancelBooking(bkg.id)}
+                              type="button"
+                              onClick={() => {
+                                setCancelConfirm(null);
+                                setRescheduleDone(false);
+                                setRescheduleBooking(bkg);
+                              }}
+                              className="text-brand-teal hover:text-brand-tealDark text-xs font-bold hover:underline flex items-center space-x-1"
+                            >
+                              <i className="fa-solid fa-calendar-days"></i>
+                              <span>Reschedule</span>
+                            </button>
+                            <button
+                              onClick={() => requestCancelBooking(bkg.id)}
                               className="text-rose-600 hover:text-rose-800 text-xs font-bold hover:underline flex items-center space-x-1"
                             >
                               <i className="fa-solid fa-ban"></i>
@@ -7426,6 +7663,98 @@ const downloadTicketPdf = async () => {
                                   : t("bookings.cancel")}
                               </span>
                             </button>
+                          </div>
+                        )}
+
+                        {/* Phase 4: cancel confirm step — refund amount +
+                            policy link. Nothing is cancelled until Confirm. */}
+                        {cancelConfirm?.bookingId === bkg.id && (
+                          <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-2">
+                            <p>
+                              Cancel booking <strong>{bkg.id}</strong>? A
+                              refund of{" "}
+                              <strong>
+                                ₹{cancelConfirm.refundAmount}
+                              </strong>{" "}
+                              will be recorded as per the cancellation
+                              policy. The seats are released immediately.
+                            </p>
+                            <div className="flex flex-wrap items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => openLegal("refund-policy")}
+                                className="font-bold text-[#008CFF] hover:underline"
+                              >
+                                Read refund policy
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => executeCancelBooking(bkg.id)}
+                                className="rounded-lg bg-rose-600 text-white font-bold px-3 py-2"
+                              >
+                                Confirm cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCancelConfirm(null)}
+                                className="font-bold text-slate-600 hover:underline"
+                              >
+                                Keep booking
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Phase 4: reschedule flow (same route, another trip).
+                            Nothing is cancelled until Confirm is pressed. */}
+                        {rescheduleBooking?.id === bkg.id && (
+                          <div className="mt-3 rounded-xl border border-slate-200 bg-white p-4">
+                            <RescheduleFlow
+                              booking={bkg}
+                              currentUser={currentUser}
+                              trips={trips}
+                              onDone={(result) => {
+                                setRescheduleDone(true);
+                                setBookings((prev) => {
+                                  let next = prev.map((b) =>
+                                    b.id === result.oldBookingId
+                                      ? {
+                                          ...b,
+                                          status: "CANCELLED",
+                                          refundAmount: result.refundAmount,
+                                        }
+                                      : b,
+                                  );
+                                  if (result.newBooking) {
+                                    next = [result.newBooking, ...next];
+                                  }
+                                  return next;
+                                });
+                                showToast(
+                                  result.checkoutPending
+                                    ? "Old booking cancelled. Complete checkout to confirm the new trip."
+                                    : "Trip rescheduled.",
+                                  "success",
+                                );
+                              }}
+                              onCancel={() => {
+                                setRescheduleBooking(null);
+                                setRescheduleDone(false);
+                              }}
+                              onCheckout={handleRescheduleCheckout}
+                            />
+                            {rescheduleDone && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRescheduleBooking(null);
+                                  setRescheduleDone(false);
+                                }}
+                                className="mt-3 w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-extrabold py-3 text-sm"
+                              >
+                                Done
+                              </button>
+                            )}
                           </div>
                         )}
 
@@ -8715,15 +9044,53 @@ const downloadTicketPdf = async () => {
                                       })()}
 
                                       {trip.status === "IN_PROGRESS" && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleEndTrip(trip.id)}
-                                          className="rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold px-3 py-2"
-                                          title="End trip"
-                                        >
-                                          <i className="fa-solid fa-stop mr-1"></i>
-                                          End trip
-                                        </button>
+                                        <div className="flex flex-col items-end gap-1">
+                                          <div className="flex gap-2">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleToggleLiveSharing(trip)}
+                                              className={`rounded-lg font-bold px-3 py-2 ${
+                                                liveSharingTripId === trip.id
+                                                  ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                                                  : "bg-white border border-emerald-600 text-emerald-700 hover:bg-emerald-50"
+                                              }`}
+                                              title={
+                                                liveSharingTripId === trip.id
+                                                  ? "Stop sharing your live location"
+                                                  : "Share your live location with passengers on this trip"
+                                              }
+                                            >
+                                              <i className="fa-solid fa-satellite-dish mr-1"></i>
+                                              {liveSharingTripId === trip.id
+                                                ? "Stop live sharing"
+                                                : "Start live sharing"}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleEndTrip(trip.id)}
+                                              className="rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold px-3 py-2"
+                                              title="End trip"
+                                            >
+                                              <i className="fa-solid fa-stop mr-1"></i>
+                                              End trip
+                                            </button>
+                                          </div>
+                                          {liveSharingTripId === trip.id ? (
+                                            <span className="text-xs text-emerald-700 font-bold">
+                                              ● Sharing live — passengers can see the bus move
+                                            </span>
+                                          ) : (
+                                            <span className="text-xs text-slate-500">
+                                              Live sharing uses GPS + internet and drains battery faster
+                                            </span>
+                                          )}
+                                          {liveSharingTripId === trip.id &&
+                                            liveSharingError && (
+                                              <span className="text-xs text-rose-600">
+                                                {liveSharingError}
+                                              </span>
+                                            )}
+                                        </div>
                                       )}
 
                                       {awaiting && (
@@ -8799,9 +9166,20 @@ const downloadTicketPdf = async () => {
                       balances
                     </p>
                   </div>
-                  <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded font-mono">
-                    Trip ID: TRIP-301 (Scheduled 06:30 AM)
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowBoardingScanner(true)}
+                      className="text-xs font-bold bg-brand-navy hover:bg-brand-slate text-white px-3 py-2 rounded-lg shadow-sm"
+                      title="Scan a passenger ticket QR to check them in"
+                    >
+                      <i className="fa-solid fa-qrcode mr-1"></i>
+                      Scan ticket
+                    </button>
+                    <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded font-mono">
+                      Trip ID: TRIP-301 (Scheduled 06:30 AM)
+                    </span>
+                  </div>
                 </div>
 
                 {/* Mobile passenger cards (below sm) — same data as the table, no side-scroll */}
@@ -8916,6 +9294,11 @@ const downloadTicketPdf = async () => {
                         ) : bkg.status === "CONFIRMED" ? (
                           <span className="text-slate-400 text-xs">
                             ✓ Settled
+                          </span>
+                        ) : null}
+                        {bkg.checkedIn && bkg.status === "CONFIRMED" ? (
+                          <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded text-xs">
+                            ✓ Checked in
                           </span>
                         ) : null}
                       </div>
@@ -9052,6 +9435,11 @@ const downloadTicketPdf = async () => {
                               ) : bkg.status === "CONFIRMED" ? (
                                 <span className="text-slate-400 text-xs">
                                   ✓ Settled
+                                </span>
+                              ) : null}
+                              {bkg.checkedIn && bkg.status === "CONFIRMED" ? (
+                                <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded text-xs ml-2">
+                                  ✓ Checked in
                                 </span>
                               ) : null}
                             </div>
@@ -9913,7 +10301,9 @@ const downloadTicketPdf = async () => {
                 ))}
               </div>
 
-              {legalTab === "regulations" ? (
+              {legalTab === "refund-policy" ? (
+                <RefundPolicy onBack={() => setLegalTab("regulations")} />
+              ) : legalTab === "regulations" ? (
                 <>
                   <h3 className="text-lg font-bold text-brand-navy">
                     Expressway Passenger &amp; Operator Regulations
