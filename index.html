@@ -4,18 +4,33 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#008CFF" />
-    <meta name="description" content="Confirm Seat — Purvanchal Expressway Passenger Booking" />
-    <title>Confirm Seat — Purvanchal Expressway Passenger Booking</title>
+    <meta name="description" content="Confirm Seats — Purvanchal Expressway Passenger Booking" />
+    <title>Confirm Seats — Purvanchal Expressway Passenger Booking</title>
     <!-- Tailwind is compiled at build time (tailwind.config.js) — no Play CDN. -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <!-- Font Awesome loads non-blocking so the first paint is not held up. -->
+    <link rel="preload" as="style" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" onload="this.onload=null;this.rel='stylesheet'" />
+    <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" /></noscript>
     <!-- Leaflet (Track Bus map) — free, no key. Lazy-loaded by TrackBus.jsx
          only when the map opens, so the first paint is faster. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://firestore.googleapis.com" />
+    <link rel="preconnect" href="https://images.unsplash.com" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <!-- Hero photo starts downloading with the JS, not after React renders. -->
+    <link rel="preload" as="image" imagesrcset="https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=800&q=70 800w, https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=1400&q=70 1400w" imagesizes="(max-width: 768px) 800px, 1400px" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Instant splash: shows before the JS bundle loads, replaced by React on mount. -->
+      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Inter,system-ui,-apple-system,sans-serif;background:#ffffff;color:#0f172a">
+        <div style="width:64px;height:64px;border-radius:18px;background:#008CFF;display:flex;align-items:center;justify-content:center;color:#ffffff;font-size:34px;font-weight:800;line-height:1">&#10003;</div>
+        <div style="margin-top:16px;font-size:22px;font-weight:800;letter-spacing:-0.02em">Confirm <span style="color:#008CFF">Seats</span></div>
+        <div style="margin-top:6px;font-size:13px;color:#64748b">Purvanchal Expressway &bull; Lucknow &rarr; Ghazipur</div>
+        <div style="margin-top:26px;width:30px;height:30px;border-radius:50%;border:3px solid #dbeafe;border-top-color:#008CFF;animation:cs-spin 0.8s linear infinite"></div>
+        <style>@keyframes cs-spin{to{transform:rotate(360deg)}}</style>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
