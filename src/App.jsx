@@ -69,7 +69,6 @@ import {
   OP_DL_TYPES,
   OP_DOC_LABELS,
   EMPTY_OP_FORM,
-  DEMO_AADHAAR_OTP,
   calculateFare,
   doSegmentsOverlap,
   getOccupiedSeatsForSegment,
@@ -84,11 +83,14 @@ import {
 } from "./data/index.js";
 
 import AppFooter from "./components/AppFooter.jsx";
+import LegalDocContent, { LEGAL_TABS } from "./components/LegalDocs.jsx";
 import TicketQR, { UpiQr } from "./components/TicketQR.jsx";
 import TrackBus from "./components/TrackBus.jsx";
+import DocumentScanner from "./components/DocumentScanner.jsx";
 import { STRINGS } from "./lib/i18n.js";
 import {
   subscribeRemoteSeatLocks,
+  subscribeRemoteSeatClaims,
   createRemoteSeatLock,
   releaseRemoteSeatLock,
 } from "./lib/seatLocks.js";
@@ -415,16 +417,78 @@ function tripCompletedMillis(trip) {
 }
 
 // Stop photos (Unsplash / Pexels / CloudFront — all verified HTTP 200 + viewed).
+// Short stop label for narrow screens: "Lucknow (Transport Nagar / Chander Nagar)"
+// -> "Lucknow". Cities are unique on this corridor, so the city part is enough.
+function shortStopName(name) {
+  return (name || "").split("(")[0].trim();
+}
+
 function App() {
   // Role Switcher: 'PASSENGER' | 'OPERATOR' | 'ADMIN'
   const [currentRole, setCurrentRole] = useState("PASSENGER");
 
   // Firebase-authenticated session state is declared before effects that depend on it.
   const [currentUser, setCurrentUser] = useState(null);
+  // Approved operators never use passenger features (search/book/track/my bookings).
+  const isOperatorAccount = currentUser?.role === "OPERATOR";
   const [authInitializing, setAuthInitializing] = useState(true);
 
   // Current page / view
   const [currentView, setCurrentView] = useState("HOME");
+  // Legal-docs tab inside the Policies view: "regulations" is the default
+  // (the existing Expressway Regulations page); the consent line and the
+  // footer open one of the four legal documents instead.
+  const [legalTab, setLegalTab] = useState("regulations");
+  const openLegal = (doc) => {
+    setLegalTab(doc);
+    setCurrentView("POLICIES");
+  };
+
+  // MakeMyTrip-style consent line (11 Dec 2026): shown under the sign-up /
+  // log-in button; the document names open the matching legal tab.
+  const renderConsentLine = () => (
+    <div className="mt-4 space-y-2">
+      <p className="text-xs text-slate-500 text-center leading-relaxed">
+        By proceeding, you agree to ConfirmSeat's{" "}
+        <button
+          type="button"
+          onClick={() => openLegal("terms-use")}
+          className="font-bold text-[#008CFF] hover:underline"
+        >
+          Terms of Use
+        </button>
+        {", "}
+        <button
+          type="button"
+          onClick={() => openLegal("terms-service")}
+          className="font-bold text-[#008CFF] hover:underline"
+        >
+          Terms of Service
+        </button>{" "}
+        and{" "}
+        <button
+          type="button"
+          onClick={() => openLegal("privacy")}
+          className="font-bold text-[#008CFF] hover:underline"
+        >
+          Privacy Policy
+        </button>
+        .
+      </p>
+      <p className="text-xs text-slate-400 text-center leading-relaxed">
+        ConfirmSeat is a booking platform connecting passengers with verified
+        independent operators. Timings, fares and seat availability are as
+        published by the operator.{" "}
+        <button
+          type="button"
+          onClick={() => openLegal("disclaimer")}
+          className="font-bold text-[#008CFF] hover:underline"
+        >
+          Read our Disclaimer
+        </button>
+      </p>
+    </div>
+  );
   // Mobile navigation menu (hamburger, below md breakpoint only)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // HOME, SEARCH, SEATS, CHECKOUT, SUCCESS, MY_BOOKINGS, SUPPORT,
@@ -543,6 +607,12 @@ function App() {
   });
   const [supportFilter, setSupportFilter] = useState("ALL");
   const [sosIncidents, setSosIncidents] = useState([]);
+  // Persistent in-view feedback for the last SOS report submit (11 Dec 2026):
+  // the old code only fired a 4-second toast the moment the report was added
+  // to local state — before the cloud write finished, and with no failure
+  // path at all. sosStatus stays visible in the SOS view until the next
+  // submit. { type: 'success' | 'error', text } or null.
+  const [sosStatus, setSosStatus] = useState(null);
   const [sosForm, setSosForm] = useState({
     type: "Safety concern",
     description: "",
@@ -571,21 +641,12 @@ function App() {
     saveCloudRecords("vehicles", extras, currentUser).catch((error) => console.error("Vehicle cloud sync failed:", error));
   }, [vehicles, currentUser?.id, currentUser?.role]);
   // FIRESTORE: SHARED TRIPS AND VEHICLES.
-  // The rules require a signed-in user to read these collections, so the
-  // listeners subscribe only after sign-in and re-subscribe whenever the
-  // signed-in user changes (previously they mounted once with [] deps, so
-  // a visitor who signed in afterwards saw an empty list until reload).
-  // Logged out: no demo seed trips — show a sign-in prompt instead.
+  // Published trips and vehicles are public (rules allow list on both),
+  // so the listeners subscribe for everyone, including logged-out guests,
+  // and re-subscribe whenever the signed-in user changes. Search needs
+  // the vehicle (APPROVED + capacity) to show a trip, so guests load it.
   // Load failure: clear to empty — never fall back to demo seed trips.
   useEffect(() => {
-    if (!currentUser?.id) {
-      setTrips([]);
-      setVehicles([]);
-      setTripsNeedSignIn(true);
-      setFirestoreDataError("");
-      setFirestoreDataLoading(false);
-      return undefined;
-    }
     setTripsNeedSignIn(false);
     let tripsLoaded = false;
     let vehiclesLoaded = false;
@@ -655,10 +716,17 @@ function App() {
   // If Firestore is unreachable, remoteSeatLocks stays [] and local locks
   // keep booking working (offline fallback).
   useEffect(() => {
-    // The collections require a signed-in user, so (re)subscribe on sign-in.
+    // Guests (11 Dec 2026, guest seat map): subscribe to CONFIRMED-seat
+    // claims only — seatMaps is public in the rules (claims hold only
+    // bookingIds, no PII). Live holds (seatLocks) stay signed-in-only
+    // because they are keyed by uid, and guests cannot book anyway.
     if (!currentUser?.id) {
       setRemoteSeatLocks([]);
-      return undefined;
+      const unsubscribeClaims = subscribeRemoteSeatClaims((locks) => {
+        const mine = ownRemoteLockRef.current;
+        setRemoteSeatLocks(locks.filter((l) => l.lockId !== mine));
+      });
+      return unsubscribeClaims;
     }
     const unsubscribe = subscribeRemoteSeatLocks((locks) => {
       const mine = ownRemoteLockRef.current;
@@ -806,8 +874,19 @@ function App() {
     const hash = JSON.stringify(sosIncidents);
     if (cloudHashesRef.current.sosIncidents === hash) return;
     cloudHashesRef.current.sosIncidents = hash;
-    saveCloudRecords("sosIncidents", sosIncidents, currentUser).catch((error) =>
-      console.error("SOS cloud sync failed:", error));
+    saveCloudRecords("sosIncidents", sosIncidents, currentUser).catch((error) => {
+      console.error("SOS cloud sync failed:", error);
+      // The submit toast fires on the local add, before this write — if the
+      // cloud save fails the user must know, or the report is silently lost.
+      showToast(
+        "Your SOS report could not be saved to the cloud. Please try again — or call 112 now if anyone is in immediate danger.",
+        "error",
+      );
+      setSosStatus({
+        type: "error",
+        text: "Could not save your report to the cloud. Please try again — or call 112 now if anyone is in immediate danger.",
+      });
+    });
   }, [sosIncidents, currentUser?.id, currentUser?.role]);
 
   // Search & Booking State
@@ -829,6 +908,7 @@ function App() {
     emergencyContact: "",
   });
   const [activeLockTimer, setActiveLockTimer] = useState(null); // remaining seconds
+  const [lockingSeats, setLockingSeats] = useState(false); // remote lock in flight
   const [latestBooking, setLatestBooking] = useState(null);
   // True while the ticket PDF is being rendered for download.
   const [downloadingTicket, setDownloadingTicket] = useState(false);
@@ -1269,14 +1349,53 @@ function App() {
   // Operator onboarding wizard: 1 Account, 2 Identity & licence, 3 Vehicle, 4 Review
   const [opStep, setOpStep] = useState(1);
   const [opForm, setOpForm] = useState(EMPTY_OP_FORM);
-  const [aadhaarOtp, setAadhaarOtp] = useState({
-    sent: false,
-    code: "",
-    verified: false,
-  });
+  // Document scanner (operator signup): which doc is being scanned, or null.
+  const [scanDoc, setScanDoc] = useState(null);
   useEffect(() => {
     if (currentView === "AUTH") window.scrollTo({ top: 0, behavior: "smooth" });
   }, [opStep]);
+
+  // Mobile fix (11 Dec 2026): every screen change starts at the top,
+  // otherwise users land mid-page after Results -> Seats -> Checkout.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [currentView]);
+
+  // Fresh open starts at the top: stop the browser restoring the previous
+  // scroll position on reload, which drops operators mid-dashboard.
+  useEffect(() => {
+    if ("scrollRestoration" in window.history) {
+      window.history.scrollRestoration = "manual";
+    }
+    window.scrollTo(0, 0);
+  }, []);
+
+  // Mobile Back button (11 Dec 2026): keep app views in browser history so
+  // the phone Back button goes to the previous screen instead of leaving the site.
+  const viewHistoryReadyRef = useRef(false);
+  useEffect(() => {
+    if (!viewHistoryReadyRef.current) {
+      viewHistoryReadyRef.current = true;
+      try {
+        window.history.replaceState({ view: currentView }, "");
+      } catch (e) {}
+    }
+  }, []);
+  useEffect(() => {
+    try {
+      if (window.history.state?.view !== currentView)
+        window.history.pushState({ view: currentView }, "");
+    } catch (e) {}
+  }, [currentView]);
+  useEffect(() => {
+    const onPopState = (e) => {
+      const v = e.state?.view;
+      if (typeof v === "string" && v) setCurrentView(v);
+      else setCurrentView("HOME");
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   const setOp = (key, value) => setOpForm((p) => ({ ...p, [key]: value }));
 
@@ -1304,28 +1423,38 @@ function App() {
       docs: { ...p.docs, [key]: { name: file.name, size: file.size } },
     }));
   };
-
-  const sendAadhaarOtp = () => {
-    if (!isValidAadhaar(opForm.aadhaar)) {
-      setAuthError("Enter a valid 12-digit Aadhaar number.");
-      return;
-    }
+  // Document scanner: docs in scan order (DL on step 2, the rest on step 3).
+  const SCAN_DOCS = ["dl", "rc", "permit", "fitness", "insurance"];
+  const openScanner = (key) => {
     setAuthError("");
-    setAadhaarOtp({ sent: true, code: "", verified: false });
-    showToast(
-      "Demo mode: no SMS is sent. Use OTP " + DEMO_AADHAAR_OTP + ".",
-      "info",
-    );
+    setScanDoc(key);
+  };
+  // Apply a scan: attach the captured photo as the document, fill the
+  // parsed fields (operator reviews them on screen), then advance to the
+  // next unscanned document — one after another. Cancel any time with X.
+  const handleScanned = (key, file, fields) => {
+    handleOpDoc(key, file);
+    Object.entries(fields || {}).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && String(v).trim() !== "") setOp(k, v);
+    });
+    const done = { ...opForm.docs, [key]: true };
+    const next = SCAN_DOCS.find((k) => !done[k]);
+    if (next) {
+      if (next !== "dl" && opStep === 2) setOpStep(3);
+      setScanDoc(next);
+      showToast(
+        OP_DOC_LABELS[key] + " scanned — now scan " + OP_DOC_LABELS[next] + ".",
+        "success",
+      );
+    } else {
+      setScanDoc(null);
+      showToast(
+        "All documents scanned. Please check the details and continue.",
+        "success",
+      );
+    }
   };
 
-  const verifyAadhaarOtp = () => {
-    if (aadhaarOtp.code.trim() !== DEMO_AADHAAR_OTP) {
-      setAuthError("That OTP is not correct. Try again.");
-      return;
-    }
-    setAuthError("");
-    setAadhaarOtp((p) => ({ ...p, verified: true }));
-  };
 
   const validateOperatorStep = (step) => {
     const f = opForm;
@@ -1354,8 +1483,6 @@ function App() {
         return "Enter your public service vehicle (PSV) badge number.";
       if (!isValidAadhaar(f.aadhaar))
         return "Enter a valid 12-digit Aadhaar number.";
-      if (!aadhaarOtp.verified)
-        return "Verify your Aadhaar with the OTP before continuing.";
       if (!f.docs.dl) return "Upload a photo or PDF of your driving licence.";
     }
     if (step === 3) {
@@ -1400,8 +1527,7 @@ function App() {
       identity: {
         dob: f.dob,
         aadhaarLast4: aadhaarDigits.slice(-4),
-        aadhaarOtpVerified: true,
-        aadhaarVerificationMode: "DEMO",
+        aadhaarVerificationMode: "MANUAL_REVIEW",
       },
       licence: {
         number: normalizeDl(f.dlNumber),
@@ -1531,7 +1657,6 @@ function App() {
         confirmPassword: "",
       });
       setOpForm(EMPTY_OP_FORM);
-      setAadhaarOtp({ sent: false, code: "", verified: false });
       setOpStep(1);
       setAuthMode("login");
       setAuthPurpose("OPERATOR");
@@ -2014,40 +2139,40 @@ function App() {
     setTimeout(() => setToastMsg(null), 4000);
   };
 
-  // Download the full ticket as a PDF (11 Dec 2026 fix: the ticket had no
-  // real download — only Print, which printed the whole page, and a QR-only
-  // PNG). Renders the #print-ticket card with html2pdf.js (lazy-loaded so
-  // the main bundle stays small); falls back to window.print() if the
-  // library fails to load or render.
-  const downloadTicketPdf = async () => {
-    if (!latestBooking || downloadingTicket) return;
-    const el = document.getElementById("print-ticket");
-    if (!el) {
-      window.print();
-      return;
-    }
-    setDownloadingTicket(true);
-    showToast(t("success.downloadingTicket"), "info");
-    try {
-      const html2pdf = (await import("html2pdf.js")).default;
-      await html2pdf()
-        .set({
-          margin: 8,
-          filename: `${latestBooking.id}-ticket.pdf`,
-          image: { type: "jpeg", quality: 0.95 },
-          html2canvas: { scale: 2, useCORS: true },
-          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-        })
-        .from(el)
-        .save();
-      showToast(t("success.ticketDownloaded"), "success");
-    } catch {
-      showToast(t("success.ticketDownloadFailed"), "warning");
-      window.print();
-    } finally {
-      setDownloadingTicket(false);
-    }
-  };
+// Download the full ticket as a PDF (11 Dec 2026 fix: the ticket had no
+// real download — only Print, which printed the whole page, and a QR-only
+// PNG). Renders the #print-ticket card with html2pdf.js (lazy-loaded so
+// the main bundle stays small); falls back to window.print() if the
+// library fails to load or render.
+const downloadTicketPdf = async () => {
+  if (!latestBooking || downloadingTicket) return;
+  const el = document.getElementById("print-ticket");
+  if (!el) {
+    window.print();
+    return;
+  }
+  setDownloadingTicket(true);
+  showToast(t("success.downloadingTicket"), "info");
+  try {
+    const html2pdf = (await import("html2pdf.js")).default;
+    await html2pdf()
+      .set({
+        margin: 8,
+        filename: `${latestBooking.id}-ticket.pdf`,
+        image: { type: "jpeg", quality: 0.95 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+      })
+      .from(el)
+      .save();
+    showToast(t("success.ticketDownloaded"), "success");
+  } catch {
+    showToast(t("success.ticketDownloadFailed"), "warning");
+    window.print();
+  } finally {
+    setDownloadingTicket(false);
+  }
+};
 
   // Periodic Seat Lock Expiry Checker (toast is fired outside the state updater)
   const seatLocksRef = useRef([]);
@@ -2087,6 +2212,7 @@ function App() {
       );
       releaseRemoteSeatLock(ownRemoteLockRef.current);
       ownRemoteLockRef.current = null;
+      setActiveLockTimer(0);
     }
   }, [currentView]);
 
@@ -2113,6 +2239,25 @@ function App() {
     return () => clearInterval(timer);
   }, [activeLockTimer, currentView]);
 
+  // Operators never use passenger features: keep them locked in the
+  // operator portal even if a passenger view is requested (brand click,
+  // role switcher, deep link).
+  useEffect(() => {
+    if (currentUser?.role !== "OPERATOR") return;
+    if (currentRole !== "OPERATOR") setCurrentRole("OPERATOR");
+    if (
+      currentView === "HOME" ||
+      currentView === "SEARCH" ||
+      currentView === "SEATS" ||
+      currentView === "CHECKOUT" ||
+      currentView === "SUCCESS" ||
+      currentView === "MY_BOOKINGS" ||
+      currentView === "TRACK"
+    ) {
+      setCurrentView("OPERATOR_DASH");
+    }
+  }, [currentUser?.role, currentRole, currentView]);
+
   // Computed stops sequence
   const fromStop =
     AUTHORIZED_STOPS.find((s) => s.id === searchQuery.fromStopId) ||
@@ -2132,7 +2277,10 @@ function App() {
     if (!trip?.operatorId) return true;
     const operator = operatorStatusMap[trip.operatorId];
     // No operatorStatus record means the operator never recharged: NOT active.
-    if (!operator) return false;
+    // Guests can't read operatorStatus (it holds UPI IDs + payment refs), so
+    // without a record we can't verify — show the trip; activation is
+    // enforced again at booking, which needs sign-in.
+    if (!operator) return !currentUser;
     return isOperatorActive(operator, nowTick);
   };
 
@@ -2250,21 +2398,32 @@ function App() {
     return list;
   }, [searchResults, resultSort, resultAcOnly, resultTimeOfDay]);
 
-  // Handle Initiating Seat Selection
+  // Handle Initiating Seat Selection. Guests may VIEW the seat map (preview
+  // mode, 11 Dec 2026): the map shows live occupied seats from the public
+  // seatMaps claims, but seat buttons are disabled and reserving still
+  // needs sign-in (toggleSeatSelection + proceedToCheckout both guard it).
   const startSeatSelection = (tripResult) => {
-    if (!currentUser) {
-      openAuth("login");
-      showToast("Please log in to reserve seats.", "info");
-      return;
-    }
     setSelectedTrip(tripResult);
     setSelectedSeats([]);
     setActiveLockTimer(null);
     setCurrentView("SEATS");
   };
 
-  // Seat Click Handler
+  // Seat Click Handler. Guests browse the map read-only (preview mode):
+  // tapping a seat asks them to sign in instead of selecting it.
   const toggleSeatSelection = (seatNum) => {
+    if (!currentUser?.id) {
+      showToast("Please log in to reserve seats.", "info");
+      openAuth("login");
+      return;
+    }
+    if (isOperatorAccount) {
+      showToast(
+        "Operator accounts cannot book tickets. Please use a passenger account.",
+        "warning",
+      );
+      return;
+    }
     const occupied = getOccupiedSeatsForSegment(
       selectedTrip.id,
       fromStop.sequence,
@@ -2296,6 +2455,13 @@ function App() {
 
   // Lock Seats and Proceed to Checkout
   const proceedToCheckout = async () => {
+    if (isOperatorAccount) {
+      showToast(
+        "Operator accounts cannot book tickets. Please use a passenger account.",
+        "warning",
+      );
+      return;
+    }
     if (selectedSeats.length !== searchQuery.passengersCount) {
       showToast(
         `Please select exactly ${searchQuery.passengersCount} seat(s) for your group.`,
@@ -2339,6 +2505,7 @@ function App() {
       expiresAt: Date.now() + 10 * 60 * 1000, // 10 minutes
     };
 
+    setLockingSeats(true);
     setSeatLocks((prev) => [...prev, lockObj]);
     // Mirror the lock to Firestore so other users see the seats live.
     // The remote lock is the real guard: if it fails, STOP here and do
@@ -2365,9 +2532,11 @@ function App() {
           : "Could not lock the selected seats. Please check your connection and try again.",
         "error",
       );
+      setLockingSeats(false);
       return;
     }
     ownRemoteLockRef.current = remoteLockId;
+    setLockingSeats(false);
     setActiveLockTimer(600); // 600 seconds
     setCurrentView("CHECKOUT");
     // Default payment mode: online when Razorpay is configured, else cash.
@@ -2423,7 +2592,7 @@ function App() {
         onSuccess: (response) => {
           razorpayPaymentIdRef.current =
             response?.razorpay_payment_id || null;
-          executeAdvancePayment(false);
+          executeAdvancePayment();
         },
         onDismiss: () => {
           setPaymentSimState("IDLE");
@@ -2619,6 +2788,13 @@ function App() {
     razorpayPaymentIdRef.current = null;
     setPaymentSimState("SUCCESS");
     setActiveLockTimer(null);
+    // Back-button fix (11 Dec 2026): clear the seats and replace the
+    // CHECKOUT history entry with SUCCESS, so Back never reopens Checkout
+    // with the pay button enabled for an already-booked seat.
+    setSelectedSeats([]);
+    try {
+      window.history.replaceState({ view: "SUCCESS" }, "");
+    } catch (e) {}
     setCurrentView("SUCCESS");
     showToast(successToast, "success");
     return true;
@@ -2683,20 +2859,11 @@ function App() {
     );
   };
 
-  // Execute ₹20 Advance Payment (Sandbox Verification Engine)
-  const executeAdvancePayment = (simulateFailure = false) => {
+  // Execute ₹20 Advance Payment
+  const executeAdvancePayment = () => {
     setPaymentSimState("PROCESSING");
 
     setTimeout(async () => {
-      if (simulateFailure) {
-        setPaymentSimState("FAILED");
-        showToast(
-          "Sandbox Payment failed: Bank authorization declined. Seats remain locked until timer ends.",
-          "error",
-        );
-        return;
-      }
-
       // Fail closed: a booking is only confirmed against a real payment id.
       if (!razorpayPaymentIdRef.current) {
         setPaymentSimState("FAILED");
@@ -2906,6 +3073,18 @@ function App() {
         ". If anyone is in immediate danger, call 112 now.",
       "success",
     );
+    // Persistent in-view confirmation (11 Dec 2026): the toast above
+    // disappears after 4 seconds and fires before the cloud write finishes.
+    // This banner stays in the SOS view until the next submit; the
+    // write-through effect below replaces it with an error if the cloud
+    // save actually fails.
+    setSosStatus({
+      type: "success",
+      text:
+        "Report submitted — reference " +
+        incident.id +
+        ". An admin will review it. If anyone is in immediate danger, call 112 now.",
+    });
   };
 
   const handleSosStatusUpdate = (incidentId, status) => {
@@ -3661,7 +3840,7 @@ function App() {
             setOp(key, o.upper ? e.target.value.toUpperCase() : e.target.value)
           }
         />
-        {o.hint && <p className="text-[11px] text-slate-400 mt-1">{o.hint}</p>}
+        {o.hint && <p className="text-xs text-slate-400 mt-1">{o.hint}</p>}
       </div>
     );
     const fileField = (key) => (
@@ -3676,15 +3855,23 @@ function App() {
           className="w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-bold file:text-slate-700"
         />
         {f.docs[key] ? (
-          <p className="text-[11px] text-emerald-700 mt-1 break-all">
+          <p className="text-xs text-emerald-700 mt-1 break-all">
             <i className="fa-solid fa-circle-check mr-1"></i>
             {f.docs[key].name}
           </p>
         ) : (
-          <p className="text-[11px] text-slate-400 mt-1">
+          <p className="text-xs text-slate-400 mt-1">
             PDF, JPG or PNG, up to 5 MB
           </p>
         )}
+        <button
+          type="button"
+          onClick={() => openScanner(key)}
+          className="mt-2 w-full rounded-lg border border-brand-teal/40 bg-teal-50 px-3 py-2 text-xs font-bold text-brand-teal hover:bg-teal-100"
+        >
+          <i className="fa-solid fa-camera mr-1.5"></i>
+          Scan with camera — auto-fill details
+        </button>
       </div>
     );
     const row = (k, v) => (
@@ -3729,7 +3916,7 @@ function App() {
                 className={`h-1.5 rounded-full ${opStep >= i + 1 ? "bg-brand-teal" : "bg-slate-200"}`}
               ></div>
               <div
-                className={`mt-1.5 text-[11px] font-bold ${opStep === i + 1 ? "text-brand-navy" : "text-slate-400"}`}
+                className={`mt-1.5 text-xs font-bold ${opStep === i + 1 ? "text-brand-navy" : "text-slate-400"}`}
               >
                 {label}
               </div>
@@ -3881,72 +4068,24 @@ function App() {
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
               <div>
                 <label className={OP_LABEL}>Aadhaar number</label>
-                <div className="flex gap-2">
-                  <input
-                    inputMode="numeric"
-                    maxLength={12}
-                    autoComplete="off"
-                    value={f.aadhaar}
-                    disabled={aadhaarOtp.verified}
-                    onChange={(e) => {
-                      setOp(
-                        "aadhaar",
-                        e.target.value.replace(/\D/g, "").slice(0, 12),
-                      );
-                      setAadhaarOtp({ sent: false, code: "", verified: false });
-                    }}
-                    className={OP_INPUT + " disabled:bg-slate-100"}
-                    placeholder="12-digit Aadhaar number"
-                  />
-                  <button
-                    type="button"
-                    onClick={sendAadhaarOtp}
-                    disabled={aadhaarOtp.verified}
-                    className="shrink-0 rounded-xl bg-brand-navy hover:bg-brand-slate disabled:opacity-40 text-white text-xs font-bold px-4"
-                  >
-                    Send OTP
-                  </button>
-                </div>
+                <input
+                  inputMode="numeric"
+                  maxLength={12}
+                  autoComplete="off"
+                  value={f.aadhaar}
+                  onChange={(e) => {
+                    setOp(
+                      "aadhaar",
+                      e.target.value.replace(/\D/g, "").slice(0, 12),
+                    );
+                  }}
+                  className={OP_INPUT}
+                  placeholder="12-digit Aadhaar number"
+                />
               </div>
-              {aadhaarOtp.sent && !aadhaarOtp.verified && (
-                <div>
-                  <label className={OP_LABEL}>
-                    OTP sent to the mobile number linked with Aadhaar
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={aadhaarOtp.code}
-                      onChange={(e) =>
-                        setAadhaarOtp((p) => ({
-                          ...p,
-                          code: e.target.value.replace(/\D/g, ""),
-                        }))
-                      }
-                      className={OP_INPUT}
-                      placeholder="6-digit OTP"
-                    />
-                    <button
-                      type="button"
-                      onClick={verifyAadhaarOtp}
-                      className="shrink-0 rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white text-xs font-bold px-4"
-                    >
-                      Verify
-                    </button>
-                  </div>
-                </div>
-              )}
-              {aadhaarOtp.verified && (
-                <p className="text-xs font-bold text-emerald-700">
-                  <i className="fa-solid fa-circle-check mr-1"></i>Aadhaar
-                  verified: XXXX XXXX {aadhaarDigits.slice(-4)}
-                </p>
-              )}
-              <p className="text-[11px] leading-relaxed text-slate-500">
-                Only the last 4 digits are saved. Demo mode: no SMS is sent and
-                the OTP is {DEMO_AADHAAR_OTP}. A live version must verify
-                through a UIDAI-licensed e-KYC provider or DigiLocker.
+              <p className="text-xs leading-relaxed text-slate-500">
+                Only the last 4 digits are saved. Aadhaar is checked by the
+                admin during operator approval.
               </p>
             </div>
           </div>
@@ -4031,12 +4170,7 @@ function App() {
                 {row("Issuing RTO", f.dlRto)}
                 {row("Valid until", f.dlValidUpto)}
                 {row("PSV badge", f.psvBadge)}
-                {row(
-                  "Aadhaar",
-                  aadhaarOtp.verified
-                    ? "XXXX XXXX " + aadhaarDigits.slice(-4) + " (OTP verified)"
-                    : "Not verified",
-                )}
+                {row("Aadhaar", "XXXX XXXX " + aadhaarDigits.slice(-4))}
                 {row("Licence file", f.docs.dl && f.docs.dl.name)}
               </>,
             )}
@@ -4114,6 +4248,17 @@ function App() {
                 : "Submit for admin review"}
           </button>
         </div>
+        {opStep === 4 && renderConsentLine()}
+        {scanDoc && (
+          <DocumentScanner
+            docKey={scanDoc}
+            docLabel={OP_DOC_LABELS[scanDoc]}
+            scanIndex={SCAN_DOCS.indexOf(scanDoc) + 1}
+            scanTotal={SCAN_DOCS.length}
+            onScanned={handleScanned}
+            onClose={() => setScanDoc(null)}
+          />
+        )}
       </form>
     );
   };
@@ -4134,17 +4279,12 @@ function App() {
       {/* TOP ANNOUNCEMENT & PILOT BANNER */}
       <div className="bg-white text-slate-600 text-xs py-1.5 px-4 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
         <div className="flex items-center space-x-2">
-          <span className="bg-[#EAF4FF] text-[#0066CC] font-bold px-2 py-0.5 rounded text-[10px] tracking-wide border border-[#BFE0FF]">
+          <span className="bg-[#EAF4FF] text-[#0066CC] font-bold px-2 py-0.5 rounded text-xs tracking-wide border border-[#BFE0FF]">
             PURVANCHAL EXPRESSWAY PILOT
           </span>
           <span className="hidden sm:inline">
             Approved Interchanges & Toll Plazas Only • Zero Unlawful Ramp
             Boarding
-          </span>
-        </div>
-        <div className="flex items-center space-x-3 text-[11px]">
-          <span className="text-[#008CFF]">
-            Demo build · data stays in this browser
           </span>
         </div>
       </div>
@@ -4169,7 +4309,7 @@ function App() {
               <div className="font-extrabold text-lg sm:text-xl tracking-tight text-[#0F172A] flex items-center">
                 Confirm<span className="text-brand-teal ml-0.5">Seat</span>
               </div>
-              <div className="text-[10px] text-slate-500 font-medium -mt-0.5 tracking-wide hidden sm:block">
+              <div className="text-xs text-slate-500 font-medium -mt-0.5 tracking-wide hidden sm:block">
                 Your Journey. Your Seat. Confirmed.
               </div>
             </div>
@@ -4177,12 +4317,15 @@ function App() {
 
           {/* Navigation Links for Desktop */}
           <nav className="hidden md:flex items-center space-x-6 text-sm font-semibold text-slate-700">
+{!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("HOME")}
               className={`nav-link hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-compass mr-1.5"></i> {t("nav.findTrips")}
             </button>
+            )}
+{!isOperatorAccount && (
             <button
               onClick={() => {
                 if (!currentUser) openAuth("login");
@@ -4200,13 +4343,9 @@ function App() {
                 : 0}
               )
             </button>
+            )}
             <button
-              onClick={() => {
-                if (!currentUser) {
-                  openAuth("login");
-                  showToast("Please log in to access emergency help.", "info");
-                } else setCurrentView("SOS");
-              }}
+              onClick={() => setCurrentView("SOS")}
               className={`font-bold transition-colors ${currentView === "SOS" ? "text-rose-600" : "text-rose-500 hover:text-rose-700"}`}
             >
               <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
@@ -4222,20 +4361,23 @@ function App() {
             >
               <i className="fa-solid fa-circle-question mr-1.5"></i> {t("nav.help")}
             </button>
+{!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("TRACK")}
               className={`nav-link hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-location-dot mr-1.5"></i> {t("nav.trackBus")}
             </button>
+            )}
           </nav>
 
           {/* Role Switcher Sandbox Toolbar */}
-          <div className="flex items-center space-x-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
-            <span className="text-[11px] font-bold text-slate-500 px-2 uppercase tracking-wider hidden lg:inline">
+          <div className="hidden md:flex items-center space-x-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
+            <span className="text-xs font-bold text-slate-500 px-2 uppercase tracking-wider hidden lg:inline">
               Active Role:
             </span>
 
+{!isOperatorAccount && (
             <button
               onClick={() => {
                 if (!currentUser && window.innerWidth < 768) {
@@ -4264,12 +4406,13 @@ function App() {
               }`}
               title="Switch to Passenger View"
             >
-              <i className="fa-solid fa-user text-[11px]"></i>
+              <i className="fa-solid fa-user text-xs"></i>
               <span className="hidden md:inline">Passenger</span>
               <span className="md:hidden">
                 {currentUser ? "Profile" : "Sign in / Sign up"}
               </span>
             </button>
+            )}
 
             {currentUser?.role === "OPERATOR" && (
               <button
@@ -4290,7 +4433,7 @@ function App() {
                     : "Switch to Bus/Van Operator Portal"
                 }
               >
-                <i className="fa-solid fa-bus text-[11px]"></i>
+                <i className="fa-solid fa-bus text-xs"></i>
                 <span>Operator</span>
               </button>
             )}
@@ -4308,14 +4451,14 @@ function App() {
                 }`}
                 title="Switch to Transport Admin Console"
               >
-                <i className="fa-solid fa-shield-check text-[11px]"></i>
+                <i className="fa-solid fa-shield-check text-xs"></i>
                 <span>Admin</span>
               </button>
             )}
           </div>
 
           {/* Language toggle (EN / हिंदी) — passenger screens */}
-          <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 ml-2">
+          <div className="hidden md:flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 ml-2">
             <button
               onClick={() => setLanguage("EN")}
               className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "EN" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
@@ -4435,13 +4578,7 @@ function App() {
               </button>
               <button
                 onClick={() => {
-                  if (!currentUser) {
-                    openAuth("login");
-                    showToast(
-                      "Please log in to access emergency help.",
-                      "info",
-                    );
-                  } else setCurrentView("SOS");
+                  setCurrentView("SOS");
                   setMobileMenuOpen(false);
                 }}
                 className={`text-left py-3 border-b border-slate-100 font-bold transition-colors ${currentView === "SOS" ? "text-rose-600" : "text-rose-500 hover:text-rose-700"}`}
@@ -4472,6 +4609,90 @@ function App() {
                 <i className="fa-solid fa-location-dot mr-1.5"></i>{" "}
                 {t("nav.trackBus")}
               </button>
+              {/* Language + role switcher live inside the menu on mobile (11 Dec 2026) —
+                  the header row shows logo + hamburger only below md. */}
+              <div className="pt-3 mt-1 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1">
+                  <button
+                    onClick={() => setLanguage("EN")}
+                    className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "EN" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+                  >
+                    EN
+                  </button>
+                  <button
+                    onClick={() => setLanguage("HI")}
+                    className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "HI" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+                  >
+                    हिंदी
+                  </button>
+                </div>
+                <div className="flex items-center space-x-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                  {!isOperatorAccount && (
+                  <button
+                    onClick={() => {
+                      setCurrentRole("PASSENGER");
+                      setMobileMenuOpen(false);
+                      if (
+                        currentView === "OPERATOR_DASH" ||
+                        currentView === "ADMIN_DASH"
+                      )
+                        setCurrentView("HOME");
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "PASSENGER" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900 hover:bg-white"}`}
+                  >
+                    <i className="fa-solid fa-user text-xs"></i>
+                    <span>Passenger</span>
+                  </button>
+                  )}
+                  {currentUser?.role === "OPERATOR" && (
+                    <button
+                      onClick={() => {
+                        setCurrentRole("OPERATOR");
+                        setCurrentView("OPERATOR_DASH");
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "OPERATOR" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-[#008CFF] hover:bg-white"}`}
+                    >
+                      <i className="fa-solid fa-bus text-xs"></i>
+                      <span>Operator</span>
+                    </button>
+                  )}
+                  {isAdminVerified && !adminCheckLoading && (
+                    <button
+                      onClick={() => {
+                        setCurrentRole("ADMIN");
+                        setCurrentView("ADMIN_DASH");
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "ADMIN" ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm" : "text-slate-600 hover:text-amber-500 hover:bg-white"}`}
+                    >
+                      <i className="fa-solid fa-shield-check text-xs"></i>
+                      <span>Admin</span>
+                    </button>
+                  )}
+                </div>
+                {currentUser ? (
+                  <button
+                    onClick={() => {
+                      handleLogout();
+                      setMobileMenuOpen(false);
+                    }}
+                    className="text-xs font-bold border border-slate-300 text-slate-600 rounded-lg px-3 py-2 hover:bg-slate-100"
+                  >
+                    Log out
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      openAuth("login", "PASSENGER");
+                      setMobileMenuOpen(false);
+                    }}
+                    className="btn-glow text-xs font-bold text-white rounded-lg px-4 py-2"
+                  >
+                    Sign in / Sign up
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -4578,7 +4799,7 @@ function App() {
                     <span className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#008CFF] shadow-sm">
                       <i className="fa-solid fa-route"></i>
                     </span>
-                    340.8 km • 10 authorized stops
+                    341 km • 10 authorized stops
                   </div>
                 </div>
               </div>
@@ -4667,7 +4888,7 @@ function App() {
                     >
                       Cancel and return to login
                     </button>
-                    <p className="text-[11px] text-slate-400 text-center">
+                    <p className="text-xs text-slate-400 text-center">
                       Keep this page open until verification is complete. Do not
                       share the verification link with anyone.
                     </p>
@@ -4878,6 +5099,7 @@ function App() {
                                 ? "Reset password"
                                 : "Log in"}
                         </button>
+                        {authMode === "signup" && renderConsentLine()}
                       </form>
                     )}
                     {authMode === "login" && (
@@ -4916,13 +5138,6 @@ function App() {
                         Back to login
                       </button>
                     )}
-                    <p className="text-[11px] leading-relaxed text-slate-400 mt-5">
-                      <i className="fa-solid fa-shield-halved mr-1"></i>Firebase
-                      handles email/password sign-in and password-reset links.
-                      This prototype still stores profile and role metadata
-                      locally; secure production role approval requires a
-                      trusted backend.
-                    </p>
                     <button
                       onClick={() => setCurrentView("HOME")}
                       className="w-full mt-4 text-xs font-bold text-slate-500 hover:text-brand-teal"
@@ -4957,24 +5172,24 @@ function App() {
                   <span>{t("hero.badge")}</span>
                 </motion.div>
 
-                <motion.h1 initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.12, ease: [0.22, 1, 0.36, 1] }} className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-[1.05] text-white mt-4">
+                <motion.h1 initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.12, ease: [0.22, 1, 0.36, 1] }} className="text-3xl sm:text-6xl font-extrabold tracking-tight leading-[1.05] text-white mt-4">
                   {t("hero.titleA")}{" "}
                   <span className="text-amber-300">{t("hero.titleB")}</span>{" "}
                   {t("hero.titleC")}
                 </motion.h1>
 
                 {/* Hero CTAs */}
-                <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, delay: 0.3, ease: [0.22, 1, 0.36, 1] }} className="mt-7 flex flex-wrap items-center gap-3">
+                <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, delay: 0.3, ease: [0.22, 1, 0.36, 1] }} className="mt-7 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
                   <motion.button
                     onClick={() => document.getElementById("search-card")?.scrollIntoView({ behavior: "smooth" })}
                     whileHover={{ scale: 1.04 }}
                     whileTap={{ scale: 0.96 }}
                     transition={{ type: "spring", stiffness: 400, damping: 20 }}
-                    className="btn-glow btn-sheen text-white font-extrabold px-7 py-3.5 rounded-2xl text-sm sm:text-base flex items-center gap-2"
+                    className="btn-glow btn-sheen text-white font-extrabold px-7 py-3.5 rounded-2xl text-sm sm:text-base flex items-center justify-center gap-2 w-full sm:w-auto order-1"
                   >
                     <i className="fa-solid fa-ticket"></i> {t("hero.cta")}
                   </motion.button>
-                  <span className="text-xs font-semibold text-white bg-white/10 border border-white/25 rounded-full px-3.5 py-2.5 flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-white bg-white/10 border border-white/25 rounded-full px-3.5 py-2.5 flex items-center justify-center gap-1.5 w-full sm:w-auto order-3 sm:order-none">
                     <i className="fa-solid fa-shield-halved text-teal-200"></i> {t("hero.verified")}
                   </span>
                   <motion.button
@@ -4982,7 +5197,7 @@ function App() {
                     whileHover={{ scale: 1.04 }}
                     whileTap={{ scale: 0.96 }}
                     transition={{ type: "spring", stiffness: 400, damping: 20 }}
-                    className="bg-white/10 backdrop-blur-md border border-white/40 text-white font-extrabold px-7 py-3.5 rounded-2xl text-sm sm:text-base flex items-center gap-2"
+                    className="bg-white/10 backdrop-blur-md border border-white/40 text-white font-extrabold px-7 py-3.5 rounded-2xl text-sm sm:text-base flex items-center justify-center gap-2 w-full sm:w-auto order-2"
                   >
                     <i className="fa-solid fa-location-dot"></i> {t("nav.trackBus")}
                   </motion.button>
@@ -4994,7 +5209,7 @@ function App() {
                     <span className="flex items-center gap-1.5 text-white">
                       <span className="w-2 h-2 rounded-full bg-teal-400 shadow-[0_0_10px_2px_rgba(45,212,191,0.9)]"></span> Lucknow
                     </span>
-                    <span className="text-amber-300">340.8 km • Eastbound</span>
+                    <span className="text-amber-300">341 km • Eastbound</span>
                     <span className="flex items-center gap-1.5 text-white">
                       Ghazipur <span className="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_10px_2px_rgba(251,191,36,0.9)]"></span>
                     </span>
@@ -5007,7 +5222,7 @@ function App() {
                 {/* Floating glass stat chips */}
                 <motion.div variants={staggerContainer} initial="hidden" animate="show" className="mt-6 flex flex-wrap gap-2.5">
                   {[
-                    { icon: "fa-route", value: "340.8 km", label: t("hero.statExpressway") },
+                    { icon: "fa-route", value: "341 km", label: t("hero.statExpressway") },
                     { icon: "fa-location-dot", value: "10 Stops", label: t("hero.statStops") },
                     { icon: "fa-indian-rupee-sign", value: "₹20", label: t("hero.statAdvance") },
                     { icon: "fa-circle-check", value: "100%", label: t("hero.statVerified") },
@@ -5053,7 +5268,7 @@ function App() {
                     >
                       {AUTHORIZED_STOPS.map((stop) => (
                         <option key={"from-" + stop.id} value={stop.id}>
-                          {stop.sequence}. {stop.name}
+                          {shortStopName(stop.name)}
                         </option>
                       ))}
                     </select>
@@ -5078,7 +5293,7 @@ function App() {
                     >
                       {AUTHORIZED_STOPS.map((stop) => (
                         <option key={"to-" + stop.id} value={stop.id}>
-                          {stop.sequence}. {stop.name}
+                          {shortStopName(stop.name)}
                         </option>
                       ))}
                     </select>
@@ -5182,15 +5397,18 @@ function App() {
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2">
                 <div>
-                  <h3 className="text-xl font-black text-brand-navy">
-                    {t("results.title")} {fromStop.name.split("(")[0]}{" "}
+                  <h3 className="text-lg sm:text-xl font-black text-brand-navy">
+                    {t("results.title")} {shortStopName(fromStop.name)}{" "}
                     <i className="fa-solid fa-arrow-right-long text-brand-teal mx-1 text-sm"></i>{" "}
-                    {toStop.name.split("(")[0]}
+                    {shortStopName(toStop.name)}
                   </h3>
                   <p className="text-xs text-slate-500">
                     {filteredSearchResults.length} {t("results.subA")}{" "}
                     <strong className="text-brand-navy">
-                      {searchQuery.passengersCount} {t("results.seats")}
+                      {searchQuery.passengersCount}{" "}
+                      {searchQuery.passengersCount === 1
+                        ? t("results.seatWord")
+                        : t("results.seats")}
                     </strong>{" "}
                     {t("results.subB")}
                   </p>
@@ -5333,14 +5551,14 @@ function App() {
                       {/* Left Column: Operator & Timing */}
                       <div className="space-y-3 flex-1">
                         <div className="flex items-center space-x-3">
-                          <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wider bg-teal-50 text-brand-teal border border-teal-200">
+                          <span className="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-teal-50 text-brand-teal border border-teal-200">
                             {trip.vehicle.category}
                           </span>
                           <span className="text-xs font-semibold text-slate-500 flex items-center">
                             <i className="fa-solid fa-star text-amber-400 mr-1"></i>{" "}
-                            {trip.vehicle.rating}
+                            {trip.vehicle?.rating ? trip.vehicle.rating : "New"}
                           </span>
-                          <span className="text-[11px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-mono">
+                          <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-mono">
                             {trip.regNo}
                           </span>
                         </div>
@@ -5360,12 +5578,12 @@ function App() {
                             <div className="text-base font-extrabold text-slate-900">
                               {trip.departureTime}
                             </div>
-                            <div className="text-[11px] text-slate-500 truncate max-w-[140px]">
+                            <div className="text-xs text-slate-500 truncate max-w-[140px]">
                               {fromStop.name.split("(")[0]}
                             </div>
                           </div>
                           <div className="flex-1 max-w-[120px] flex flex-col items-center">
-                            <div className="text-[10px] text-slate-400 font-semibold mb-1">
+                            <div className="text-xs text-slate-400 font-semibold mb-1">
                               {Math.abs(toStop.km - fromStop.km)} km
                             </div>
                             <div className="w-full bg-slate-200 h-1 rounded-full relative">
@@ -5373,7 +5591,7 @@ function App() {
                               <div className="w-2 h-2 rounded-full bg-brand-teal absolute left-0 top-1/2 -translate-y-1/2"></div>
                               <div className="w-2 h-2 rounded-full bg-brand-navy absolute right-0 top-1/2 -translate-y-1/2"></div>
                             </div>
-                            <div className="text-[9px] text-teal-700 font-bold mt-1">
+                            <div className="text-xs text-teal-700 font-bold mt-1">
                               Express Service
                             </div>
                           </div>
@@ -5381,7 +5599,7 @@ function App() {
                             <div className="text-base font-extrabold text-slate-900">
                               {trip.estimatedArrivalTime}
                             </div>
-                            <div className="text-[11px] text-slate-500 truncate max-w-[140px]">
+                            <div className="text-xs text-slate-500 truncate max-w-[140px]">
                               {toStop.name.split("(")[0]}
                             </div>
                           </div>
@@ -5401,7 +5619,7 @@ function App() {
                             {t("results.seatsLeft")}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-xs text-slate-400">
                           {t("results.totalCapacity")} {trip.totalCapacity}
                         </div>
                       </div>
@@ -5422,7 +5640,7 @@ function App() {
                           <div className="text-xs text-amber-700 font-semibold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
                             {t("results.payAdvance")} ₹{trip.groupAdvance} {t("results.advanceNow")}
                           </div>
-                          <div className="text-[10px] text-slate-400">
+                          <div className="text-xs text-slate-400">
                             Balance ₹{trip.groupBalance} {t("results.balance")}
                           </div>
                         </div>
@@ -5493,6 +5711,23 @@ function App() {
               </div>
             </div>
 
+            {/* Guest seat-map preview (11 Dec 2026): guests see live occupied
+                seats but cannot tap them; reserving needs sign-in. */}
+            {!currentUser && (
+              <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+                <span>
+                  <strong>Seat map preview.</strong> Occupied seats are shown
+                  live — sign in to reserve seats for this trip.
+                </span>
+                <button
+                  onClick={() => openAuth("login")}
+                  className="shrink-0 rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-bold px-4 py-2.5 text-sm"
+                >
+                  Sign in to reserve seats
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Left: Seat Map Layout Visualizer */}
               <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }} className="glass-card lg:col-span-2 rounded-2xl p-6">
@@ -5538,7 +5773,7 @@ function App() {
                     </div>
 
                     {/* Seat Grid Generator based on Vehicle Capacity */}
-                    <div className="grid grid-cols-4 gap-3">
+                    <div className="grid gap-3" style={{ gridTemplateColumns: "1fr 1fr 24px 1fr 1fr" }}>
                       {Array.from(
                         { length: selectedTrip.totalCapacity },
                         (_, i) => i + 1,
@@ -5558,7 +5793,7 @@ function App() {
                         return (
                           <React.Fragment key={seatNum}>
                             <motion.button
-                              disabled={isOccupied}
+                              disabled={isOccupied || !currentUser}
                               onClick={() => toggleSeatSelection(seatNum)}
                               whileTap={{ scale: isOccupied ? 1 : 0.9 }}
                               animate={{ scale: isSelected ? 1.07 : 1 }}
@@ -5579,16 +5814,14 @@ function App() {
                                 </span>
                               )}
                             </motion.button>
-                            {isAisleSpacer && (
-                              <div className="hidden sm:block"></div>
-                            )}
+                            {isAisleSpacer && <div aria-hidden="true"></div>}
                           </React.Fragment>
                         );
                       })}
                     </div>
 
                     {/* Rear Emergency Exit */}
-                    <div className="mt-8 pt-3 border-t-2 border-dashed border-slate-300 text-center text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+                    <div className="mt-8 pt-3 border-t-2 border-dashed border-slate-300 text-center text-xs text-slate-400 font-bold uppercase tracking-wider">
                       Rear Passenger Compartment
                     </div>
                   </div>
@@ -5619,8 +5852,7 @@ function App() {
                   <div className="flex flex-wrap gap-2">
                     {selectedSeats.length === 0 ? (
                       <span className="text-xs text-rose-500 italic">
-                        {t("seats.noSeats")}{" "}
-                        {searchQuery.passengersCount})
+                        {t("seats.noSeats")}
                       </span>
                     ) : (
                       selectedSeats.map((s) => (
@@ -5638,7 +5870,10 @@ function App() {
                   </div>
                 </div>
 
-                {/* Passenger Contact Input Form */}
+                {/* Passenger Contact Input Form — signed-in users only; guests
+                    see the preview banner above instead. */}
+                {currentUser && (
+                  <>
                 <div className="space-y-3 pt-2">
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -5695,19 +5930,21 @@ function App() {
                     </div>
                   </div>
                 </div>
+                  </>
+                )}
 
                 {/* Accurate Fare Matrix Breakdown */}
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 text-xs">
                   <div className="flex justify-between text-slate-600">
                     <span>
                       {t("seats.fare")} (
-                      {selectedSeats.length || searchQuery.passengersCount} × ₹
+                      {selectedSeats.length} × ₹
                       {selectedTrip.farePerPassenger}):
                     </span>
                     <span className="font-bold">
                       ₹
                       {selectedTrip.farePerPassenger *
-                        (selectedSeats.length || searchQuery.passengersCount)}
+                        selectedSeats.length}
                     </span>
                   </div>
                   <div className="flex justify-between text-amber-700 font-semibold">
@@ -5715,7 +5952,7 @@ function App() {
                     <span>
                       ₹
                       {20 *
-                        (selectedSeats.length || searchQuery.passengersCount)}
+                        selectedSeats.length}
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-500">
@@ -5723,9 +5960,9 @@ function App() {
                     <span>
                       ₹
                       {selectedTrip.farePerPassenger *
-                        (selectedSeats.length || searchQuery.passengersCount) -
+                        selectedSeats.length -
                         20 *
-                          (selectedSeats.length || searchQuery.passengersCount)}
+                          selectedSeats.length}
                     </span>
                   </div>
                   <div className="pt-2 border-t border-slate-200 flex justify-between font-extrabold text-sm text-brand-navy">
@@ -5733,19 +5970,30 @@ function App() {
                     <span>
                       ₹
                       {selectedTrip.farePerPassenger *
-                        (selectedSeats.length || searchQuery.passengersCount)}
+                        selectedSeats.length}
                     </span>
                   </div>
                 </div>
 
-                {/* Action Button */}
+                {/* Action Button — signed-in users lock seats; guests get a
+                    sign-in button instead (preview mode). */}
+                {!currentUser ? (
+                  <button
+                    onClick={() => openAuth("login")}
+                    className="btn-sheen w-full py-3 px-4 rounded-xl font-bold text-sm shadow-md transition-colors flex items-center justify-center space-x-2 bg-brand-teal hover:bg-brand-tealDark text-white"
+                  >
+                    <i className="fa-solid fa-lock"></i>
+                    <span>Sign in to reserve seats</span>
+                  </button>
+                ) : (
                 <motion.button
                   onClick={proceedToCheckout}
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.97 }}
                   transition={{ type: "spring", stiffness: 400, damping: 22 }}
                   disabled={
-                    selectedSeats.length !== searchQuery.passengersCount
+                    selectedSeats.length !== searchQuery.passengersCount ||
+                    lockingSeats
                   }
                   className={`btn-sheen w-full py-3 px-4 rounded-xl font-bold text-sm shadow-md transition-colors flex items-center justify-center space-x-2 ${
                     selectedSeats.length === searchQuery.passengersCount
@@ -5755,31 +6003,36 @@ function App() {
                 >
                   <i className="fa-solid fa-lock"></i>
                   <span>
-                    {t("seats.lockBtn")} ₹
-                    {20 * (selectedSeats.length || searchQuery.passengersCount)}{" "}
-                    Advance
+                    {lockingSeats ? (
+                      t("seats.locking")
+                    ) : (
+                      <>
+                        {t("seats.lockBtn")} ₹{20 * selectedSeats.length}{" "}
+                        Advance
+                      </>
+                    )}
                   </span>
                 </motion.button>
+                )}
 
-                <p className="text-[10px] text-center text-slate-400">
-                  {t("seats.lockNote")}
-                </p>
+                {currentUser && (
+                  <p className="text-xs text-center text-slate-400">
+                    {t("seats.lockNote")}
+                  </p>
+                )}
               </motion.div>
             </div>
           </div>
         )}
 
         {/* =========================================================================
-                VIEW 3: CHECKOUT & ₹20 ADVANCE PAYMENT GATEWAY (SANDBOX ENGINE)
+                VIEW 3: CHECKOUT & ₹20 ADVANCE PAYMENT GATEWAY
             ========================================================================== */}
         {currentView === "CHECKOUT" && selectedTrip && (
           <div className="max-w-2xl mx-auto space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-lg space-y-6">
               <div className="flex items-center justify-between border-b border-slate-200 pb-4">
                 <div>
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
-                    SECURE SANDBOX PAYMENT GATEWAY
-                  </span>
                   <h3 className="text-xl font-extrabold text-brand-navy mt-1">
                     {t("checkout.title")}
                   </h3>
@@ -5832,7 +6085,7 @@ function App() {
                 <label className="block text-xs font-bold text-slate-600 uppercase">
                   {t("checkout.method")}
                 </label>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {[
                     {
                       id: "RAZORPAY",
@@ -5904,7 +6157,7 @@ function App() {
                   </div>
                 )}
                 {payMode === "UPI_MANUAL" && !operatorUpiId && (
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     {t("checkout.upiMissing")}
                   </p>
                 )}
@@ -5927,7 +6180,7 @@ function App() {
               </div>
 
               {/* Operational Policy Disclosures */}
-              <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl text-[11px] text-amber-900 space-y-1">
+              <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
                 <p className="font-bold">
                   <i className="fa-solid fa-shield-halved mr-1"></i> Operator
                   Revenue Escrow Notice:
@@ -5958,6 +6211,7 @@ function App() {
                         : handleRazorpayPayment
                   }
                   disabled={
+                    selectedSeats.length === 0 ||
                     paymentSimState === "PROCESSING" ||
                     (payMode === "RAZORPAY" && !isRazorpayConfigured()) ||
                     (payMode === "UPI_MANUAL" &&
@@ -5986,14 +6240,7 @@ function App() {
                   )}
                 </button>
 
-                <div className="flex justify-between items-center text-xs pt-1">
-                  <button
-                    onClick={() => executeAdvancePayment(true)}
-                    disabled={paymentSimState === "PROCESSING"}
-                    className="text-rose-600 hover:text-rose-800 underline font-medium"
-                  >
-                    {t("checkout.simFail")}
-                  </button>
+                <div className="flex justify-end items-center text-xs pt-1">
                   <button
                     onClick={() => setCurrentView("SEATS")}
                     className="text-slate-500 hover:text-slate-700"
@@ -6006,187 +6253,203 @@ function App() {
           </div>
         )}
 
-        {/* =========================================================================
-                VIEW 4: BOOKING CONFIRMATION & TICKET RECEIPT
-            ========================================================================== */}
-        {currentView === "SUCCESS" && latestBooking && (
-          <div className="max-w-2xl mx-auto space-y-6">
-            <div
-              id="print-ticket"
-              className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden"
-            >
-              {/* Top Success Banner */}
-              <div
-                className={`${
-                  latestBooking.status === "PENDING_VERIFICATION"
-                    ? "bg-amber-500"
-                    : "bg-emerald-600"
-                } text-white p-6 text-center space-y-2`}
-              >
-                <motion.div initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.3 }} className={`w-12 h-12 bg-white ${latestBooking.status === "PENDING_VERIFICATION" ? "text-amber-600" : "text-emerald-600"} rounded-full flex items-center justify-center mx-auto text-xl shadow-md`}>
-                  <i className="fa-solid fa-check"></i>
-                </motion.div>
-                <h3 className="text-2xl font-black">
-                  {latestBooking.status === "PENDING_VERIFICATION"
-                    ? t("success.pendingTitle")
-                    : t("success.title")}
-                </h3>
-                <p className="text-xs text-emerald-100">
-                  {t("success.ref")}{" "}
-                  <strong className="font-mono text-white text-sm">
-                    {latestBooking.id}
-                  </strong>
-                </p>
-                {latestBooking.status === "PENDING_VERIFICATION" && (
-                  <p className="text-xs text-amber-100">
-                    {t("success.pendingNote")} {t("bookings.payUpiUtr")}{" "}
-                    {latestBooking.utr}
-                  </p>
+                {/* =========================================================================
+                        VIEW 4: BOOKING CONFIRMATION & TICKET RECEIPT
+                    ========================================================================== */}
+                {currentView === "SUCCESS" && latestBooking && (
+                  <div className="max-w-2xl mx-auto space-y-6">
+                    <div
+                      id="print-ticket"
+                      className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden"
+                    >
+                      {/* Website name header */}
+                      <div className="bg-brand-navy px-6 py-3 text-center">
+                        <span className="text-white font-black text-lg tracking-wide">
+                          ConfirmSeat
+                        </span>
+                      </div>
+
+                      {/* Top Success Banner */}
+                      <div
+                        className={`${
+                          latestBooking.status === "PENDING_VERIFICATION"
+                            ? "bg-amber-500"
+                            : "bg-emerald-600"
+                        } text-white p-6 text-center space-y-2`}
+                      >
+                        <motion.div initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.3 }} className={`w-12 h-12 bg-white ${latestBooking.status === "PENDING_VERIFICATION" ? "text-amber-600" : "text-emerald-600"} rounded-full flex items-center justify-center mx-auto text-xl shadow-md`}>
+                          <i className="fa-solid fa-check"></i>
+                        </motion.div>
+                        <h3 className="text-2xl font-black">
+                          {latestBooking.status === "PENDING_VERIFICATION"
+                            ? t("success.pendingTitle")
+                            : t("success.title")}
+                        </h3>
+                        <p className="text-xs text-emerald-100">
+                          {t("success.ref")}{" "}
+                          <strong className="font-mono text-white text-sm">
+                            {latestBooking.id}
+                          </strong>
+                        </p>
+                        {latestBooking.status === "PENDING_VERIFICATION" && (
+                          <p className="text-xs text-amber-100 break-words">
+                            {t("success.pendingNote")} {t("bookings.payUpiUtr")}{" "}
+                            {latestBooking.utr}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="p-6 sm:p-8 space-y-6">
+                        {/* QR Code and Manifest Details */}
+                        <div className="flex flex-col sm:flex-row items-center justify-between border-b border-slate-200 pb-6 gap-6">
+                          <div className="space-y-1 text-center sm:text-left">
+                            <span className="text-xs font-bold uppercase tracking-wider bg-teal-50 text-brand-teal px-2 py-0.5 rounded border border-teal-200">
+                              Authorized Expressway Manifest Entry
+                            </span>
+                            <h4 className="text-xl font-extrabold text-brand-navy">
+                              {selectedTrip?.operatorName || "Awadh Express"}
+                            </h4>
+                            <div className="text-xs text-slate-500 font-mono">
+                              Vehicle Reg: {selectedTrip?.regNo}
+                            </div>
+                          </div>
+
+                          {/* Real QR ticket — encodes booking id, route, seats */}
+                          <TicketQR booking={latestBooking} t={t} />
+                        </div>
+
+                        {/* Route Details Box */}
+                        <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
+                          <div>
+                            <div className="text-slate-400 font-medium">
+                              {t("success.boarding")}
+                            </div>
+                            <div className="font-bold text-slate-800 text-sm mt-0.5">
+                              {
+                                AUTHORIZED_STOPS.find(
+                                  (s) => s.id === latestBooking.originId,
+                                )?.name
+                              }
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-slate-400 font-medium">
+                              {t("success.drop")}
+                            </div>
+                            <div className="font-bold text-slate-800 text-sm mt-0.5">
+                              {
+                                AUTHORIZED_STOPS.find(
+                                  (s) => s.id === latestBooking.destinationId,
+                                )?.name
+                              }
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-slate-400 font-medium">
+                              {t("success.passenger")}
+                            </div>
+                            <div className="font-bold text-slate-800">
+                              {latestBooking.passengerName}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-slate-400 font-medium">
+                              {t("success.seats")}
+                            </div>
+                            <div className="font-extrabold text-brand-teal text-base">
+                              {latestBooking.seats.join(", ")}
+                            </div>
+                          </div>
+                          <div className="col-span-2">
+                            <div className="text-slate-400 font-medium">
+                              {t("ticket.dateTime")}
+                            </div>
+                            <div className="font-bold text-slate-800 text-sm mt-0.5">
+                              {selectedTrip?.date} • {selectedTrip?.departureTime} →{" "}
+                              {selectedTrip?.estimatedArrivalTime}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Financial Accounting */}
+                        <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-4 text-xs space-y-1.5">
+                          <div className="flex justify-between font-medium text-amber-900">
+                            <span>
+                              {latestBooking.paymentMode === "CASH"
+                                ? t("success.advanceDue")
+                                : latestBooking.paymentMode === "UPI_MANUAL"
+                                  ? t("success.advanceUpi")
+                                  : t("success.advancePaid")}
+                            </span>
+                            <span className="font-bold text-emerald-700">
+                              ₹{latestBooking.advancePaid}
+                              {latestBooking.paymentMode === "RAZORPAY" &&
+                                ` ${t("success.verified")}`}
+                            </span>
+                          </div>
+                          <div className="flex justify-between font-bold text-brand-navy text-sm pt-1 border-t border-amber-200/60">
+                            <span>{t("success.balanceDue")}</span>
+                            <span className="text-amber-800">
+                              ₹{latestBooking.balanceDue}
+                            </span>
+                          </div>
+                          <p className="text-xs text-amber-800 mt-1 break-words">
+                            {latestBooking.paymentMode === "CASH"
+                              ? t("success.cashNote")
+                              : latestBooking.paymentMode === "UPI_MANUAL"
+                                ? `${t("bookings.payUpiUtr")} ${latestBooking.utr}`
+                                : "* Please tender exact cash or direct UPI to the vehicle conductor upon boarding at the authorized toll hub."}
+                          </p>
+                        </div>
+
+                        {/* Actions — hidden in print, only the ticket prints */}
+                        <div className="no-print flex flex-col sm:flex-row gap-3 pt-2">
+                          <button
+                            onClick={downloadTicketPdf}
+                            disabled={downloadingTicket}
+                            className="flex-1 bg-[#008CFF] hover:bg-[#0072E6] disabled:opacity-60 text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
+                          >
+                            <i className="fa-solid fa-download"></i>
+                            <span>
+                              {downloadingTicket
+                                ? t("success.downloadingTicket")
+                                : t("success.downloadTicket")}
+                            </span>
+                          </button>
+                          <button
+                            onClick={() => window.print()}
+                            className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
+                          >
+                            <i className="fa-solid fa-print"></i>
+                            <span>{t("success.print")}</span>
+                          </button>
+
+                          <button
+                            onClick={() => {
+                              if (!currentUser) openAuth("login");
+                              else setCurrentView("MY_BOOKINGS");
+                            }}
+                            className="flex-1 bg-brand-navy hover:bg-brand-slate text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
+                          >
+                            <i className="fa-solid fa-ticket"></i>
+                            <span>{t("success.viewBookings")}</span>
+                          </button>
+
+                          <button
+                            onClick={() => {
+                              setTrackTrip(selectedTrip);
+                              setCurrentView("TRACK");
+                            }}
+                            className="flex-1 bg-[#008CFF] hover:bg-[#0072E6] text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
+                          >
+                            <i className="fa-solid fa-location-dot"></i>
+                            <span>{t("success.trackBus")}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 )}
-              </div>
-
-              <div className="p-6 sm:p-8 space-y-6">
-                {/* QR Code and Manifest Details */}
-                <div className="flex flex-col sm:flex-row items-center justify-between border-b border-slate-200 pb-6 gap-6">
-                  <div className="space-y-1 text-center sm:text-left">
-                    <span className="text-[10px] font-bold uppercase tracking-wider bg-teal-50 text-brand-teal px-2 py-0.5 rounded border border-teal-200">
-                      Authorized Expressway Manifest Entry
-                    </span>
-                    <h4 className="text-xl font-extrabold text-brand-navy">
-                      {selectedTrip?.operatorName || "Awadh Express"}
-                    </h4>
-                    <div className="text-xs text-slate-500 font-mono">
-                      Vehicle Reg: {selectedTrip?.regNo}
-                    </div>
-                  </div>
-
-                  {/* Real QR ticket — encodes booking id, route, seats */}
-                  <TicketQR booking={latestBooking} t={t} />
-                </div>
-
-                {/* Route Details Box */}
-                <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
-                  <div>
-                    <div className="text-slate-400 font-medium">
-                      {t("success.boarding")}
-                    </div>
-                    <div className="font-bold text-slate-800 text-sm mt-0.5">
-                      {
-                        AUTHORIZED_STOPS.find(
-                          (s) => s.id === latestBooking.originId,
-                        )?.name
-                      }
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400 font-medium">
-                      {t("success.drop")}
-                    </div>
-                    <div className="font-bold text-slate-800 text-sm mt-0.5">
-                      {
-                        AUTHORIZED_STOPS.find(
-                          (s) => s.id === latestBooking.destinationId,
-                        )?.name
-                      }
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400 font-medium">
-                      {t("success.passenger")}
-                    </div>
-                    <div className="font-bold text-slate-800">
-                      {latestBooking.passengerName}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400 font-medium">
-                      {t("success.seats")}
-                    </div>
-                    <div className="font-extrabold text-brand-teal text-base">
-                      {latestBooking.seats.join(", ")}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Financial Accounting */}
-                <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-4 text-xs space-y-1.5">
-                  <div className="flex justify-between font-medium text-amber-900">
-                    <span>
-                      {latestBooking.paymentMode === "CASH"
-                        ? t("success.advanceDue")
-                        : latestBooking.paymentMode === "UPI_MANUAL"
-                          ? t("success.advanceUpi")
-                          : t("success.advancePaid")}
-                    </span>
-                    <span className="font-bold text-emerald-700">
-                      ₹{latestBooking.advancePaid}
-                      {latestBooking.paymentMode === "RAZORPAY" &&
-                        ` ${t("success.verified")}`}
-                    </span>
-                  </div>
-                  <div className="flex justify-between font-bold text-brand-navy text-sm pt-1 border-t border-amber-200/60">
-                    <span>{t("success.balanceDue")}</span>
-                    <span className="text-amber-800">
-                      ₹{latestBooking.balanceDue}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-amber-800 mt-1">
-                    {latestBooking.paymentMode === "CASH"
-                      ? t("success.cashNote")
-                      : latestBooking.paymentMode === "UPI_MANUAL"
-                        ? `${t("bookings.payUpiUtr")} ${latestBooking.utr}`
-                        : "* Please tender exact cash or direct UPI to the vehicle conductor upon boarding at the authorized toll hub."}
-                  </p>
-                </div>
-
-                {/* Actions — hidden in print, only the ticket prints */}
-                <div className="no-print flex flex-col sm:flex-row gap-3 pt-2">
-                  <button
-                    onClick={downloadTicketPdf}
-                    disabled={downloadingTicket}
-                    className="flex-1 bg-[#008CFF] hover:bg-[#0072E6] disabled:opacity-60 text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
-                  >
-                    <i className="fa-solid fa-download"></i>
-                    <span>
-                      {downloadingTicket
-                        ? t("success.downloadingTicket")
-                        : t("success.downloadTicket")}
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => window.print()}
-                    className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
-                  >
-                    <i className="fa-solid fa-print"></i>
-                    <span>{t("success.print")}</span>
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      if (!currentUser) openAuth("login");
-                      else setCurrentView("MY_BOOKINGS");
-                    }}
-                    className="flex-1 bg-brand-navy hover:bg-brand-slate text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
-                  >
-                    <i className="fa-solid fa-ticket"></i>
-                    <span>{t("success.viewBookings")}</span>
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setTrackTrip(selectedTrip);
-                      setCurrentView("TRACK");
-                    }}
-                    className="flex-1 bg-[#008CFF] hover:bg-[#0072E6] text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
-                  >
-                    <i className="fa-solid fa-location-dot"></i>
-                    <span>{t("success.trackBus")}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* =========================================================================
                 VIEW: TRACK BUS (LIVE MAP — Leaflet + OpenStreetMap)
@@ -6201,7 +6464,7 @@ function App() {
         )}
 
         {/* SOS / EMERGENCY HELP VIEW */}
-        {currentView === "SOS" && currentUser && (
+        {currentView === "SOS" && (
           <section className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
             <div className="rounded-2xl bg-rose-700 text-white p-6 sm:p-8 shadow-lg">
               <div className="flex items-center gap-3">
@@ -6324,12 +6587,46 @@ function App() {
                 admin
               </button>
             </form>
+            {/* Persistent submit feedback (11 Dec 2026): stays visible in
+                the SOS view until the next submit — the toast alone vanishes
+                after 4 seconds. */}
+            {sosStatus && (
+              <div
+                className={`rounded-xl border p-4 text-sm ${
+                  sosStatus.type === "success"
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                    : "border-rose-300 bg-rose-50 text-rose-900"
+                }`}
+              >
+                <i
+                  className={`mr-2 ${
+                    sosStatus.type === "success"
+                      ? "fa-solid fa-circle-check text-emerald-700"
+                      : "fa-solid fa-circle-exclamation text-rose-700"
+                  }`}
+                ></i>
+                {sosStatus.text}
+              </div>
+            )}
             <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
               <h2 className="font-extrabold text-brand-navy">My SOS reports</h2>
-              {sosIncidents.filter((item) => item.userId === currentUser.id)
+              {!currentUser ? (
+                <div>
+                  <p className="text-sm text-slate-500">
+                    Sign in to view your reports.
+                  </p>
+                  <button
+                    onClick={() => openAuth("login")}
+                    className="mt-3 rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-bold px-4 py-2.5 text-sm"
+                  >
+                    Sign in to view your reports
+                  </button>
+                </div>
+              ) : (
+              sosIncidents.filter((item) => item.userId === currentUser.id)
                 .length === 0 ? (
                 <p className="text-sm text-slate-500">
-                  No SOS reports submitted from this browser.
+                  No SOS reports submitted yet.
                 </p>
               ) : (
                 sosIncidents
@@ -6361,6 +6658,7 @@ function App() {
                       )}
                     </article>
                   ))
+              )
               )}
             </div>
             <p className="text-xs text-slate-500">
@@ -6502,7 +6800,7 @@ function App() {
                 >
                   <i className="fa-solid fa-paper-plane mr-2"></i>Submit request
                 </button>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   Do not include passwords, OTPs, full Aadhaar numbers or
                   payment card details.
                 </p>
@@ -6544,13 +6842,13 @@ function App() {
                               <p className="font-extrabold text-slate-800">
                                 {t.subject}
                               </p>
-                              <p className="text-[11px] text-slate-500">
+                              <p className="text-xs text-slate-500">
                                 {t.id} ·{" "}
                                 {new Date(t.createdAt).toLocaleString()}
                               </p>
                             </div>
                             <span
-                              className={`text-[10px] font-extrabold rounded-full px-2.5 py-1 ${t.status === "RESOLVED" ? "bg-emerald-100 text-emerald-800" : t.status === "IN_PROGRESS" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800"}`}
+                              className={`text-xs font-extrabold rounded-full px-2.5 py-1 ${t.status === "RESOLVED" ? "bg-emerald-100 text-emerald-800" : t.status === "IN_PROGRESS" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800"}`}
                             >
                               {t.status.replace("_", " ")}
                             </span>
@@ -6577,11 +6875,9 @@ function App() {
                 )}
               </div>
             </div>
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              <strong>Prototype storage notice:</strong> Support requests are
-              currently saved in this browser only. To share tickets between
-              users' phones and the admin dashboard, connect this feature to
-              Firestore with role-based security rules.
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+              Support tickets are saved securely in the cloud — the admin team
+              can review them from any device.
             </div>
           </section>
         )}
@@ -6924,7 +7220,7 @@ function App() {
                               {bkg.id}
                             </span>
                             <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
+                              className={`text-xs font-bold px-2 py-0.5 rounded uppercase ${
                                 bkg.status === "CONFIRMED"
                                   ? "bg-emerald-100 text-emerald-800"
                                   : bkg.status === "PENDING_VERIFICATION"
@@ -6938,7 +7234,7 @@ function App() {
                             </span>
                           </div>
                           <div className="text-xs text-slate-400">
-                            Booked on: {bkg.bookingTime}
+                            Booked on:{" "}{bkg.bookingTime}
                           </div>
                         </div>
 
@@ -6949,7 +7245,7 @@ function App() {
                               {orig?.name.split("(")[0]} →{" "}
                               {dest?.name.split("(")[0]}
                             </div>
-                            <div className="text-[11px] text-slate-500">
+                            <div className="text-xs text-slate-500">
                               {trip?.operatorName}
                             </div>
                           </div>
@@ -6958,10 +7254,10 @@ function App() {
                               {t("bookings.seats")}
                             </div>
                             <div className="font-bold text-brand-teal text-sm">
-                              {bkg.seats.join(", ")} ({bkg.groupSize} seat
-                              {bkg.groupSize > 1 ? "s" : ""})
+                              {bkg.seats.join(", ")} ({bkg.seats.length} seat
+                              {bkg.seats.length > 1 ? "s" : ""})
                             </div>
-                            <div className="text-[11px] text-slate-500">
+                            <div className="text-xs text-slate-500">
                               Passenger: {bkg.passengerName}
                             </div>
                           </div>
@@ -6978,7 +7274,7 @@ function App() {
                                 : `${t("bookings.advancePaid")} ₹${bkg.advancePaid}`}
                               {bkg.paymentMode === "CASH" &&
                                 bkg.cashCollected && (
-                                  <span className="ml-1 text-[9px] bg-emerald-100 px-1.5 py-0.5 rounded text-emerald-800">
+                                  <span className="ml-1 text-xs bg-emerald-100 px-1.5 py-0.5 rounded text-emerald-800">
                                     {t("bookings.cashCollected")}
                                   </span>
                                 )}
@@ -6986,14 +7282,14 @@ function App() {
                             <div className="text-amber-800 font-medium">
                               {t("bookings.balanceDue")} ₹{bkg.balanceDue}
                               {bkg.operatorReportedCollected && (
-                                <span className="ml-1 text-[9px] bg-slate-200 px-1.5 py-0.5 rounded text-slate-700">
+                                <span className="ml-1 text-xs bg-slate-200 px-1.5 py-0.5 rounded text-slate-700">
                                   Operator Reported
                                 </span>
                               )}
                             </div>
                             {bkg.paymentMode === "UPI_MANUAL" &&
                               bkg.status === "PENDING_VERIFICATION" && (
-                                <div className="text-amber-800 font-medium">
+                                <div className="text-amber-800 font-medium break-words">
                                   {t("bookings.payUpiPending")} —{" "}
                                   {t("bookings.payUpiUtr")} {bkg.utr}
                                 </div>
@@ -7151,7 +7447,7 @@ function App() {
                             {t("activation.title")}
                           </h3>
                           <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${
+                            className={`text-xs font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${
                               operatorActive
                                 ? "bg-emerald-600 text-white"
                                 : "bg-amber-500 text-white"
@@ -7204,12 +7500,12 @@ function App() {
                           : t("activation.rechargeBtn")}
                       </button>
                       {operatorActive && (
-                        <span className="text-[11px] text-slate-500 md:text-right">
+                        <span className="text-xs text-slate-500 md:text-right">
                           {t("activation.extendNote")}
                         </span>
                       )}
                       {!isRazorpayConfigured() && (
-                        <span className="text-[11px] text-slate-500 md:text-right">
+                        <span className="text-xs text-slate-500 md:text-right">
                           {t("activation.demoNote")}
                         </span>
                       )}
@@ -7336,7 +7632,7 @@ function App() {
                           </div>
                         )}
                         {actReqMode === "UPI_MANUAL" && !adminUpiId && (
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-xs text-slate-500">
                             {t("activation.manualNoAdminUpi")}
                           </p>
                         )}
@@ -7379,7 +7675,7 @@ function App() {
                   <div className="text-2xl font-black text-brand-navy">
                     {vehicles.length}
                   </div>
-                  <div className="text-[10px] text-emerald-600 font-semibold mt-1">
+                  <div className="text-xs text-emerald-600 font-semibold mt-1">
                     Strict Legal Capacity Checked
                   </div>
                 </div>
@@ -7392,7 +7688,7 @@ function App() {
                       .filter((b) => b.status === "CONFIRMED")
                       .reduce((acc, b) => acc + b.groupSize, 0)}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-1">
+                  <div className="text-xs text-slate-400 mt-1">
                     Across all expressway segments
                   </div>
                 </div>
@@ -7410,7 +7706,7 @@ function App() {
                       )
                       .reduce((acc, b) => acc + b.advancePaid, 0)}
                   </div>
-                  <div className="text-[10px] text-emerald-600 font-semibold mt-1">
+                  <div className="text-xs text-emerald-600 font-semibold mt-1">
                     Directly Credited to Operator
                   </div>
                 </div>
@@ -7428,7 +7724,7 @@ function App() {
                       )
                       .reduce((acc, b) => acc + b.balanceDue, 0)}
                   </div>
-                  <div className="text-[10px] text-amber-600 font-semibold mt-1">
+                  <div className="text-xs text-amber-600 font-semibold mt-1">
                     Payable on Boarding
                   </div>
                 </div>
@@ -7463,7 +7759,7 @@ function App() {
                         </div>
                         <span
                           className={
-                            "inline-block mt-2 rounded-full px-2 py-1 text-[10px] font-bold " +
+                            "inline-block mt-2 rounded-full px-2 py-1 text-xs font-bold " +
                             (v.status === "APPROVED"
                               ? "bg-emerald-100 text-emerald-800"
                               : v.status === "REJECTED"
@@ -7478,7 +7774,7 @@ function App() {
                           return (
                             <span
                               className={
-                                "inline-block mt-2 ml-2 rounded-full px-2 py-1 text-[10px] font-bold " +
+                                "inline-block mt-2 ml-2 rounded-full px-2 py-1 text-xs font-bold " +
                                 badge.cls
                               }
                             >
@@ -7709,7 +8005,7 @@ function App() {
                         <div className="flex items-center gap-2">
                           <span
                             className={
-                              "inline-block rounded-full px-2 py-1 text-[10px] font-bold " +
+                              "inline-block rounded-full px-2 py-1 text-xs font-bold " +
                               (rcVerify.result.isCommercial
                                 ? "bg-emerald-100 text-emerald-800"
                                 : "bg-amber-100 text-amber-800")
@@ -7893,8 +8189,8 @@ function App() {
                     />
                   </label>
                   <div className="sm:col-span-2 lg:col-span-3">
-                    <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg p-3 mb-3">
-                      Prototype note: this form records vehicle details and
+                    <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3 mb-3">
+                      Note: this form records vehicle details and
                       dates, not the actual RC/permit/fitness/insurance files.
                       Upload securely to private storage before production.
                     </p>
@@ -8259,12 +8555,34 @@ function App() {
                         const activeTrips = operatorTrips.filter(
                           (trip) => trip.status === "IN_PROGRESS",
                         );
-                        const pastTrips = operatorTrips.filter(
-                          (trip) =>
+                        // Past trips, date-wise: newest first, then latest departure time.
+                        const pastTrips = operatorTrips
+                          .filter((trip) =>
                             ["AWAITING_COMPLETION", "COMPLETED", "EXPIRED"].includes(
                               trip.status,
                             ),
-                        );
+                          )
+                          .sort((a, b) => {
+                            const byDate = String(b.date || "").localeCompare(
+                              String(a.date || ""),
+                            );
+                            if (byDate !== 0) return byDate;
+                            const byTime = String(b.departureTime || "").localeCompare(
+                              String(a.departureTime || ""),
+                            );
+                            if (byTime !== 0) return byTime;
+                            return String(b.id || "").localeCompare(String(a.id || ""));
+                          });
+
+                        // Manifest, serial-wise: oldest booking first (booking time, then booking ID).
+                        const manifestBookings = [...bookings].sort((a, b) => {
+                          const ta =
+                            Date.parse(String(a.bookingTime || "").replace(" ", "T")) || 0;
+                          const tb =
+                            Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0;
+                          if (ta !== tb) return ta - tb;
+                          return String(a.id || "").localeCompare(String(b.id || ""));
+                        });
 
                         const renderSection = (title, items, key) => {
                           // Past Trips show only 2 at first, with a Show more toggle.
@@ -8283,7 +8601,7 @@ function App() {
                               <p className="text-xs text-slate-500">No {key.toLowerCase()} trips.</p>
                             ) : (
                               <div className="space-y-2">
-                                {visibleItems.map((trip) => {
+                                {visibleItems.map((trip, idx) => {
                                   const awaiting = trip.status === "AWAITING_COMPLETION";
                                   return (
                                     <div
@@ -8292,7 +8610,7 @@ function App() {
                                     >
                                       <div className="space-y-1">
                                         <div className="font-bold text-slate-800">
-                                          {trip.id} ·{" "}
+                                          {idx + 1}. {trip.id} ·{" "}
                                           {AUTHORIZED_STOPS.find((stop) => stop.id === trip.originId)?.name.split("(")[0]}
                                           {" → "}
                                           {AUTHORIZED_STOPS.find((stop) => stop.id === trip.destinationId)?.name.split("(")[0]}
@@ -8346,7 +8664,7 @@ function App() {
                                               Start trip
                                             </button>
                                             {!eligibility.eligible && (
-                                              <span className="text-[10px] text-slate-500">{eligibility.message}</span>
+                                              <span className="text-xs text-slate-500">{eligibility.message}</span>
                                             )}
                                           </div>
                                         );
@@ -8427,10 +8745,130 @@ function App() {
                   </span>
                 </div>
 
-                <div className="overflow-x-auto">
+                {/* Mobile passenger cards (below sm) — same data as the table, no side-scroll */}
+                <div className="sm:hidden space-y-3">
+                  {manifestBookings.map((bkg, idx) => (
+                    <div
+                      key={bkg.id}
+                      className="rounded-xl border border-slate-200 p-3 space-y-2 bg-white"
+                    >
+                      <div className="flex justify-between items-start gap-2">
+                        <div>
+                          <div className="font-mono font-bold text-brand-navy text-xs">
+                            {idx + 1}. {bkg.id}
+                          </div>
+                          <div className="font-bold text-slate-800 text-sm">
+                            {bkg.passengerName}
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            {bkg.passengerPhone}
+                          </div>
+                        </div>
+                        <span className="font-bold text-brand-teal text-sm whitespace-nowrap">
+                          Seats {bkg.seats.join(", ")}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-600">
+                        {bkg.originId} ({bkg.originSeq}) → {bkg.destinationId}{" "}
+                        ({bkg.destSeq})
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="text-emerald-700 font-bold">
+                          Advance ₹{bkg.advancePaid}
+                        </span>
+                        {bkg.paymentMode === "CASH" ? (
+                          <span className="bg-slate-100 text-slate-700 font-bold px-2 py-0.5 rounded">
+                            {t("bookings.payCash")}
+                            {bkg.cashCollected
+                              ? ` — ${t("bookings.cashCollected")}`
+                              : ""}
+                          </span>
+                        ) : bkg.paymentMode === "UPI_MANUAL" ? (
+                          <span
+                            className={`font-bold px-2 py-0.5 rounded ${
+                              bkg.status === "PENDING_VERIFICATION"
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-emerald-100 text-emerald-800"
+                            }`}
+                          >
+                            UPI
+                            {bkg.status === "PENDING_VERIFICATION"
+                              ? ` — ${t("bookings.payUpiUtr")} ${bkg.utr}`
+                              : ""}
+                          </span>
+                        ) : (
+                          <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">
+                            Online
+                          </span>
+                        )}
+                        {bkg.operatorReportedCollected ? (
+                          <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">
+                            Operator Reported (₹{bkg.balanceDue})
+                          </span>
+                        ) : (
+                          <span className="bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded">
+                            Pending ₹{bkg.balanceDue}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {bkg.status === "PENDING_VERIFICATION" &&
+                        bkg.operatorId === currentUser?.id ? (
+                          <>
+                            <button
+                              onClick={() =>
+                                handleDecideUpiPayment(bkg.id, "CONFIRM")
+                              }
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded shadow-sm"
+                            >
+                              {t("operator.confirmUpi")}
+                            </button>
+                            <button
+                              onClick={() =>
+                                handleDecideUpiPayment(bkg.id, "REJECT")
+                              }
+                              className="bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 text-xs font-bold px-3 py-2 rounded shadow-sm"
+                            >
+                              {t("operator.rejectUpi")}
+                            </button>
+                          </>
+                        ) : null}
+                        {bkg.paymentMode === "CASH" &&
+                        bkg.status === "CONFIRMED" &&
+                        !bkg.cashCollected &&
+                        bkg.operatorId === currentUser?.id ? (
+                          <button
+                            onClick={() => handleMarkCashCollected(bkg.id)}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded shadow-sm"
+                          >
+                            {t("operator.markCash")}
+                          </button>
+                        ) : null}
+                        {!bkg.operatorReportedCollected &&
+                        bkg.status === "CONFIRMED" ? (
+                          <button
+                            onClick={() =>
+                              handleOperatorCollectBalance(bkg.id)
+                            }
+                            className="bg-brand-navy hover:bg-brand-slate text-white text-xs font-bold px-3 py-2 rounded shadow-sm"
+                          >
+                            Mark Collected
+                          </button>
+                        ) : bkg.status === "CONFIRMED" ? (
+                          <span className="text-slate-400 text-xs">
+                            ✓ Settled
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="overflow-x-auto hidden sm:block">
                   <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold border-b border-slate-200">
+                    <thead className="bg-slate-50 text-slate-500 uppercase text-xs font-bold border-b border-slate-200">
                       <tr>
+                        <th className="py-2.5 px-3">S.No.</th>
                         <th className="py-2.5 px-3">Booking ID</th>
                         <th className="py-2.5 px-3">Passenger</th>
                         <th className="py-2.5 px-3">Segment (Board → Drop)</th>
@@ -8442,8 +8880,11 @@ function App() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {bookings.map((bkg) => (
+                      {manifestBookings.map((bkg, idx) => (
                         <tr key={bkg.id} className="hover:bg-slate-50/80">
+                          <td className="py-3 px-3 font-bold text-slate-500">
+                            {idx + 1}
+                          </td>
                           <td className="py-3 px-3 font-mono font-bold text-brand-navy">
                             {bkg.id}
                           </td>
@@ -8451,7 +8892,7 @@ function App() {
                             <div className="font-bold text-slate-800">
                               {bkg.passengerName}
                             </div>
-                            <div className="text-[10px] text-slate-400">
+                            <div className="text-xs text-slate-400">
                               {bkg.passengerPhone}
                             </div>
                           </td>
@@ -8467,7 +8908,7 @@ function App() {
                           </td>
                           <td className="py-3 px-3">
                             {bkg.paymentMode === "CASH" ? (
-                              <span className="bg-slate-100 text-slate-700 text-[10px] font-bold px-2 py-0.5 rounded">
+                              <span className="bg-slate-100 text-slate-700 text-xs font-bold px-2 py-0.5 rounded">
                                 {t("bookings.payCash")}
                                 {bkg.cashCollected
                                   ? ` — ${t("bookings.cashCollected")}`
@@ -8475,7 +8916,7 @@ function App() {
                               </span>
                             ) : bkg.paymentMode === "UPI_MANUAL" ? (
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                                className={`text-xs font-bold px-2 py-0.5 rounded ${
                                   bkg.status === "PENDING_VERIFICATION"
                                     ? "bg-amber-100 text-amber-800"
                                     : "bg-emerald-100 text-emerald-800"
@@ -8487,18 +8928,18 @@ function App() {
                                   : ""}
                               </span>
                             ) : (
-                              <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded">
+                              <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-2 py-0.5 rounded">
                                 Online
                               </span>
                             )}
                           </td>
                           <td className="py-3 px-3">
                             {bkg.operatorReportedCollected ? (
-                              <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded">
+                              <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-2 py-0.5 rounded">
                                 Operator Reported (₹{bkg.balanceDue})
                               </span>
                             ) : (
-                              <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded">
+                              <span className="bg-amber-100 text-amber-800 text-xs font-bold px-2 py-0.5 rounded">
                                 Pending ₹{bkg.balanceDue}
                               </span>
                             )}
@@ -8512,7 +8953,7 @@ function App() {
                                     onClick={() =>
                                       handleDecideUpiPayment(bkg.id, "CONFIRM")
                                     }
-                                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded shadow-sm"
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded shadow-sm"
                                   >
                                     {t("operator.confirmUpi")}
                                   </button>
@@ -8520,7 +8961,7 @@ function App() {
                                     onClick={() =>
                                       handleDecideUpiPayment(bkg.id, "REJECT")
                                     }
-                                    className="bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 text-[11px] font-bold px-3 py-1.5 rounded shadow-sm"
+                                    className="bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 text-xs font-bold px-3 py-1.5 rounded shadow-sm"
                                   >
                                     {t("operator.rejectUpi")}
                                   </button>
@@ -8534,7 +8975,7 @@ function App() {
                                   onClick={() =>
                                     handleMarkCashCollected(bkg.id)
                                   }
-                                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded shadow-sm"
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded shadow-sm"
                                 >
                                   {t("operator.markCash")}
                                 </button>
@@ -8545,12 +8986,12 @@ function App() {
                                   onClick={() =>
                                     handleOperatorCollectBalance(bkg.id)
                                   }
-                                  className="bg-brand-navy hover:bg-brand-slate text-white text-[11px] font-bold px-3 py-1.5 rounded shadow-sm"
+                                  className="bg-brand-navy hover:bg-brand-slate text-white text-xs font-bold px-3 py-1.5 rounded shadow-sm"
                                 >
                                   Mark Collected
                                 </button>
                               ) : bkg.status === "CONFIRMED" ? (
-                                <span className="text-slate-400 text-[11px]">
+                                <span className="text-slate-400 text-xs">
                                   ✓ Settled
                                 </span>
                               ) : null}
@@ -8562,7 +9003,7 @@ function App() {
                   </table>
                 </div>
 
-                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-[11px] text-slate-500 flex items-center justify-between">
+                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs text-slate-500 flex items-center justify-between">
                   <span>
                     <i className="fa-solid fa-lock mr-1 text-slate-400"></i>{" "}
                     Automatic Inventory Rule: Operators cannot manually type
@@ -8617,9 +9058,8 @@ function App() {
                   Operator Access Requests
                 </h3>
                 <p className="text-xs text-slate-500 mt-1 mb-4">
-                  Review submitted operator details before approving. New
-                  applications are stored in Firestore; legacy local-only
-                  requests may still appear only in this browser.
+                  Review submitted operator details before approving.
+                  Applications are stored securely in the cloud.
                 </p>
                 {(() => {
                   const mergedRequests = [...firestoreOperatorRequests];
@@ -8661,14 +9101,14 @@ function App() {
                                   {u.fullName} • {u.email} • {u.phone}
                                 </div>
                               </div>
-                              <span className="self-start text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
+                              <span className="self-start text-xs font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
                                 PENDING REVIEW
                               </span>
                             </div>
                             {p ? (
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                                 <div className="space-y-1.5">
-                                  <div className="font-extrabold text-brand-navy text-[11px]">
+                                  <div className="font-extrabold text-brand-navy text-xs">
                                     Identity and licence
                                   </div>
                                   {kv("Driving licence", p.licence.number)}
@@ -8695,7 +9135,7 @@ function App() {
                                   )}
                                 </div>
                                 <div className="space-y-1.5">
-                                  <div className="font-extrabold text-brand-navy text-[11px]">
+                                  <div className="font-extrabold text-brand-navy text-xs">
                                     Vehicle
                                   </div>
                                   {kv("Registration", p.vehicle.regNo)}
@@ -8724,7 +9164,7 @@ function App() {
                                   )}
                                 </div>
                                 <div className="space-y-1.5">
-                                  <div className="font-extrabold text-brand-navy text-[11px]">
+                                  <div className="font-extrabold text-brand-navy text-xs">
                                     Documents uploaded
                                   </div>
                                   {Object.keys(OP_DOC_LABELS).map((k) =>
@@ -8781,7 +9221,7 @@ function App() {
                   <label className="block text-xs font-bold text-slate-700">
                     {t("activation.manualAdminUpiTitle")}
                   </label>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     {t("activation.manualAdminUpiHint")}
                   </p>
                   <div className="flex gap-2">
@@ -8800,7 +9240,7 @@ function App() {
                     </button>
                   </div>
                   {adminPaymentConfig?.adminUpiId && (
-                    <p className="text-[11px] text-slate-600">
+                    <p className="text-xs text-slate-600">
                       Current UPI ID:{" "}
                       <span className="font-mono font-bold">
                         {adminPaymentConfig.adminUpiId}
@@ -8857,7 +9297,7 @@ function App() {
                                   {r.operatorId} • {reqDate(r.createdAt)}
                                 </div>
                               </div>
-                              <span className="self-start text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
+                              <span className="self-start text-xs font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
                                 PENDING REVIEW
                               </span>
                             </div>
@@ -8915,7 +9355,7 @@ function App() {
               {/* Admin Header */}
               <div className="bg-slate-900 text-white rounded-2xl p-6 shadow-md flex justify-between items-center">
                 <div>
-                  <span className="bg-amber-500/20 text-amber-400 font-bold px-2 py-0.5 rounded text-[10px] uppercase border border-amber-500/30">
+                  <span className="bg-amber-500/20 text-amber-400 font-bold px-2 py-0.5 rounded text-xs uppercase border border-amber-500/30">
                     Regulatory & Enforcement Console
                   </span>
                   <h2 className="text-2xl font-black mt-1">
@@ -8961,7 +9401,7 @@ function App() {
                           </div>
                         </div>
                         <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
+                          className={`text-xs font-bold px-2 py-0.5 rounded uppercase ${
                             veh.status === "APPROVED"
                               ? "bg-emerald-100 text-emerald-800"
                               : veh.status === "PENDING"
@@ -8989,7 +9429,7 @@ function App() {
                       {(() => {
                         const badge = rcVerificationBadge(veh);
                         return (
-                          <div className="text-[10px] text-slate-600">
+                          <div className="text-xs text-slate-600">
                             RC check:{" "}
                             <span
                               className={
@@ -9014,7 +9454,7 @@ function App() {
                       })()}
 
                       {/* Document Badges */}
-                      <div className="pt-2 border-t border-slate-200 grid grid-cols-2 gap-1 text-[10px]">
+                      <div className="pt-2 border-t border-slate-200 grid grid-cols-2 gap-1 text-xs">
                         <span className="text-slate-600">
                           RC:{" "}
                           <strong className="text-emerald-700">
@@ -9079,8 +9519,7 @@ function App() {
                     Booking Overview
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Review bookings recorded in this browser. This is not a
-                    shared live database.
+                    Review bookings recorded in the cloud.
                   </p>
                 </div>
                 {bookings.length === 0 ? (
@@ -9133,8 +9572,8 @@ function App() {
                       SOS &amp; Safety Incidents
                     </h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      Review incident reports and update their status. This demo
-                      stores reports in this browser only.
+                      Review incident reports and update their status. Reports are
+                      saved to the cloud and the admin can review them from any device.
                     </p>
                   </div>
                   <span className="rounded-full bg-rose-50 text-rose-700 px-3 py-1 text-xs font-extrabold">
@@ -9144,7 +9583,7 @@ function App() {
                 </div>
                 {sosIncidents.length === 0 ? (
                   <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">
-                    No SOS reports in this browser.
+                    No SOS reports yet.
                   </p>
                 ) : (
                   <div className="space-y-3">
@@ -9213,7 +9652,7 @@ function App() {
                     ))}
                   </div>
                 )}
-                <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
+                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
                   Production requirement: connect SOS reports to Firestore with
                   strict security rules and create an actual admin
                   alert/response process. This prototype does not dispatch
@@ -9276,11 +9715,11 @@ function App() {
                                   {t.subject}
                                 </span>
                                 <span
-                                  className={`text-[10px] font-extrabold rounded-full px-2 py-1 ${t.status === "RESOLVED" ? "bg-emerald-100 text-emerald-800" : t.status === "IN_PROGRESS" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800"}`}
+                                  className={`text-xs font-extrabold rounded-full px-2 py-1 ${t.status === "RESOLVED" ? "bg-emerald-100 text-emerald-800" : t.status === "IN_PROGRESS" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800"}`}
                                 >
                                   {t.status.replace("_", " ")}
                                 </span>
-                                <span className="text-[10px] font-bold uppercase rounded bg-slate-100 px-2 py-1 text-slate-600">
+                                <span className="text-xs font-bold uppercase rounded bg-slate-100 px-2 py-1 text-slate-600">
                                   {t.userRole}
                                 </span>
                               </div>
@@ -9339,7 +9778,7 @@ function App() {
                       ))}
                   </div>
                 )}
-                <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
                   Tickets are saved to the cloud and sync between phones and
                   browsers. The admin reviews and replies from the support
                   dashboard.
@@ -9397,10 +9836,28 @@ function App() {
           <div className="max-w-3xl mx-auto space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5">
               <h2 className="text-2xl font-black text-brand-navy border-b border-slate-200 pb-3">
-                Expressway Passenger & Operator Regulations
+                Policies &amp; Legal
               </h2>
 
-              <div className="space-y-4 text-xs text-slate-600 leading-relaxed">
+              <div className="flex flex-wrap gap-2">
+                {LEGAL_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setLegalTab(tab.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${legalTab === tab.id ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF] hover:text-[#008CFF]"}`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {legalTab === "regulations" ? (
+                <>
+                  <h3 className="text-lg font-bold text-brand-navy">
+                    Expressway Passenger &amp; Operator Regulations
+                  </h3>
+                  <div className="space-y-4 text-xs text-slate-600 leading-relaxed">
                 <div className="p-4 bg-teal-50 border border-teal-200 rounded-xl text-teal-900">
                   <h4 className="font-bold text-sm mb-1">
                     <i className="fa-solid fa-road mr-1"></i> 1. Lawful Boarding
@@ -9421,11 +9878,14 @@ function App() {
                     2. The ₹20 Advance Settlement Model
                   </h4>
                   <p>
-                    Every passenger pays a flat ₹20 online booking advance to
-                    guarantee their seat. This ₹20 belongs entirely to the
-                    vehicle driver/operator and is subtracted from the total
-                    agreed fare. The remaining balance is paid directly to the
-                    operator or conductor upon boarding.
+                    For online payments, every passenger pays a flat ₹20
+                    advance at booking time to guarantee their seat. This ₹20
+                    belongs entirely to the vehicle driver/operator and is
+                    subtracted from the total agreed fare. The remaining balance
+                    is paid directly to the operator or conductor upon
+                    boarding. Cash at boarding bookings carry no online
+                    advance — the full fare is settled with the operator at
+                    boarding.
                   </p>
                 </div>
 
@@ -9444,13 +9904,13 @@ function App() {
 
                 <div>
                   <h4 className="font-bold text-slate-900 text-sm mb-1">
-                    4. Operator Pilot & Commercial Terms
+                    4. Operator Activation & Commercial Terms
                   </h4>
                   <p>
-                    During the initial 30-day pilot, verified operators enjoy
-                    full platform access free of charge. Future commercial plans
-                    are proposed at ₹299 per vehicle/month, keeping passenger
-                    booking completely zero-commission.
+                    Operator activation costs ₹49 for 24 hours. While your
+                    activation is live you can publish trips; trips are hidden
+                    when activation lapses. Passenger booking stays completely
+                    zero-commission.
                   </p>
                 </div>
 
@@ -9460,13 +9920,17 @@ function App() {
                   </h4>
                   <p>
                     Operators must submit a valid driving licence with a PSV
-                    badge, an Aadhaar OTP check, and the vehicle's RC, permit,
+                    badge, an Aadhaar number, and the vehicle's RC, permit,
                     fitness certificate and insurance before they can publish
                     trips. Only the last 4 digits of an Aadhaar number are
                     stored, and all details are used for verification only.
                   </p>
                 </div>
-              </div>
+                  </div>
+                </>
+              ) : (
+                <LegalDocContent doc={legalTab} />
+              )}
             </div>
           </div>
         )}
@@ -9476,31 +9940,35 @@ function App() {
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 py-2 px-3 flex justify-around items-center shadow-lg">
+        {!isOperatorAccount && (
         <button
           onClick={() => setCurrentView("HOME")}
           className={`flex flex-col items-center text-xs font-bold ${currentView === "HOME" || currentView === "SEARCH" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-compass text-base mb-0.5"></i>
-          <span>Trips</span>
+          <span>{t("nav.trips")}</span>
         </button>
+        )}
 
-        <button
-          onClick={() => setCurrentView("MY_BOOKINGS")}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "MY_BOOKINGS" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
-        >
-          <i className="fa-solid fa-ticket text-base mb-0.5"></i>
-          <span>Bookings</span>
-        </button>
-
+        {!isOperatorAccount && (
         <button
           onClick={() => {
             if (!currentUser) openAuth("login");
-            else setCurrentView("SOS");
+            else setCurrentView("MY_BOOKINGS");
           }}
+          className={`flex flex-col items-center text-xs font-bold ${currentView === "MY_BOOKINGS" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
+        >
+          <i className="fa-solid fa-ticket text-base mb-0.5"></i>
+          <span>{t("nav.myBookings")}</span>
+        </button>
+        )}
+
+        <button
+          onClick={() => setCurrentView("SOS")}
           className={`flex flex-col items-center text-xs font-bold ${currentView === "SOS" ? "bg-rose-100 text-rose-600 rounded-full px-2 py-1" : "text-rose-500"}`}
         >
           <i className="fa-solid fa-triangle-exclamation text-base mb-0.5"></i>
-          <span>SOS</span>
+          <span>{t("nav.sos")}</span>
         </button>
 
         {currentUser && (
@@ -9518,7 +9986,7 @@ function App() {
             className={`flex flex-col items-center text-xs font-bold ${currentView === "PROFILE" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
           >
             <i className="fa-solid fa-user text-base mb-0.5"></i>
-            <span>Profile</span>
+            <span>{t("nav.profile")}</span>
           </button>
         )}
 
@@ -9530,19 +9998,22 @@ function App() {
           className={`flex flex-col items-center text-xs font-bold ${currentView === "SUPPORT" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-headset text-base mb-0.5"></i>
-          <span>Help</span>
+          <span>{t("nav.help")}</span>
         </button>
 
         <button
           onClick={() => {
             if (currentRole === "OPERATOR") setCurrentView("OPERATOR_DASH");
             else if (currentRole === "ADMIN") setCurrentView("ADMIN_DASH");
-            else setCurrentView("POLICIES");
+            else {
+              setLegalTab("regulations");
+              setCurrentView("POLICIES");
+            }
           }}
           className={`flex flex-col items-center text-xs font-bold ${currentView === "OPERATOR_DASH" || currentView === "ADMIN_DASH" || currentView === "POLICIES" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-sliders text-base mb-0.5"></i>
-          <span>Portal</span>
+          <span>{currentRole === "OPERATOR" || currentRole === "ADMIN" ? t("nav.portal") : t("nav.policy")}</span>
         </button>
       </nav>
 
@@ -9580,7 +10051,7 @@ function App() {
               </span>
               <span className="text-left leading-tight">
                 <strong className="block text-sm">SOS Emergency</strong>
-                <span className="text-[11px] opacity-90">
+                <span className="text-xs opacity-90">
                   Trip {activeTrip.id} · Get help
                 </span>
               </span>
@@ -9667,7 +10138,13 @@ function App() {
         />
       )}
 
-      <AppFooter onNavigate={setCurrentView} />
+      <AppFooter
+        onNavigate={(v) => {
+          if (v === "POLICIES") setLegalTab("regulations");
+          setCurrentView(v);
+        }}
+        onLegal={openLegal}
+      />
     </div>
   );
 }

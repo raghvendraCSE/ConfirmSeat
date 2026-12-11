@@ -1,3 +1,9 @@
+/* Tailwind v3 build (11 Dec 2026) — compiled at build time, replaces the
+   Play CDN that used to generate this CSS in the browser on first load. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 /* ConfirmSeat custom styles extracted from the original HTML. */
 
     body {
@@ -53,7 +59,6 @@
     .p-6, .sm\:p-7 { padding: 1rem !important; }
     .text-5xl { font-size: 2rem !important; line-height: 1.15 !important; }
     .text-3xl { font-size: 1.6rem !important; line-height: 1.2 !important; }
-    .fixed.bottom-20 { left: 12px; right: 12px; bottom: 12px; max-width: none; }
     pre, code { overflow-wrap: anywhere; }
   }
   @media (max-width: 420px) {
@@ -62,6 +67,9 @@
     header .max-w-7xl > div:first-child { gap: 8px; }
     .grid.grid-cols-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .text-2xl { overflow-wrap: anywhere; }
+    /* Ticket (SUCCESS view) route-details cells: long stop names / refs must
+       wrap inside their grid cell instead of pushing the card wider (11 Dec 2026). */
+    #print-ticket .grid > div { min-width: 0; overflow-wrap: anywhere; }
   }
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
