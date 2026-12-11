@@ -1039,3 +1039,99 @@ export async function moveLegacyVehicleSecrets(user) {
 
   return { moved };
 }
+
+// ---------------------------------------------------------------------------
+// v2.5: Trip ratings. tripRatings/{bookingId} — ONE rating per booking, created
+// by the passenger after the operator has ended the trip (trip COMPLETED).
+// Never updated or deleted (see firestore.rules v2.5).
+// ---------------------------------------------------------------------------
+export const TRIP_RATING_COLLECTION = "tripRatings";
+export const TRIP_RATING_MAX_COMMENT = 300;
+
+// Live ratings visible to this user: a passenger sees their own, an operator
+// sees ratings of their own trips, an admin sees all. The queries are filtered
+// to match the read rule, so a non-admin never issues an unfiltered list.
+export function subscribeTripRatings(user, onData, onError) {
+  if (!user?.id) return () => {};
+
+  let source = collection(db, TRIP_RATING_COLLECTION);
+  if (user.role !== "ADMIN") {
+    source = query(
+      source,
+      where(user.role === "OPERATOR" ? "operatorId" : "passengerId", "==", user.id)
+    );
+  }
+
+  return onSnapshot(
+    source,
+    (snapshot) => {
+      onData(snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })));
+    },
+    onError
+  );
+}
+
+// Writes the rating for one booking. The rules enforce: own booking, trip
+// COMPLETED, stars 1-5, feltSafe optional boolean, one rating per booking
+// (no update).
+// CLIENT-SIDE checks (cannot be expressed in rules, so enforced here):
+//  - the booking is CONFIRMED (re-read from the server, not trusted from state)
+//  - a friendly "already rated" check before writing
+// Throws RATING_NOT_ALLOWED, RATING_STARS_INVALID, RATING_FELTSAFE_INVALID,
+// RATING_TRIP_NOT_COMPLETED, RATING_BOOKING_INVALID, RATING_ALREADY_EXISTS, or
+// the Firestore error.
+export async function submitTripRating(booking, stars, feltSafe, user) {
+  if (
+    !user?.id ||
+    user.role === "OPERATOR" ||
+    !booking?.id ||
+    booking.passengerId !== user.id
+  ) {
+    throw new Error("RATING_NOT_ALLOWED");
+  }
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+    throw new Error("RATING_STARS_INVALID");
+  }
+  if (feltSafe !== null && feltSafe !== undefined && typeof feltSafe !== "boolean") {
+    throw new Error("RATING_FELTSAFE_INVALID");
+  }
+
+  const bookingId = String(booking.id);
+  const ratingRef = doc(db, TRIP_RATING_COLLECTION, bookingId);
+
+  // Authoritative booking + trip, read fresh from Firestore.
+  const bookingSnap = await getDoc(doc(db, "bookings", bookingId));
+  if (!bookingSnap.exists()) throw new Error("RATING_BOOKING_INVALID");
+  const liveBooking = bookingSnap.data();
+  if (liveBooking.passengerId !== user.id || liveBooking.status !== "CONFIRMED") {
+    throw new Error("RATING_BOOKING_INVALID");
+  }
+  const tripSnap = await getDoc(doc(db, "trips", String(liveBooking.tripId)));
+  if (!tripSnap.exists() || tripSnap.data().status !== "COMPLETED") {
+    throw new Error("RATING_TRIP_NOT_COMPLETED");
+  }
+
+  // Friendly duplicate check. A missing own rating can answer permission-denied
+  // (the read rule needs an existing document), which means "not rated yet".
+  try {
+    const existing = await getDoc(ratingRef);
+    if (existing.exists()) throw new Error("RATING_ALREADY_EXISTS");
+  } catch (error) {
+    if (error?.message === "RATING_ALREADY_EXISTS") throw error;
+    if (error?.code !== "permission-denied") throw error;
+  }
+
+  const payload = {
+    id: bookingId,
+    tripId: String(liveBooking.tripId),
+    bookingId,
+    passengerId: user.id,
+    operatorId: String(liveBooking.operatorId || ""),
+    stars,
+    ...(feltSafe === true || feltSafe === false ? { feltSafe } : {}),
+    createdAt: serverTimestamp(),
+  };
+
+  await setDoc(ratingRef, payload);
+  return { ...payload, createdAt: new Date().toISOString() };
+}
