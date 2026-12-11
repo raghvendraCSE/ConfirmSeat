@@ -1,4 +1,4 @@
-// ConfirmSeat — Operator 24-hour activation via a ₹49 recharge.
+// ConfirmSeats — Operator 24-hour activation via a ₹49 recharge.
 // An operator recharges ₹49 to stay visible/active on the website for
 // 24 hours, so passengers can find their trips and book rides.
 // The activation lives on the operator record as `activeUntil` (ms epoch,

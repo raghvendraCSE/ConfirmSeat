@@ -1,4 +1,4 @@
-// ConfirmSeat — MANUAL operator activation (10 Dec 2026, v2.2).
+// ConfirmSeats — MANUAL operator activation (10 Dec 2026, v2.2).
 //
 // PROBLEM: the only activation path is a ₹49 Razorpay recharge, and there
 // is no Razorpay key — so a never-activated operator can never become

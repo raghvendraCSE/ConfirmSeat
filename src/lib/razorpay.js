@@ -1,4 +1,4 @@
-// ConfirmSeat — Razorpay Checkout integration (TEST MODE ONLY).
+// ConfirmSeats — Razorpay Checkout integration (TEST MODE ONLY).
 // Free integration; no backend needed for the demo checkout (key_id + amount).
 // The key is read ONLY from import.meta.env.VITE_RAZORPAY_KEY_ID — never
 // hardcode a key here. If the key is absent, checkout.js is never loaded and
@@ -59,7 +59,7 @@ export async function openRazorpayCheckout({
     key: RAZORPAY_KEY_ID,
     amount: Math.round(amountRupees * 100), // paise
     currency: "INR",
-    name: "ConfirmSeat",
+    name: "ConfirmSeats",
     description: description || "Purvanchal Expressway seat advance",
     // NOTE: no order_id — demo-grade, test-mode-only integration. For
     // production, create an order server-side and pass order_id here.

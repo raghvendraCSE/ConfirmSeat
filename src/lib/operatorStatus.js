@@ -1,4 +1,4 @@
-// ConfirmSeat — public operator activation status (Phase 2 migration).
+// ConfirmSeats — public operator activation status (Phase 2 migration).
 //
 // Collection: operatorStatus/{operatorId}
 //   { operatorId, activeUntil (ms epoch), businessName, upiId, updatedAt }

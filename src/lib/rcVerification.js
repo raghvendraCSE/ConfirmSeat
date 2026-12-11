@@ -1,4 +1,4 @@
-// ConfirmSeat — client helper for vehicle RC verification.
+// ConfirmSeats — client helper for vehicle RC verification.
 // The check runs in a free Cloudflare Worker (`cloudflare-worker/worker.js`),
 // which calls API Sathi first and Attestr as fallback. API keys
 // never leave the server: this file only sends the caller's Firebase ID

@@ -1,4 +1,4 @@
-// ConfirmSeat — live bus tracking helpers (Leaflet + OpenStreetMap).
+// ConfirmSeats — live bus tracking helpers (Leaflet + OpenStreetMap).
 //
 // REAL GPS HOOKUP POINT — read this first:
 //   fetchLiveBusPosition(tripId) is the ONE function a real GPS feed plugs

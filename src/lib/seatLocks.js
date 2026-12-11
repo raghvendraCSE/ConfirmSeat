@@ -1,4 +1,4 @@
-// ConfirmSeat — Firestore-backed seat locks and permanent seat claims
+// ConfirmSeats — Firestore-backed seat locks and permanent seat claims
 // (real-time, cross-device).
 //
 // Local seatLocks state remains as the OFFLINE FALLBACK: if Firestore is
