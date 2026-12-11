@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
 
-// Shared premium motion primitives for ConfirmSeat.
+// Shared premium motion primitives for ConfirmSeats.
 // Built on framer-motion (free, MIT). All entrances are short and
 // transform/opacity-only so they stay smooth on phones.
 

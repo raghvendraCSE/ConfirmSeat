@@ -449,7 +449,7 @@ function App() {
   const renderConsentLine = () => (
     <div className="mt-4 space-y-2">
       <p className="text-xs text-slate-500 text-center leading-relaxed">
-        By proceeding, you agree to ConfirmSeat's{" "}
+        By proceeding, you agree to ConfirmSeats'{" "}
         <button
           type="button"
           onClick={() => openLegal("terms-use")}
@@ -476,7 +476,7 @@ function App() {
         .
       </p>
       <p className="text-xs text-slate-400 text-center leading-relaxed">
-        ConfirmSeat is a booking platform connecting passengers with verified
+        ConfirmSeats is a booking platform connecting passengers with verified
         independent operators. Timings, fares and seat availability are as
         published by the operator.{" "}
         <button
@@ -804,7 +804,7 @@ function App() {
         }
         if (!active) return;
         if (result.imported || result.skipped || result.rejected) {
-          console.info("ConfirmSeat cloud migration result:", result);
+          console.info("ConfirmSeats cloud migration result:", result);
         }
         if (result.complete === false) {
           throw new Error(`Legacy migration incomplete: ${result.rejected} record(s) could not be imported. Local recovery data has been retained.`);
@@ -842,7 +842,7 @@ function App() {
           unsubscribers.push(subscribe("users", () => {}));
         }
       } catch (error) {
-        console.error("ConfirmSeat legacy migration failed:", error);
+        console.error("ConfirmSeats legacy migration failed:", error);
         if (active) setFirestoreDataError("Cloud migration failed. Check Firestore rules and your connection; local backups are preserved.");
       }
     })();
@@ -1181,7 +1181,7 @@ function App() {
           "error",
         );
       } else {
-        console.error("ConfirmSeat password reset email error:", err);
+        console.error("ConfirmSeats password reset email error:", err);
         showToast(
           "Could not send reset email. Check your internet connection and Firebase Authentication settings.",
           "error",
@@ -2555,7 +2555,7 @@ const downloadTicketPdf = async () => {
   const upiPayString =
     operatorUpiId && selectedTrip
       ? `upi://pay?pa=${encodeURIComponent(operatorUpiId)}&pn=${encodeURIComponent(
-          selectedTrip.operatorName || "ConfirmSeat",
+          selectedTrip.operatorName || "ConfirmSeats",
         )}&am=${20 * selectedSeats.length}&cu=INR`
       : "";
 
@@ -2583,7 +2583,7 @@ const downloadTicketPdf = async () => {
     try {
       await openRazorpayCheckout({
         amountRupees: 20 * selectedSeats.length,
-        description: `ConfirmSeat advance — ${fromStop.id} to ${toStop.id}, seats ${selectedSeats.join(", ")}`,
+        description: `ConfirmSeats advance — ${fromStop.id} to ${toStop.id}, seats ${selectedSeats.join(", ")}`,
         prefill: {
           name: passengerDetails.fullName,
           email: passengerDetails.email,
@@ -2665,7 +2665,7 @@ const downloadTicketPdf = async () => {
     try {
       await openRazorpayCheckout({
         amountRupees: ACTIVATION_RECHARGE_RUPEES,
-        description: "ConfirmSeat operator activation — 24 hours",
+        description: "ConfirmSeats operator activation — 24 hours",
         prefill: {
           name: currentUser.businessName || currentUser.fullName || "",
           email: currentUser.email || "",
@@ -2958,7 +2958,7 @@ const downloadTicketPdf = async () => {
       id: "CS-HELP-" + Date.now().toString().slice(-8),
       userId: currentUser.id,
       userName:
-        currentUser.fullName || currentUser.businessName || "ConfirmSeat user",
+        currentUser.fullName || currentUser.businessName || "ConfirmSeats user",
       userEmail: currentUser.email || "",
       userPhone: currentUser.phone || "",
       userRole:
@@ -3038,7 +3038,7 @@ const downloadTicketPdf = async () => {
       id: "CS-SOS-" + Date.now().toString().slice(-8),
       userId: currentUser.id,
       userName:
-        currentUser.fullName || currentUser.businessName || "ConfirmSeat user",
+        currentUser.fullName || currentUser.businessName || "ConfirmSeats user",
       userPhone: currentUser.phone || "",
       userEmail: currentUser.email || "",
       userRole: currentUser.role === "OPERATOR" ? "OPERATOR" : "PASSENGER",
@@ -4206,7 +4206,7 @@ const downloadTicketPdf = async () => {
               />
               <span>
                 I confirm these details and documents are mine and accurate.
-                Confirm Seat may verify them with the transport authorities, and
+                Confirm Seats may verify them with the transport authorities, and
                 I understand that false details lead to rejection.
               </span>
             </label>
@@ -4266,7 +4266,7 @@ const downloadTicketPdf = async () => {
     return (
       <div className="min-h-screen flex items-center justify-center bg-brand-surface">
         <div className="text-center">
-          <div className="text-lg font-bold text-brand-navy">ConfirmSeat</div>
+          <div className="text-lg font-bold text-brand-navy">ConfirmSeats</div>
           <p className="mt-2 text-sm text-slate-500">
             Restoring your session...
           </p>
@@ -5160,6 +5160,9 @@ const downloadTicketPdf = async () => {
             <div className="relative rounded-[2rem] overflow-hidden shadow-xl shadow-slate-900/10">
               <img
                 src="https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=1400&q=70"
+                srcSet="https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=800&q=70 800w, https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=1400&q=70 1400w"
+                sizes="(max-width: 768px) 800px, 1400px"
+                fetchpriority="high"
                 alt="Purvanchal Expressway from above"
                 className="absolute inset-0 w-full h-full object-cover"
               />
@@ -5665,7 +5668,7 @@ const downloadTicketPdf = async () => {
             {/* WHY CONFIRMSEAT — premium feature strip */}
             <motion.div initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }} className="pt-2">
               <h3 className="text-xl sm:text-2xl font-black text-brand-navy text-center">
-                {t("why.title")} <span className="text-[#008CFF]">ConfirmSeat</span>
+                {t("why.title")} <span className="text-[#008CFF]">ConfirmSeats</span>
               </h3>
               <p className="text-xs sm:text-sm text-slate-500 text-center mt-1 mb-5">
                 {t("why.sub")}
@@ -6265,7 +6268,7 @@ const downloadTicketPdf = async () => {
                       {/* Website name header */}
                       <div className="bg-brand-navy px-6 py-3 text-center">
                         <span className="text-white font-black text-lg tracking-wide">
-                          ConfirmSeat
+                          ConfirmSeats
                         </span>
                       </div>
 
@@ -6357,7 +6360,7 @@ const downloadTicketPdf = async () => {
                               {t("success.seats")}
                             </div>
                             <div className="font-extrabold text-brand-teal text-base">
-                              {latestBooking.seats.join(", ")}
+                              {(latestBooking.seats || []).join(", ")}
                             </div>
                           </div>
                           <div className="col-span-2">
@@ -6473,7 +6476,7 @@ const downloadTicketPdf = async () => {
                 </div>
                 <div>
                   <p className="text-xs uppercase tracking-widest text-rose-100 font-bold">
-                    ConfirmSeat Emergency Help
+                    ConfirmSeats Emergency Help
                   </p>
                   <h1 className="text-2xl sm:text-3xl font-black">
                     Need urgent help?
@@ -6679,7 +6682,7 @@ const downloadTicketPdf = async () => {
                 </div>
                 <div>
                   <p className="text-xs uppercase tracking-widest text-teal-300 font-bold">
-                    ConfirmSeat Support Center
+                    ConfirmSeats Support Center
                   </p>
                   <h1 className="text-2xl sm:text-3xl font-black">
                     How can we help?
@@ -6920,7 +6923,7 @@ const downloadTicketPdf = async () => {
                       Your account
                     </p>
                     <h1 className="text-2xl sm:text-3xl font-extrabold break-words">
-                      {currentUser.fullName || "ConfirmSeat User"}
+                      {currentUser.fullName || "ConfirmSeats User"}
                     </h1>
                     <p className="text-sm text-slate-200 break-all">
                       {currentUser.email}
@@ -7254,8 +7257,9 @@ const downloadTicketPdf = async () => {
                               {t("bookings.seats")}
                             </div>
                             <div className="font-bold text-brand-teal text-sm">
-                              {bkg.seats.join(", ")} ({bkg.seats.length} seat
-                              {bkg.seats.length > 1 ? "s" : ""})
+                              {(bkg.seats || []).join(", ")} (
+                              {(bkg.seats || []).length} seat
+                              {(bkg.seats || []).length > 1 ? "s" : ""})
                             </div>
                             <div className="text-xs text-slate-500">
                               Passenger: {bkg.passengerName}
@@ -7550,7 +7554,7 @@ const downloadTicketPdf = async () => {
                 const rejected = mine.find((r) => r.status === "REJECTED");
                 const adminUpiId = adminPaymentConfig?.adminUpiId || "";
                 const adminUpiPayString = adminUpiId
-                  ? `upi://pay?pa=${encodeURIComponent(adminUpiId)}&pn=${encodeURIComponent("ConfirmSeat")}&am=${ACTIVATION_RECHARGE_RUPEES}&cu=INR`
+                  ? `upi://pay?pa=${encodeURIComponent(adminUpiId)}&pn=${encodeURIComponent("ConfirmSeats")}&am=${ACTIVATION_RECHARGE_RUPEES}&cu=INR`
                   : "";
                 return (
                   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
@@ -8574,16 +8578,6 @@ const downloadTicketPdf = async () => {
                             return String(b.id || "").localeCompare(String(a.id || ""));
                           });
 
-                        // Manifest, serial-wise: oldest booking first (booking time, then booking ID).
-                        const manifestBookings = [...bookings].sort((a, b) => {
-                          const ta =
-                            Date.parse(String(a.bookingTime || "").replace(" ", "T")) || 0;
-                          const tb =
-                            Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0;
-                          if (ta !== tb) return ta - tb;
-                          return String(a.id || "").localeCompare(String(b.id || ""));
-                        });
-
                         const renderSection = (title, items, key) => {
                           // Past Trips show only 2 at first, with a Show more toggle.
                           const isPast = key === "Past";
@@ -8729,6 +8723,21 @@ const downloadTicketPdf = async () => {
               })()}
 
               {/* Operational Passenger Manifest (With On-Board Cash Logging) */}
+              {(() => {
+                // Manifest, serial-wise: oldest booking first (booking time, then booking ID).
+                // Defined HERE, not in the My Trips block above: this block is
+                // outside that IIFE's scope, so a definition there was invisible
+                // here and crashed the whole dashboard ("manifestBookings is
+                // not defined" — white screen after Operator login, 12 Dec 2026).
+                const manifestBookings = [...bookings].sort((a, b) => {
+                  const ta =
+                    Date.parse(String(a.bookingTime || "").replace(" ", "T")) || 0;
+                  const tb =
+                    Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0;
+                  if (ta !== tb) return ta - tb;
+                  return String(a.id || "").localeCompare(String(b.id || ""));
+                });
+                return (
               <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
                 <div className="flex justify-between items-center">
                   <div>
@@ -8765,7 +8774,7 @@ const downloadTicketPdf = async () => {
                           </div>
                         </div>
                         <span className="font-bold text-brand-teal text-sm whitespace-nowrap">
-                          Seats {bkg.seats.join(", ")}
+                          Seats {(bkg.seats || []).join(", ")}
                         </span>
                       </div>
                       <div className="text-xs text-slate-600">
@@ -8901,7 +8910,7 @@ const downloadTicketPdf = async () => {
                             {bkg.destinationId} ({bkg.destSeq})
                           </td>
                           <td className="py-3 px-3 font-bold text-brand-teal">
-                            {bkg.seats.join(", ")}
+                            {(bkg.seats || []).join(", ")}
                           </td>
                           <td className="py-3 px-3 text-emerald-700 font-bold">
                             ₹{bkg.advancePaid}
@@ -9012,6 +9021,8 @@ const downloadTicketPdf = async () => {
                   </span>
                 </div>
               </div>
+                );
+              })()}
             </div>
           )}
 
@@ -9867,7 +9878,7 @@ const downloadTicketPdf = async () => {
                     Boarding or stopping on expressway carriageways,
                     acceleration ramps, or arbitrary kilometre stones is
                     strictly prohibited by UPEIDA and Motor Vehicles Rules. All
-                    Confirm Seat bookings take place exclusively at designated
+                    Confirm Seats bookings take place exclusively at designated
                     service plazas, toll hubs, and authorized passenger
                     interchange loops.
                   </p>
