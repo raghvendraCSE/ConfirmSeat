@@ -44,11 +44,31 @@ export default function TicketQR({ booking, size = 200, t }) {
   }, [payload, size]);
 
   const downloadQr = () => {
-    if (!canvasRef.current) return;
-    const a = document.createElement("a");
-    a.href = canvasRef.current.toDataURL("image/png");
-    a.download = `${booking.id}-ticket-qr.png`;
-    a.click();
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    // toBlob + object URL + anchor in the DOM: a detached anchor click
+    // silently fails on iOS Safari, and data URLs are unreliable on mobile.
+    const trigger = (href) => {
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = `${booking.id}-ticket-qr.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    };
+    if (canvas.toBlob) {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          trigger(url);
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+        } else {
+          trigger(canvas.toDataURL("image/png"));
+        }
+      }, "image/png");
+    } else {
+      trigger(canvas.toDataURL("image/png"));
+    }
   };
 
   const shareTicket = async () => {
