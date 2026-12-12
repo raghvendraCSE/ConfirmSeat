@@ -9990,80 +9990,48 @@ const downloadTicketPdf = async () => {
       </nav>
       ) : (
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 py-2 px-3 flex items-stretch shadow-lg">
-        {!isOperatorAccount && (
         <button
           onClick={() => setCurrentView("HOME")}
-          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "HOME" || currentView === "SEARCH" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "HOME" || currentView === "SEARCH" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-compass text-base mb-0.5"></i>
-          <span>{t("nav.trips")}</span>
+          <span>Trip</span>
         </button>
-        )}
-
-        {!isOperatorAccount && (
         <button
           onClick={() => {
             if (!currentUser) openAuth("login");
             else setCurrentView("MY_BOOKINGS");
           }}
-          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "MY_BOOKINGS" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "MY_BOOKINGS" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-ticket text-base mb-0.5"></i>
-          <span>{t("nav.myBookings")}</span>
+          <span>My Bookings</span>
         </button>
-        )}
-
-        <button
-          onClick={() => setCurrentView("SOS")}
-          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SOS" ? "bg-rose-100 text-rose-600 rounded-full px-2 py-1" : "text-rose-500"}`}
-        >
-          <i className="fa-solid fa-triangle-exclamation text-base mb-0.5"></i>
-          <span>{t("nav.sos")}</span>
-        </button>
-
-        {currentUser && (
-          <button
-            onClick={() => {
-              if (!currentUser) openAuth("login");
-              else {
-                setProfileForm({
-                  fullName: currentUser.fullName || "",
-                  phone: currentUser.phone || "",
-                });
-                setCurrentView("PROFILE");
-              }
-            }}
-            className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "PROFILE" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
-          >
-            <i className="fa-solid fa-user text-base mb-0.5"></i>
-            <span>{t("nav.profile")}</span>
-          </button>
-        )}
-
         <button
           onClick={() => {
             if (!currentUser) openAuth("login");
             else setCurrentView("SUPPORT");
           }}
-          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SUPPORT" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SUPPORT" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-headset text-base mb-0.5"></i>
-          <span>{t("nav.help")}</span>
+          <span>Help &amp; Support</span>
         </button>
-
         <button
           onClick={() => {
-            if (currentRole === "OPERATOR") setCurrentView("OPERATOR_DASH");
-            else if (currentRole === "ADMIN") setCurrentView("ADMIN_DASH");
+            if (!currentUser) openAuth("login");
             else {
-              setLegalTab("regulations");
-              setCurrentView("POLICIES");
+              setProfileForm({
+                fullName: currentUser.fullName || "",
+                phone: currentUser.phone || "",
+              });
+              setCurrentView("PROFILE");
             }
           }}
-          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "OPERATOR_DASH" || currentView === "ADMIN_DASH" || currentView === "POLICIES" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "PROFILE" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
-          <i className="fa-solid fa-sliders text-base mb-0.5"></i>
-          <span>{currentRole === "OPERATOR" || currentRole === "ADMIN" ? t("nav.portal") : t("nav.policy")}</span>
+          <i className="fa-solid fa-user text-base mb-0.5"></i>
+          <span>Profile</span>
         </button>
       </nav>
       )}
