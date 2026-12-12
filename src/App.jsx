@@ -4485,7 +4485,7 @@ const downloadTicketPdf = async () => {
       )}
 
       {/* MAIN BODY ROUTING */}
-      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 ${currentView === "AUTH" ? "py-2" : "py-6"}`}>
+      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 ${currentView === "AUTH" || currentView === "PROFILE" ? "py-3" : "py-6"}`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={currentView}
