@@ -585,8 +585,18 @@ service cloud.firestore {
           // the doc is never deleted; operators cancel via the status field.
           (resource.data.status == 'SCHEDULED'
             && request.resource.data.status == 'CANCELLED'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt'])
-            && request.resource.data.cancelledAt is timestamp)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt', 'cancelReason'])
+            && request.resource.data.cancelledAt is timestamp
+            && (!('cancelReason' in request.resource.data) || request.resource.data.cancelReason is string))
+          ||
+          // Operator trip tools: delay update, seat blocking, driver assign.
+          (resource.data.status in ['SCHEDULED', 'IN_PROGRESS']
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['delayMinutes', 'blockedSeats', 'driverName', 'driverPhone', 'departureTime', 'estimatedArrivalTime', 'farePerKm', 'baseFare'])
+            && (!('delayMinutes' in request.resource.data) || (request.resource.data.delayMinutes is number && request.resource.data.delayMinutes >= 0 && request.resource.data.delayMinutes <= 720))
+            && (!('blockedSeats' in request.resource.data) || request.resource.data.blockedSeats is list)
+            && (!('driverName' in request.resource.data) || request.resource.data.driverName is string)
+            && (!('driverPhone' in request.resource.data) || request.resource.data.driverPhone is string))
         );
       allow delete: if false;
     }
@@ -750,6 +760,12 @@ service cloud.firestore {
           && (!('balanceCollectedAt' in request.resource.data)
             || request.resource.data.balanceCollectedAt is timestamp
             || request.resource.data.balanceCollectedAt is string))
+        ||
+        // Operator marks a passenger no-show (seat can be reused).
+        (resource.data.operatorId == request.auth.uid
+          && resource.data.status == 'CONFIRMED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['noShow', 'updatedAt'])
+          && request.resource.data.noShow is bool)
         ||
         // v2.1: operator decides a direct-UPI payment (PENDING_VERIFICATION):
         // confirm -> CONFIRMED + ADVANCE_PAID, or reject -> CANCELLED with
