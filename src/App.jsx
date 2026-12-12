@@ -431,21 +431,6 @@ function shortStopName(name) {
 // Dates are IST (UTC+5:30), matching DEMO_DATE, so the chips never show "tomorrow"
 // during 00:00–05:30 IST. Returns [{ value: "YYYY-MM-DD", day: "11", weekday: "Fri", isToday: true }].
 const QUICK_DATE_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-function getQuickDateChips() {
-  const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
-  const baseYear = istNow.getUTCFullYear();
-  const baseMonth = istNow.getUTCMonth();
-  const baseDay = istNow.getUTCDate();
-  return [0, 1, 2, 3, 4].map((offset) => {
-    const d = new Date(Date.UTC(baseYear, baseMonth, baseDay + offset));
-    return {
-      value: d.toISOString().slice(0, 10),
-      day: String(d.getUTCDate()),
-      weekday: QUICK_DATE_WEEKDAYS[d.getUTCDay()],
-      isToday: offset === 0,
-    };
-  });
-}
 
 const QUICK_DATE_MONTHS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
