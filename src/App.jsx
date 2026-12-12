@@ -8467,7 +8467,7 @@ const downloadTicketPdf = async () => {
                               : items;
                           const hiddenCount = items.length - visibleItems.length;
                           return (
-                          <section key={key} className="space-y-2">
+                          <section key={key} id={key === "Upcoming" ? "upcoming-trips" : undefined} className="space-y-2 scroll-mt-24">
                             <h4 className="text-sm font-bold text-slate-700">
                               {title} ({items.length})
                             </h4>
@@ -9931,7 +9931,7 @@ const downloadTicketPdf = async () => {
             setCurrentView("OPERATOR_DASH");
             setTimeout(() => {
               document
-                .getElementById("operator-trips")
+                .getElementById("upcoming-trips")
                 ?.scrollIntoView({ behavior: "smooth", block: "start" });
             }, 350);
           }}
