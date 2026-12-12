@@ -639,6 +639,7 @@ function App() {
   const [liveSharingError, setLiveSharingError] = useState("");
   // QR boarding scanner modal (operator manifest).
   const [showBoardingScanner, setShowBoardingScanner] = useState(false);
+  const [publicOperator, setPublicOperator] = useState(null);
   // Keep the live-position doc's passenger list fresh while sharing, so
   // passengers who book after sharing started can still read the bus
   // position (the read rule checks membership in that list).
@@ -5419,7 +5420,9 @@ const downloadTicketPdf = async () => {
 
                         <div>
                           <h4 className="text-lg font-extrabold text-brand-navy flex items-center">
-                            {trip.operatorName}
+                            <button type="button" onClick={() => setPublicOperator(trip)} className="hover:text-[#008CFF] hover:underline text-left" title="View operator profile">
+                              {trip.operatorName}
+                            </button>
                           </h4>
                           <p className="text-xs text-slate-500">
                             {trip.vehicleModel}
@@ -6326,7 +6329,52 @@ const downloadTicketPdf = async () => {
         )}
 
         {/* QR boarding scanner (Phase 5): operator manifest → Scan ticket. */}
-        {showBoardingScanner && currentUser?.role === "OPERATOR" && (
+        {publicOperator && (() => {
+        const opTrips = trips.filter((t) => t.operatorId === publicOperator.operatorId);
+        const opVehicles = vehicles.filter((v) => v.operatorId === publicOperator.operatorId);
+        const ratings = tripRatings.filter((r) => opTrips.some((t) => t.id === r.tripId) && Number.isInteger(r.stars));
+        const avg = ratings.length ? (ratings.reduce((a, r) => a + r.stars, 0) / ratings.length).toFixed(1) : null;
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setPublicOperator(null)}>
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-start justify-between">
+                <div>
+                  <h3 className="text-xl font-extrabold text-brand-navy">{publicOperator.operatorName}</h3>
+                  <p className="text-xs text-slate-500">Verified operator on ConfirmSeats</p>
+                </div>
+                <button type="button" onClick={() => setPublicOperator(null)} className="text-slate-400 hover:text-slate-700 text-lg" aria-label="Close">✕</button>
+              </div>
+              <div className="grid grid-cols-3 gap-3 text-center">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
+                  <div className="font-extrabold text-brand-navy">{avg ? `★ ${avg}` : "New"}</div>
+                  <div className="text-[11px] font-bold text-slate-500">{ratings.length} ratings</div>
+                </div>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
+                  <div className="font-extrabold text-brand-navy">{opVehicles.length}</div>
+                  <div className="text-[11px] font-bold text-slate-500">Vehicles</div>
+                </div>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
+                  <div className="font-extrabold text-brand-navy">{opTrips.filter((t) => t.status === "COMPLETED").length}</div>
+                  <div className="text-[11px] font-bold text-slate-500">Trips done</div>
+                </div>
+              </div>
+              {opVehicles.length > 0 && (
+                <div className="text-sm text-slate-700 space-y-1">
+                  <div className="font-bold text-slate-800">Vehicles</div>
+                  {opVehicles.map((v) => (
+                    <div key={v.id} className="flex justify-between bg-slate-50 rounded-lg px-3 py-2 text-xs">
+                      <span className="font-semibold">{v.model || v.category || "Bus"}</span>
+                      <span className="font-mono">{v.regNo}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-slate-500">Only ₹20 advance online, balance paid to the operator at boarding.</p>
+            </div>
+          </div>
+        );
+      })()}
+      {showBoardingScanner && currentUser?.role === "OPERATOR" && (
           <BoardingScanner
             trips={trips.filter((tr) => tr.operatorId === currentUser.id)}
             bookings={bookings.filter((b) => b.operatorId === currentUser.id)}
