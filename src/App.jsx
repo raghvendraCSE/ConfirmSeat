@@ -970,8 +970,6 @@ function App() {
     passengersCount: 1,
     timeSlot: "ALL",
   });
-  // Opens the native date picker from the calendar chip.
-  const calendarInputRef = useRef(null);
   const [selectedTrip, setSelectedTrip] = useState(null);
   const [selectedSeats, setSelectedSeats] = useState([]);
   const [passengerDetails, setPassengerDetails] = useState({
@@ -5222,45 +5220,43 @@ const downloadTicketPdf = async () => {
                     </button>
                   );
                 })}
-                {/* Calendar — pick any other date */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const el = calendarInputRef.current;
-                    if (el) {
-                      if (typeof el.showPicker === "function") el.showPicker();
-                      else el.click();
+                {/* Calendar — pick any other date.
+                    The real <input type="date"> sits invisibly ON TOP of the
+                    styled tile: a tap on the tile taps the input itself, so
+                    the native picker opens on every phone. (showPicker() on
+                    a 1px hidden input does not work on iOS/Android.)
+                    Keyboard users tab to the input and open the picker
+                    with Enter. */}
+                <div className="relative w-16 shrink-0 rounded-xl focus-within:ring-2 focus-within:ring-brand-teal">
+                  <div
+                    aria-hidden="true"
+                    className="rounded-xl border px-2 py-2 text-center bg-slate-100 text-brand-navy border-slate-200"
+                  >
+                    <span className="block text-[11px] font-semibold leading-tight">
+                      {isQuickChipDate(searchQuery.date)
+                        ? " "
+                        : formatShortDate(searchQuery.date)}
+                    </span>
+                    <span className="block text-base leading-tight">
+                      <i className="fa-solid fa-calendar-days"></i>
+                    </span>
+                    <span className="block text-[11px] font-semibold leading-tight">
+                      {" "}
+                    </span>
+                  </div>
+                  <input
+                    type="date"
+                    value={searchQuery.date}
+                    onChange={(e) =>
+                      setSearchQuery((prev) => ({
+                        ...prev,
+                        date: e.target.value,
+                      }))
                     }
-                  }}
-                  className="w-16 shrink-0 rounded-xl border px-2 py-2 text-center transition-colors bg-slate-100 text-brand-navy border-slate-200 hover:bg-slate-200"
-                  title={t("search.date")}
-                >
-                  <span className="block text-[11px] font-semibold leading-tight">
-                    {isQuickChipDate(searchQuery.date)
-                      ? " "
-                      : formatShortDate(searchQuery.date)}
-                  </span>
-                  <span className="block text-base leading-tight">
-                    <i className="fa-solid fa-calendar-days"></i>
-                  </span>
-                  <span className="block text-[11px] font-semibold leading-tight">
-                    {" "}
-                  </span>
-                </button>
-                <input
-                  ref={calendarInputRef}
-                  type="date"
-                  value={searchQuery.date}
-                  onChange={(e) =>
-                    setSearchQuery((prev) => ({
-                      ...prev,
-                      date: e.target.value,
-                    }))
-                  }
-                  className="absolute w-px h-px opacity-0 pointer-events-none"
-                  tabIndex={-1}
-                  aria-hidden="true"
-                />
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    aria-label={t("search.date")}
+                  />
+                </div>
               </div>
 
               {isReverseTrip && (
