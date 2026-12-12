@@ -929,7 +929,7 @@ function App() {
       console.error("Booking cloud sync failed:", error));
   }, [bookings, currentUser?.id, currentUser?.role]);
   useEffect(() => {
-    if (!currentUser?.id || !cloudReadyRef.current) return;
+    if (!cloudReadyRef.current) return;
     const hash = JSON.stringify(supportTickets);
     if (cloudHashesRef.current.supportTickets === hash) return;
     cloudHashesRef.current.supportTickets = hash;

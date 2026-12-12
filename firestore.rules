@@ -885,7 +885,19 @@ service cloud.firestore {
       allow get, list: if verifiedUser() && (
         resource.data.userId == request.auth.uid || isAdmin()
       );
-      allow create: if isOwner(request.resource.data.userId)
+      allow create: if (isOwner(request.resource.data.userId)
+          || (request.resource.data.userId == 'guest'
+            && request.resource.data.userRole == 'PASSENGER'
+            && request.resource.data.subject is string
+            && request.resource.data.subject.size() > 0
+            && request.resource.data.subject.size() < 200
+            && request.resource.data.description is string
+            && request.resource.data.description.size() > 0
+            && request.resource.data.description.size() < 2000
+            && request.resource.data.userName is string
+            && request.resource.data.userName.size() < 100
+            && request.resource.data.userPhone is string
+            && request.resource.data.userPhone.size() < 20))
         && request.resource.data.keys().hasOnly([
           'userId', 'userName', 'userEmail', 'userPhone', 'userRole',
           'category', 'priority', 'subject', 'description', 'bookingId',
