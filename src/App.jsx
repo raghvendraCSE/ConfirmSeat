@@ -4069,15 +4069,15 @@ const downloadTicketPdf = async () => {
       </div>
 
       {/* MAIN APP HEADER */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b border-slate-200 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b border-slate-200 shadow-sm before:block before:h-[3px] before:bg-gradient-to-r before:from-[#008CFF] before:via-[#38BDF8] before:to-[#F59E0B]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           {/* Brand Logo & Tagline */}
           <motion.div
             className="flex items-center space-x-3 cursor-pointer group"
             onClick={() => setCurrentView("HOME")}
             whileTap={{ scale: 0.97 }}
           >
-            <img src="/icons/icon-192.png" alt="ConfirmSeats logo" className="w-10 h-10 rounded-xl shadow-lg shadow-slate-900/20 group-hover:scale-105 transition-transform" />
+            <img src="/confirmseats-logo.svg" alt="ConfirmSeats logo" className="w-11 h-11 shrink-0 rounded-xl shadow-lg shadow-slate-900/20 group-hover:scale-105 transition-transform" />
             <div>
               <div className="font-extrabold text-lg sm:text-xl tracking-tight text-[#0F172A] flex items-center">
                 Confirm<span className="text-brand-teal ml-0.5">Seats</span>
@@ -4089,11 +4089,11 @@ const downloadTicketPdf = async () => {
           </motion.div>
 
           {/* Navigation Links for Desktop */}
-          <nav className="hidden md:flex items-center space-x-6 text-sm font-semibold text-slate-700">
+          <nav className="hidden md:flex items-center gap-1 text-sm font-semibold text-slate-700 mx-auto">
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("HOME")}
-              className={`nav-link hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "text-[#008CFF]" : ""}`}
+              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-compass mr-1.5"></i> {t("nav.findTrips")}
             </button>
@@ -4104,7 +4104,7 @@ const downloadTicketPdf = async () => {
                 if (!currentUser) openAuth("login");
                 else setCurrentView("MY_BOOKINGS");
               }}
-              className={`nav-link hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "text-[#008CFF]" : ""}`}
+              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-ticket mr-1.5"></i> {t("nav.myBookings")} (
               {currentUser
@@ -4137,7 +4137,7 @@ const downloadTicketPdf = async () => {
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("TRACK")}
-              className={`nav-link hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "text-[#008CFF]" : ""}`}
+              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-location-dot mr-1.5"></i> {t("nav.trackBus")}
             </button>
@@ -4145,7 +4145,7 @@ const downloadTicketPdf = async () => {
           </nav>
 
           {/* Role Switcher Sandbox Toolbar */}
-          <div className="hidden md:flex items-center space-x-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <div className="hidden md:flex items-center space-x-2 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
             <span className="text-xs font-bold text-slate-500 px-2 uppercase tracking-wider hidden lg:inline">
               Active Role:
             </span>
@@ -4231,7 +4231,7 @@ const downloadTicketPdf = async () => {
           </div>
 
           {/* Language toggle (EN / हिंदी) — passenger screens */}
-          <div className="hidden md:flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 ml-2">
+          <div className="hidden md:flex items-center bg-slate-100 border border-slate-200 rounded-full p-1 shrink-0">
             <button
               onClick={() => setLanguage("EN")}
               className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "EN" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
@@ -4246,7 +4246,7 @@ const downloadTicketPdf = async () => {
             </button>
           </div>
 
-          <div className="hidden sm:flex items-center gap-2 ml-2">
+          <div className="hidden sm:flex items-center gap-2 shrink-0">
             {currentUser ? (
               <>
                 <button
@@ -4278,13 +4278,13 @@ const downloadTicketPdf = async () => {
               <>
                 <button
                   onClick={() => openAuth("login", "PASSENGER")}
-                  className="text-xs font-bold text-slate-700 px-2 py-2 hover:text-[#008CFF]"
+                  className="text-xs font-bold text-slate-700 px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
                 >
                   Sign in
                 </button>
                 <button
                   onClick={() => openAuth("signup", "PASSENGER")}
-                  className="btn-glow text-xs font-bold text-white rounded-lg px-4 py-2"
+                  className="btn-glow text-xs font-bold text-white rounded-full px-4 py-2"
                 >
                   Sign up
                 </button>
