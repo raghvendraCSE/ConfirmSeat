@@ -639,7 +639,6 @@ function App() {
   const [liveSharingError, setLiveSharingError] = useState("");
   // QR boarding scanner modal (operator manifest).
   const [showBoardingScanner, setShowBoardingScanner] = useState(false);
-  const [publicOperator, setPublicOperator] = useState(null);
   // Keep the live-position doc's passenger list fresh while sharing, so
   // passengers who book after sharing started can still read the bus
   // position (the read rule checks membership in that list).
@@ -5420,9 +5419,7 @@ const downloadTicketPdf = async () => {
 
                         <div>
                           <h4 className="text-lg font-extrabold text-brand-navy flex items-center">
-                            <button type="button" onClick={() => setPublicOperator(trip)} className="hover:text-[#008CFF] hover:underline text-left" title="View operator profile">
-                              {trip.operatorName}
-                            </button>
+                            {trip.operatorName}
                           </h4>
                           <p className="text-xs text-slate-500">
                             {trip.vehicleModel}
@@ -6329,52 +6326,7 @@ const downloadTicketPdf = async () => {
         )}
 
         {/* QR boarding scanner (Phase 5): operator manifest → Scan ticket. */}
-        {publicOperator && (() => {
-        const opTrips = trips.filter((t) => t.operatorId === publicOperator.operatorId);
-        const opVehicles = vehicles.filter((v) => v.operatorId === publicOperator.operatorId);
-        const ratings = tripRatings.filter((r) => opTrips.some((t) => t.id === r.tripId) && Number.isInteger(r.stars));
-        const avg = ratings.length ? (ratings.reduce((a, r) => a + r.stars, 0) / ratings.length).toFixed(1) : null;
-        return (
-          <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setPublicOperator(null)}>
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="text-xl font-extrabold text-brand-navy">{publicOperator.operatorName}</h3>
-                  <p className="text-xs text-slate-500">Verified operator on ConfirmSeats</p>
-                </div>
-                <button type="button" onClick={() => setPublicOperator(null)} className="text-slate-400 hover:text-slate-700 text-lg" aria-label="Close">✕</button>
-              </div>
-              <div className="grid grid-cols-3 gap-3 text-center">
-                <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
-                  <div className="font-extrabold text-brand-navy">{avg ? `★ ${avg}` : "New"}</div>
-                  <div className="text-[11px] font-bold text-slate-500">{ratings.length} ratings</div>
-                </div>
-                <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
-                  <div className="font-extrabold text-brand-navy">{opVehicles.length}</div>
-                  <div className="text-[11px] font-bold text-slate-500">Vehicles</div>
-                </div>
-                <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
-                  <div className="font-extrabold text-brand-navy">{opTrips.filter((t) => t.status === "COMPLETED").length}</div>
-                  <div className="text-[11px] font-bold text-slate-500">Trips done</div>
-                </div>
-              </div>
-              {opVehicles.length > 0 && (
-                <div className="text-sm text-slate-700 space-y-1">
-                  <div className="font-bold text-slate-800">Vehicles</div>
-                  {opVehicles.map((v) => (
-                    <div key={v.id} className="flex justify-between bg-slate-50 rounded-lg px-3 py-2 text-xs">
-                      <span className="font-semibold">{v.model || v.category || "Bus"}</span>
-                      <span className="font-mono">{v.regNo}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <p className="text-xs text-slate-500">Only ₹20 advance online, balance paid to the operator at boarding.</p>
-            </div>
-          </div>
-        );
-      })()}
-      {showBoardingScanner && currentUser?.role === "OPERATOR" && (
+        {showBoardingScanner && currentUser?.role === "OPERATOR" && (
           <BoardingScanner
             trips={trips.filter((tr) => tr.operatorId === currentUser.id)}
             bookings={bookings.filter((b) => b.operatorId === currentUser.id)}
@@ -7149,14 +7101,6 @@ const downloadTicketPdf = async () => {
                           </div>
                         </div>
 
-                        {(trip?.operatorMessage || trip?.delayMinutes || trip?.driverName || trip?.status === "CANCELLED") && (
-                          <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-3 text-xs space-y-1">
-                            {trip.status === "CANCELLED" && <div className="font-bold">Trip cancelled{trip.cancelReason ? `: ${trip.cancelReason}` : ""}. Refund will be processed.</div>}
-                            {trip.delayMinutes > 0 && <div className="font-bold">Bus is running {trip.delayMinutes} minutes late.</div>}
-                            {trip.operatorMessage && <div>{trip.operatorMessage}</div>}
-                            {trip.driverName && <div>Driver: {trip.driverName}{trip.driverPhone ? ` · ${trip.driverPhone}` : ""}</div>}
-                          </div>
-                        )}
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                           <div>
                             <div className="text-slate-400">{t("bookings.route")}</div>
@@ -8661,73 +8605,6 @@ const downloadTicketPdf = async () => {
                                               </span>
                                             </div>
                                           )}
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setTripForm({
-                                              vehicleId: trip.vehicleId || "",
-                                              originId: trip.originId || "LKO",
-                                              destinationId: trip.destinationId || "GZP",
-                                              date: "",
-                                              departureTime: trip.departureTime || "08:00",
-                                              estimatedArrivalTime: trip.estimatedArrivalTime || "13:00",
-                                              farePerKm: String(trip.farePerKm ?? "1.2"),
-                                              baseFare: String(trip.baseFare ?? "50"),
-                                              acceptedPaymentMethods: trip.acceptedPaymentMethods || "BOTH",
-                                            });
-                                            showToast("Trip copied — just pick a date and publish.", "success");
-                                            document.querySelector('input[type="date"]')?.scrollIntoView({ behavior: "smooth" });
-                                          }}
-                                          className="text-xs font-bold text-[#008CFF] hover:underline"
-                                        >
-                                          <i className="fa-solid fa-copy mr-1"></i>
-                                          Copy this trip
-                                        </button>
-                                        {trip.status === "SCHEDULED" && (
-                                          <span className="flex flex-wrap gap-3">
-                                            <button type="button" className="text-xs font-bold text-amber-600 hover:underline" onClick={async () => {
-                                              const mins = window.prompt("How many minutes late is the bus?", String(trip.delayMinutes || 30));
-                                              if (mins === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { delayMinutes: Math.max(0, Number(mins) || 0) }); showToast("Delay updated.", "success"); }
-                                              catch { showToast("Could not update delay.", "error"); }
-                                            }}>Update delay{trip.delayMinutes ? ` (${trip.delayMinutes} min)` : ""}</button>
-                                            <button type="button" className="text-xs font-bold text-slate-600 hover:underline" onClick={async () => {
-                                              const seats = window.prompt("Which seats to block? Write with commas, e.g. 1,2", (trip.blockedSeats || []).join(","));
-                                              if (seats === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { blockedSeats: seats.split(",").map((x) => x.trim()).filter(Boolean) }); showToast("Seats blocked.", "success"); }
-                                              catch { showToast("Could not block seats.", "error"); }
-                                            }}>Block seats{(trip.blockedSeats || []).length ? ` (${trip.blockedSeats.join(",")})` : ""}</button>
-                                            <button type="button" className="text-xs font-bold text-slate-600 hover:underline" onClick={async () => {
-                                              const name = window.prompt("Driver name", trip.driverName || "");
-                                              if (name === null) return;
-                                              const phone = window.prompt("Driver phone", trip.driverPhone || "");
-                                              if (phone === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { driverName: name, driverPhone: phone }); showToast("Driver assigned.", "success"); }
-                                              catch { showToast("Could not assign driver.", "error"); }
-                                            }}>Driver{trip.driverName ? `: ${trip.driverName}` : " assign"}</button>
-                                            <button type="button" className="text-xs font-bold text-slate-600 hover:underline" onClick={async () => {
-                                              const time = window.prompt("Departure time (HH:MM)", trip.departureTime || "");
-                                              if (time === null) return;
-                                              const fare = window.prompt("Base fare (₹)", String(trip.baseFare ?? ""));
-                                              if (fare === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { departureTime: time, baseFare: Number(fare) || trip.baseFare }); showToast("Trip updated.", "success"); }
-                                              catch { showToast("Could not update trip.", "error"); }
-                                            }}>Edit time / fare</button>
-                                            <button type="button" className="text-xs font-bold text-[#008CFF] hover:underline" onClick={async () => {
-                                              const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || "");
-                                              if (msg === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); }
-                                              catch { showToast("Could not send message.", "error"); }
-                                            }}>Message passengers</button>
-                                            <button type="button" className="text-xs font-bold text-rose-600 hover:underline" onClick={async () => {
-                                              const reason = window.prompt("Reason for cancelling this trip (passengers will see it)");
-                                              if (!reason) return;
-                                              if (!window.confirm("Cancel this trip? Booked passengers will be refunded.")) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { status: "CANCELLED", cancelledAt: serverTimestamp(), cancelReason: reason }); showToast("Trip cancelled.", "success"); }
-                                              catch { showToast("Could not cancel trip.", "error"); }
-                                            }}>Cancel trip</button>
-                                          </span>
-                                        )}
                                       </div>
 
                                       {trip.status === "SCHEDULED" && (() => {
@@ -8885,90 +8762,10 @@ const downloadTicketPdf = async () => {
                       Scan ticket
                     </button>
                     <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded font-mono">
-                      {manifestBookings.filter((b) => b.status === "CONFIRMED").length} passengers
+                      Trip ID: TRIP-301 (Scheduled 06:30 AM)
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const rows = [["Booking","Passenger","Phone","Boarding","Drop","Seats","Advance","Balance"]];
-                        manifestBookings.forEach((b) => rows.push([b.id,b.passengerName||"",b.passengerPhone||"",b.originId||"",b.destinationId||"", (b.seats||[]).join(" "), b.advancePaid||0, b.balanceDue||0]));
-                        const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n");
-                        const a = document.createElement("a");
-                        a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-                        a.download = "manifest.csv"; a.click(); URL.revokeObjectURL(a.href);
-                      }}
-                      className="text-xs font-bold bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg"
-                    >
-                      <i className="fa-solid fa-file-arrow-down mr-1"></i>Excel/CSV
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const lines = manifestBookings.filter((b)=>b.status==="CONFIRMED").map((b)=>`${(b.seats||[]).join(",")} · ${b.passengerName||""} · ${b.originId} → ${b.destinationId} · Bal ₹${b.balanceDue||0}`);
-                        window.open(`https://wa.me/?text=${encodeURIComponent("Passenger list\n"+lines.join("\n"))}`, "_blank");
-                      }}
-                      className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg"
-                    >
-                      <i className="fa-brands fa-whatsapp mr-1"></i>WhatsApp
-                    </button>
                   </div>
                 </div>
-
-                {(() => {
-                  const confirmed = manifestBookings.filter((b) => b.status === "CONFIRMED");
-                  const byStop = {};
-                  confirmed.forEach((b) => {
-                    byStop[b.originId] = byStop[b.originId] || { board: 0, drop: 0 };
-                    byStop[b.destinationId] = byStop[b.destinationId] || { board: 0, drop: 0 };
-                    byStop[b.originId].board += (b.seats || []).length || 1;
-                    byStop[b.destinationId].drop += (b.seats || []).length || 1;
-                  });
-                  const now = new Date();
-                  const sum = (days) => confirmed.filter((b) => {
-                    const t = Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0;
-                    return now - t <= days * 86400000;
-                  }).reduce((acc, b) => acc + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0);
-                  const pending = confirmed.filter((b) => !b.operatorReportedCollected && !b.cashCollected).reduce((a, b) => a + (Number(b.balanceDue) || 0), 0);
-                  return (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                        {[["Today", sum(1)], ["This week", sum(7)], ["This month", sum(30)], ["Balance pending", pending]].map(([label, val]) => (
-                          <div key={label} className="bg-slate-50 border border-slate-200 rounded-xl py-3">
-                            <div className="text-base font-extrabold text-brand-navy">₹{val}</div>
-                            <div className="text-[11px] font-bold text-slate-500">{label}</div>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="flex flex-wrap gap-2 text-xs">
-                        <span className="bg-slate-100 text-slate-700 font-semibold px-2.5 py-1 rounded-full">
-                          Bookings: {confirmed.length} confirmed · {manifestBookings.filter((b) => b.status === "CANCELLED").length} cancelled
-                        </span>
-                        <span className="bg-slate-100 text-slate-700 font-semibold px-2.5 py-1 rounded-full">
-                          Cash pending: ₹{confirmed.filter((b) => b.paymentMode === "CASH" && !b.cashCollected).reduce((a, b) => a + (Number(b.balanceDue) || 0), 0)}
-                        </span>
-                        {vehicles.filter((v) => v.operatorId === currentUser?.id).flatMap((v) =>
-                          [["Permit", v.permitValidUpto], ["Fitness", v.fitnessValidUpto], ["Insurance", v.insuranceValidUpto]]
-                            .filter(([, d]) => d && (new Date(d) - new Date()) / 86400000 <= 30)
-                            .map(([label, d]) => (
-                              <span key={v.id + label} className="bg-rose-50 text-rose-700 font-bold px-2.5 py-1 rounded-full">
-                                {v.regNo} {label} expires {d}
-                              </span>
-                            )),
-                        )}
-                      </div>
-                      {Object.keys(byStop).length > 0 && (
-                        <div className="flex flex-wrap gap-2 text-xs">
-                          <span className="font-bold text-slate-600 py-1">Stop-wise:</span>
-                          {Object.entries(byStop).map(([stop, v]) => (
-                            <span key={stop} className="bg-[#EAF4FF] text-slate-700 font-semibold px-2.5 py-1 rounded-full">
-                              {stop}: {v.board} boarding · {v.drop} dropping
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
 
                 {/* Mobile passenger cards (below sm) — same data as the table, no side-scroll */}
                 <div className="sm:hidden space-y-3">
@@ -9083,19 +8880,6 @@ const downloadTicketPdf = async () => {
                           <span className="text-slate-400 text-xs">
                             ✓ Settled
                           </span>
-                        ) : null}
-                        {bkg.status === "CONFIRMED" && bkg.operatorId === currentUser?.id && !bkg.noShow ? (
-                          <button
-                            onClick={async () => {
-                              try { await updateDoc(doc(db, "bookings", bkg.id), { noShow: true, updatedAt: serverTimestamp() }); showToast("Marked no-show, seat is free.", "success"); }
-                              catch { showToast("Could not mark no-show.", "error"); }
-                            }}
-                            className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-600 text-xs font-bold px-3 py-2 rounded shadow-sm"
-                          >
-                            No-show
-                          </button>
-                        ) : bkg.noShow ? (
-                          <span className="bg-slate-200 text-slate-600 font-bold px-2 py-0.5 rounded text-xs">No-show</span>
                         ) : null}
                         {bkg.checkedIn && bkg.status === "CONFIRMED" ? (
                           <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded text-xs">
@@ -10310,6 +10094,21 @@ const downloadTicketPdf = async () => {
           <span>Profile</span>
         </button>
       </nav>
+      )}
+
+      {/* Floating Help & Support pill (Razorpay-style) */}
+      {currentView !== "SUPPORT" && (
+        <button
+          type="button"
+          onClick={() => {
+            if (!currentUser) openAuth("login");
+            else setCurrentView("SUPPORT");
+          }}
+          className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-40 flex items-center gap-2 rounded-full bg-[#1E3A5F] text-white text-sm font-bold px-5 py-3 shadow-xl shadow-slate-900/30 hover:bg-[#16294A] transition-colors"
+        >
+          <i className="fa-solid fa-headset"></i>
+          Help &amp; Support
+        </button>
       )}
 
       {/* Floating trip SOS quick action appears only while a relevant trip is in progress. */}
