@@ -4098,7 +4098,7 @@ const downloadTicketPdf = async () => {
 
       {/* MAIN APP HEADER */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b border-slate-200 shadow-sm before:block before:h-[3px] before:bg-gradient-to-r before:from-[#008CFF] before:via-[#38BDF8] before:to-[#F59E0B]">
-        <div className="w-full px-4 sm:px-8 lg:px-14 h-16 flex items-center justify-between gap-4">
+        <div className="w-full px-4 sm:px-8 lg:px-14 h-16 flex items-center justify-between gap-3">
           {/* Brand Logo & Tagline */}
           <motion.div
             className="flex items-center space-x-3 cursor-pointer group"
@@ -4111,13 +4111,15 @@ const downloadTicketPdf = async () => {
                 Confirm<span className="text-brand-teal ml-0.5">Seats</span>
               </div>
               <div className="text-xs text-slate-500 font-medium -mt-0.5 tracking-wide hidden sm:block">
-                Your Journey. Your Seat. Confirmed.
+                {isOperatorAccount
+                  ? currentUser?.businessName || "Operator Portal"
+                  : "Your Journey. Your Seat. Confirmed."}
               </div>
             </div>
           </motion.div>
 
           {/* Navigation Links for Desktop */}
-          <nav className="hidden md:flex items-center gap-1 text-sm font-semibold text-slate-700 mx-auto">
+          <nav className="hidden md:flex items-center gap-3 text-sm font-semibold text-slate-700 mx-auto">
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("HOME")}
@@ -4145,9 +4147,20 @@ const downloadTicketPdf = async () => {
               )
             </button>
             )}
+            {isOperatorAccount && (
+              <button
+                onClick={() => {
+                  setCurrentRole("OPERATOR");
+                  setCurrentView("OPERATOR_DASH");
+                }}
+                className={`nav-link min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              >
+                <i className="fa-solid fa-gauge mr-1.5"></i> Dashboard
+              </button>
+            )}
             <button
               onClick={() => setCurrentView("SOS")}
-              className={`font-bold transition-colors ${currentView === "SOS" ? "text-rose-600" : "text-rose-500 hover:text-rose-700"}`}
+              className={`min-w-[132px] text-center px-3 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
             >
               <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
             </button>
@@ -4158,7 +4171,7 @@ const downloadTicketPdf = async () => {
                   showToast("Please log in to contact support.", "info");
                 } else setCurrentView("SUPPORT");
               }}
-              className={`nav-link hover:text-teal-300 transition-colors ${currentView === "SUPPORT" ? "text-brand-teal" : ""}`}
+              className={`nav-link min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "SUPPORT" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-circle-question mr-1.5"></i> {t("nav.help")}
             </button>
@@ -4173,10 +4186,12 @@ const downloadTicketPdf = async () => {
           </nav>
 
           {/* Role Switcher Sandbox Toolbar */}
-          <div className="hidden md:flex items-center space-x-2 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
-            <span className="text-xs font-bold text-slate-500 px-2 uppercase tracking-wider hidden lg:inline">
-              Active Role:
-            </span>
+          <div className="hidden md:flex items-center gap-3 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
+            {!isOperatorAccount && (
+              <span className="text-xs font-bold text-slate-500 px-2 uppercase tracking-wider hidden lg:inline">
+                Active Role:
+              </span>
+            )}
 
 {!isOperatorAccount && (
             <button
@@ -4274,7 +4289,7 @@ const downloadTicketPdf = async () => {
             </button>
           </div>
 
-          <div className="hidden sm:flex items-center gap-2 shrink-0">
+          <div className="hidden sm:flex items-center gap-3 shrink-0">
             {currentUser ? (
               <>
                 <button
@@ -4285,19 +4300,24 @@ const downloadTicketPdf = async () => {
                     });
                     setCurrentView("PROFILE");
                   }}
-                  className="text-xs font-bold text-[#008CFF] border border-[#008CFF]/40 rounded-lg px-3 py-2 hover:bg-[#EAF4FF]"
+                  className="text-xs font-bold text-[#008CFF] border border-[#008CFF]/40 rounded-full px-3 py-2 hover:bg-[#EAF4FF]"
                 >
                   <i className="fa-solid fa-user mr-1"></i>Profile
                 </button>
                 <span
-                  className="text-xs text-slate-600 max-w-28 truncate"
+                  className="hidden lg:flex items-center gap-2 bg-slate-100 border border-slate-200 rounded-full pl-1 pr-3 py-1"
                   title={currentUser.email}
                 >
-                  {currentUser.fullName}
+                  <span className="w-6 h-6 rounded-full bg-[#008CFF] text-white text-[11px] font-extrabold flex items-center justify-center">
+                    {(currentUser.fullName || "U").charAt(0).toUpperCase()}
+                  </span>
+                  <span className="text-xs font-bold text-slate-700 max-w-28 truncate">
+                    {currentUser.fullName}
+                  </span>
                 </span>
                 <button
                   onClick={handleLogout}
-                  className="text-xs font-bold border border-slate-300 text-slate-600 rounded-lg px-3 py-2 hover:bg-slate-100"
+                  className="text-xs font-bold border border-slate-300 text-slate-600 rounded-full px-3 py-2 hover:bg-slate-100"
                 >
                   Log out
                 </button>
