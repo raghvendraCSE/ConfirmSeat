@@ -6690,8 +6690,8 @@ const downloadTicketPdf = async () => {
         )}
 
         {currentView === "PROFILE" && currentUser && (
-          <div className="max-w-3xl mx-auto space-y-6">
-            <div className="rounded-3xl bg-[#008CFF] text-white p-6 sm:p-8 shadow-lg">
+          <div className="max-w-3xl mx-auto space-y-3">
+            <div className="rounded-3xl bg-[#008CFF] text-white p-4 sm:p-8 shadow-lg">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-4 min-w-0">
                   <div className="relative w-20 h-20 shrink-0 group">
@@ -6750,7 +6750,7 @@ const downloadTicketPdf = async () => {
               </div>
             </div>
             {showProfileSettings && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-sm space-y-5">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-7 shadow-sm space-y-3">
                 <div>
                   <h2 className="text-lg font-extrabold flex items-center gap-2">
                     <i className="fa-solid fa-gear text-brand-teal"></i>{" "}
@@ -6761,7 +6761,7 @@ const downloadTicketPdf = async () => {
                   </p>
                 </div>
                 <div className="divide-y divide-slate-100">
-                  <label className="flex items-center justify-between gap-4 py-4 cursor-pointer">
+                  <label className="flex items-center justify-between gap-4 py-2 cursor-pointer">
                     <span>
                       <span className="block font-bold text-slate-800">
                         Booking updates
@@ -6779,7 +6779,7 @@ const downloadTicketPdf = async () => {
                       className="w-5 h-5 accent-teal-600 shrink-0"
                     />
                   </label>
-                  <label className="flex items-center justify-between gap-4 py-4 cursor-pointer">
+                  <label className="flex items-center justify-between gap-4 py-2 cursor-pointer">
                     <span>
                       <span className="block font-bold text-slate-800">
                         Product announcements
@@ -6862,7 +6862,7 @@ const downloadTicketPdf = async () => {
                 </p>
               </div>
             )}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-sm space-y-5">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-7 shadow-sm space-y-3">
               <div>
                 <h2 className="text-lg font-extrabold">Personal information</h2>
                 <p className="text-sm text-slate-500">
@@ -6882,7 +6882,7 @@ const downloadTicketPdf = async () => {
                         fullName: e.target.value,
                       }))
                     }
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
+                    className="w-full rounded-xl border border-slate-300 px-4 py-2 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                     autoComplete="name"
                   />
                 </div>
@@ -6895,7 +6895,7 @@ const downloadTicketPdf = async () => {
                     onChange={(e) =>
                       setProfileForm((p) => ({ ...p, phone: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
+                    className="w-full rounded-xl border border-slate-300 px-4 py-2 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                     inputMode="tel"
                     autoComplete="tel"
                     placeholder="Enter phone number"
