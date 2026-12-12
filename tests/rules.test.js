@@ -17,6 +17,8 @@ import {
   assertFails,
 } from "@firebase/rules-unit-testing";
 import {
+  Timestamp,
+  deleteDoc,
   doc,
   collection,
   getDoc,
@@ -174,6 +176,46 @@ beforeEach(async () => {
       status: "LIVE",
       passengerIds: ["passenger1"],
       updatedAt: serverTimestamp(),
+    });
+    // Family live-trip sharing (13 Dec 2026): TRIP3 has a live, valid
+    // share; TRIP4's share is expired. TRIP1 deliberately has NO share,
+    // so the "guest cannot read a live position" test below keeps
+    // passing.
+    await setDoc(doc(db, "livePositions", "TRIP3"), {
+      tripId: "TRIP3",
+      operatorId: "op1",
+      lat: 26.9,
+      lng: 81.2,
+      speedKmph: 55,
+      heading: 90,
+      status: "LIVE",
+      passengerIds: ["passenger1"],
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, "tripShares", "TRIP3"), {
+      tripId: "TRIP3",
+      shareId: "share-trip3-secret",
+      createdBy: "passenger1",
+      createdAt: serverTimestamp(),
+      expiresAt: Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000)),
+    });
+    await setDoc(doc(db, "livePositions", "TRIP4"), {
+      tripId: "TRIP4",
+      operatorId: "op1",
+      lat: 26.9,
+      lng: 81.2,
+      speedKmph: 55,
+      heading: 90,
+      status: "LIVE",
+      passengerIds: ["passenger1"],
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, "tripShares", "TRIP4"), {
+      tripId: "TRIP4",
+      shareId: "share-trip4-secret",
+      createdBy: "passenger1",
+      createdAt: serverTimestamp(),
+      expiresAt: Timestamp.fromDate(new Date(Date.now() - 60 * 60 * 1000)),
     });
     await setDoc(doc(db, "vehicles", "VEH1"), VEHICLE_APPROVED);
     await setDoc(doc(db, "vehicles", "VEH2"), VEHICLE_PENDING);
@@ -379,6 +421,148 @@ describe("livePositions — real GPS (Phase 5)", () => {
   it("operator cannot write a live position with an out-of-range latitude", async () => {
     const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertFails(setDoc(doc(db, "livePositions", "TRIP1"), livePosition({ lat: 120 })));
+  });
+});
+
+describe("family live-trip sharing + push tokens (13 Dec 2026)", () => {
+  function validShare(overrides = {}) {
+    return {
+      tripId: "TRIP1",
+      shareId: "share-trip1-secret",
+      createdBy: "passenger1",
+      createdAt: serverTimestamp(),
+      expiresAt: Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000)),
+      ...overrides,
+    };
+  }
+
+  it("guest can read a tripShares doc (the shareId in the link is the secret)", async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+    await assertSucceeds(getDoc(doc(db, "tripShares", "TRIP3")));
+  });
+
+  it("guest cannot list tripShares", async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+    await assertFails(getDocs(collection(db, "tripShares")));
+  });
+
+  it("passenger can create a share for a trip", async () => {
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    await assertSucceeds(setDoc(doc(db, "tripShares", "TRIP1"), validShare()));
+  });
+
+  it("passenger cannot create a share as another user", async () => {
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    await assertFails(
+      setDoc(doc(db, "tripShares", "TRIP1"), validShare({ createdBy: "passenger2" })),
+    );
+  });
+
+  it("guest cannot create a share", async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+    await assertFails(setDoc(doc(db, "tripShares", "TRIP1"), validShare()));
+  });
+
+  it("creator can stop sharing (delete their share)", async () => {
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    await assertSucceeds(deleteDoc(doc(db, "tripShares", "TRIP3")));
+  });
+
+  it("another passenger cannot stop someone else's sharing", async () => {
+    const db = testEnv.authenticatedContext(PASSENGER2.sub, PASSENGER2).firestore();
+    await assertFails(deleteDoc(doc(db, "tripShares", "TRIP3")));
+  });
+
+  it("guest can read a live position while its share is valid", async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+    await assertSucceeds(getDoc(doc(db, "livePositions", "TRIP3")));
+  });
+
+  it("guest cannot read a live position once its share has expired", async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+    await assertFails(getDoc(doc(db, "livePositions", "TRIP4")));
+  });
+
+  it("owner can save their own push token, others cannot", async () => {
+    const ownerDb = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "fcmTokens", "passenger1"), {
+        tokens: ["token-abc"],
+        platform: "web",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(getDoc(doc(ownerDb, "fcmTokens", "passenger1")));
+    const otherDb = testEnv.authenticatedContext(PASSENGER2.sub, PASSENGER2).firestore();
+    await assertFails(
+      setDoc(doc(otherDb, "fcmTokens", "passenger1"), {
+        tokens: ["token-xyz"],
+        platform: "web",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(getDoc(doc(otherDb, "fcmTokens", "passenger1")));
+  });
+
+  it("guest cannot read or write push tokens", async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+    await assertFails(getDoc(doc(db, "fcmTokens", "passenger1")));
+    await assertFails(
+      setDoc(doc(db, "fcmTokens", "passenger1"), {
+        tokens: ["token-abc"],
+        platform: "web",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  it("operator can register a vehicle with a colour", async () => {
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertSucceeds(
+      setDoc(
+        doc(db, "vehicles", "VEH3"),
+        { ...VEHICLE_PENDING, id: "VEH3", regNo: "UP32AA2222", colour: "White" },
+      ),
+    );
+  });
+
+  it("operator can publish a trip snapshotting the vehicle colour", async () => {
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertSucceeds(
+      setDoc(
+        doc(db, "trips", "TRIP9"),
+        { ...TRIP, id: "TRIP9", vehicleColour: "White" },
+      ),
+    );
+  });
+
+  it("operator can write a lastChange notice with a time/fare edit", async () => {
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertSucceeds(
+      updateDoc(doc(db, "trips", "TRIP1"), {
+        departureTime: "09:00",
+        baseFare: 60,
+        lastChange: {
+          type: "time",
+          message: "Departure time changed to 09:00",
+          at: serverTimestamp(),
+        },
+      }),
+    );
+  });
+
+  it("operator cannot write a lastChange notice with a bad type", async () => {
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertFails(
+      updateDoc(doc(db, "trips", "TRIP1"), {
+        departureTime: "09:00",
+        lastChange: {
+          type: "bogus",
+          message: "Departure time changed to 09:00",
+          at: serverTimestamp(),
+        },
+      }),
+    );
   });
 });
 

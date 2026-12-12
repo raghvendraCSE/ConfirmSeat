@@ -16,10 +16,19 @@ export const doSegmentsOverlap = (start1, end1, start2, end2) => {
       return Math.max(start1, start2) < Math.min(end1, end2);
     };
 
-    // Calculate occupied seat numbers for a specific segment on a trip
-export const getOccupiedSeatsForSegment = (tripId, fromSeq, toSeq, bookings, activeLocks) => {
+    // Calculate occupied seat numbers for a specific segment on a trip.
+    // blockedSeats (operator-blocked, e.g. "1,2" from the dashboard) count
+    // as occupied too — before 13 Dec 2026 the seat map never read them,
+    // so a blocked seat could still be booked. Values may arrive as
+    // strings ("1") or numbers (1); both are normalised here.
+export const getOccupiedSeatsForSegment = (tripId, fromSeq, toSeq, bookings, activeLocks, blockedSeats = []) => {
       const occupied = new Set();
       const now = Date.now();
+
+      (Array.isArray(blockedSeats) ? blockedSeats : []).forEach((s) => {
+        const n = Number(s);
+        if (Number.isInteger(n) && n > 0) occupied.add(n);
+      });
 
       // Check confirmed bookings
       bookings.filter(b => b.tripId === tripId && b.status === 'CONFIRMED').forEach(b => {

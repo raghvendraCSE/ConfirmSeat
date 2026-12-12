@@ -6,6 +6,8 @@
 // DEMO simulator in src/lib/tracking.js — the screen always says so.
 import React, { useEffect, useRef, useState } from "react";
 import { AUTHORIZED_STOPS } from "../data/seedData.js";
+import TripStatusBanner from "./TripStatusBanner.jsx";
+import DriverCarCard from "./DriverCarCard.jsx";
 import {
   coordsForStop,
   routePolyline,
@@ -370,6 +372,20 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
               </div>
             )}
           </div>
+
+          {/* Trip-status banner + driver & car card (13 Dec 2026): the
+              family share link opens this view, so delay / cancel /
+              driver info must show here too — no booking needed. */}
+          <TripStatusBanner
+            trip={selectedTrip}
+            t={t || ((key) => key)}
+          />
+          {selectedTrip.status !== "CANCELLED" && (
+            <DriverCarCard
+              trip={selectedTrip}
+              t={t || ((key) => key)}
+            />
+          )}
 
           <div
             ref={mapElRef}

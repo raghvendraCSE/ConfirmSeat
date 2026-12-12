@@ -86,6 +86,13 @@ import BoardingScanner from "./components/BoardingScanner.jsx";
 import PhoneLogin from "./components/PhoneLogin.jsx";
 import RescheduleFlow from "./components/RescheduleFlow.jsx";
 import RefundPolicy from "./components/RefundPolicy.jsx";
+// Passenger High-5 (13 Dec 2026): trip-status banner, driver & car card,
+// family live-trip share, trip alerts opt-in.
+import TripStatusBanner from "./components/TripStatusBanner.jsx";
+import DriverCarCard from "./components/DriverCarCard.jsx";
+import ShareTripButton from "./components/ShareTripButton.jsx";
+import TripAlertsButton from "./components/TripAlertsButton.jsx";
+import { listenForegroundAlerts } from "./lib/notifications.js";
 import {
   startLiveSharing,
   stopLiveSharing,
@@ -560,6 +567,7 @@ function App() {
     regNo: "",
     category: "AC Seater Coach (2x2)",
     model: "",
+    colour: "",
     year: String(new Date().getFullYear()),
     capacity: "16",
     rcOwner: "",
@@ -639,8 +647,6 @@ function App() {
   const [liveSharingError, setLiveSharingError] = useState("");
   // QR boarding scanner modal (operator manifest).
   const [showBoardingScanner, setShowBoardingScanner] = useState(false);
-  const [publicOperator, setPublicOperator] = useState(null);
-  const [toolsOpen, setToolsOpen] = useState(false);
   // Keep the live-position doc's passenger list fresh while sharing, so
   // passengers who book after sharing started can still read the bus
   // position (the read rule checks membership in that list).
@@ -958,6 +964,15 @@ function App() {
   });
   const [selectedTrip, setSelectedTrip] = useState(null);
   const [selectedSeats, setSelectedSeats] = useState([]);
+  // Whole-car booking (13 Dec 2026): when on, every seat of the vehicle
+  // is selected at once; the previous group size is restored on toggle-off.
+  const [wholeCar, setWholeCar] = useState(false);
+  const prevGroupSizeRef = useRef(null);
+  // Operator-cancel reconciliation (13 Dec 2026): bookings already
+  // reconciled once this session, so the effect never retries them.
+  const operatorCancelReconciledRef = useRef(new Set());
+  // Family share deep link (?track=TRIP-…): applied once, when trips load.
+  const sharedLinkHandledRef = useRef(false);
   const [passengerDetails, setPassengerDetails] = useState({
     fullName: "",
     phone: "",
@@ -1726,7 +1741,7 @@ function App() {
       );
       return;
     }
-    if (authPurpose === "PASSENGER" && role !== "PASSENGER" && role !== "ADMIN") {
+    if (authPurpose === "PASSENGER" && role !== "PASSENGER") {
       await signOut(auth);
       setAuthError(
         role === "OPERATOR_PENDING"
@@ -2191,6 +2206,66 @@ const downloadTicketPdf = async () => {
     }
   }, [currentView]);
 
+  // Operator-cancel reconciliation (13 Dec 2026): when the operator
+  // cancels a trip, a CONFIRMED booking must not stay "Confirmed" with
+  // no refund. The Cloud Function (onTripChanged) does this server-side
+  // when functions deploy; until then the passenger's own session does
+  // it once per booking through the existing cancel path
+  // (cancelBookingWithSeats — allowed by the rules for the booking
+  // owner), refunding the FULL advance (0 for CASH, which paid nothing)
+  // and releasing the seat claims. Failures are silent on purpose: the
+  // function may already have cancelled it, or the trip may have been
+  // cancelled before this session loaded.
+  useEffect(() => {
+    if (!currentUser?.id || !trips?.length || !bookings?.length) return;
+    bookings.forEach((bkg) => {
+      if (bkg.status !== "CONFIRMED") return;
+      if (bkg.passengerId !== currentUser.id) return;
+      if (operatorCancelReconciledRef.current.has(bkg.id)) return;
+      const trip = trips.find((t) => t.id === bkg.tripId);
+      if (!trip || trip.status !== "CANCELLED") return;
+      operatorCancelReconciledRef.current.add(bkg.id);
+      const refundAmt =
+        bkg.paymentMode === "CASH" ? 0 : Math.max(0, bkg.advancePaid || 0);
+      cancelBookingWithSeats(bkg, refundAmt, currentUser).catch(() => {});
+    });
+  }, [trips, bookings, currentUser]);
+
+  // Family live-trip share link (?track=TRIP-…&share=1, 13 Dec 2026):
+  // open the Track Bus view for that trip without signing in. Applied
+  // once, as soon as the public trip list has loaded.
+  useEffect(() => {
+    if (sharedLinkHandledRef.current) return;
+    if (typeof window === "undefined" || !trips?.length) return;
+    let trackId = null;
+    try {
+      trackId = new URLSearchParams(window.location.search).get("track");
+    } catch {
+      trackId = null;
+    }
+    if (!trackId) {
+      sharedLinkHandledRef.current = true;
+      return;
+    }
+    const trip = trips.find((t) => t.id === trackId);
+    if (!trip) return; // trips still loading — retry on the next update
+    sharedLinkHandledRef.current = true;
+    setTrackTrip(trip);
+    setCurrentView("TRACK");
+  }, [trips]);
+
+  // Foreground push alerts (13 Dec 2026): while the app is open, an
+  // incoming FCM message shows as a toast. Background delivery is
+  // handled by public/firebase-messaging-sw.js.
+  useEffect(() => {
+    if (!currentUser?.id) return undefined;
+    return listenForegroundAlerts((payload) => {
+      const title = payload?.notification?.title || "Trip update";
+      const body = payload?.notification?.body || "";
+      showToast(body ? `${title}: ${body}` : title, "info");
+    });
+  }, [currentUser?.id]);
+
   // Active Lock Countdown Timer
   useEffect(() => {
     if (!activeLockTimer || activeLockTimer <= 0) return;
@@ -2305,6 +2380,7 @@ const downloadTicketPdf = async () => {
           toStop.sequence,
           bookings,
           effectiveSeatLocks,
+          t.blockedSeats || [],
         );
         const availableSeatsCount = Math.max(0, capacity - occupied.length);
         const totalTripFare = calculateFare(t, fromStop.id, toStop.id);
@@ -2380,6 +2456,8 @@ const downloadTicketPdf = async () => {
   const startSeatSelection = (tripResult) => {
     setSelectedTrip(tripResult);
     setSelectedSeats([]);
+    setWholeCar(false);
+    prevGroupSizeRef.current = null;
     setActiveLockTimer(null);
     // Phase 4: a fresh search selection is a new booking, not a reschedule.
     setRescheduleMeta(null);
@@ -2401,12 +2479,19 @@ const downloadTicketPdf = async () => {
       );
       return;
     }
+    // Whole-car mode on: tapping any single seat drops back to
+    // choosing seats first (the tap itself does not select).
+    if (wholeCar) {
+      exitWholeCar();
+      return;
+    }
     const occupied = getOccupiedSeatsForSegment(
       selectedTrip.id,
       fromStop.sequence,
       toStop.sequence,
       bookings,
       effectiveSeatLocks,
+      selectedTrip.blockedSeats || [],
     );
     if (occupied.includes(seatNum)) {
       showToast(
@@ -2428,6 +2513,39 @@ const downloadTicketPdf = async () => {
       }
       setSelectedSeats((prev) => [...prev, seatNum].sort((a, b) => a - b));
     }
+  };
+
+  // Whole-car booking (13 Dec 2026): leave whole-car mode and restore
+  // the group size the passenger searched with.
+  const exitWholeCar = () => {
+    setWholeCar(false);
+    setSelectedSeats([]);
+    if (prevGroupSizeRef.current) {
+      setSearchQuery((prev) => ({
+        ...prev,
+        passengersCount: prevGroupSizeRef.current,
+      }));
+      prevGroupSizeRef.current = null;
+    }
+  };
+
+  // Whole-car booking (13 Dec 2026): select every seat of the vehicle
+  // at once. Only offered when every seat on this segment is free and
+  // the vehicle has at most 12 seats (the booking rules cap a booking
+  // at 12 seats). The fare is the normal per-seat fare times the seat
+  // count — no special whole-car price exists in the code yet.
+  const toggleWholeCar = () => {
+    if (!selectedTrip || lockingSeats) return;
+    if (wholeCar) {
+      exitWholeCar();
+      return;
+    }
+    const capacity = selectedTrip.totalCapacity || 0;
+    if (capacity <= 0 || capacity > 12) return;
+    prevGroupSizeRef.current = searchQuery.passengersCount;
+    setWholeCar(true);
+    setSelectedSeats(Array.from({ length: capacity }, (_, i) => i + 1));
+    setSearchQuery((prev) => ({ ...prev, passengersCount: capacity }));
   };
 
   // Lock Seats and Proceed to Checkout
@@ -2462,6 +2580,7 @@ const downloadTicketPdf = async () => {
       toStop.sequence,
       bookings,
       effectiveSeatLocks,
+      selectedTrip.blockedSeats || [],
     );
     const collision = selectedSeats.some((s) => occupied.includes(s));
     if (collision) {
@@ -2979,11 +3098,6 @@ const downloadTicketPdf = async () => {
   // Support Center: tickets live in Firestore (see the cloud write-through effect).
   const handleSupportSubmit = (event) => {
     event.preventDefault();
-    if (!currentUser) {
-      openAuth("login");
-      showToast("Please log in to contact support.", "info");
-      return;
-    }
     const subject = supportForm.subject.trim();
     const description = supportForm.description.trim();
     if (!subject || !description) {
@@ -2992,15 +3106,15 @@ const downloadTicketPdf = async () => {
     }
     const ticket = {
       id: "CS-HELP-" + Date.now().toString().slice(-8),
-      userId: currentUser.id,
+      userId: currentUser?.id || "guest",
       userName:
-        currentUser.fullName || currentUser.businessName || "ConfirmSeats user",
-      userEmail: currentUser.email || "",
-      userPhone: currentUser.phone || "",
+        currentUser?.fullName || currentUser?.businessName || supportForm.guestName?.trim() || "Guest",
+      userEmail: currentUser?.email || "",
+      userPhone: currentUser?.phone || supportForm.guestPhone?.trim() || "",
       userRole:
-        currentUser.role === "OPERATOR"
+        currentUser?.role === "OPERATOR"
           ? "OPERATOR"
-          : currentUser.email?.toLowerCase() === ADMIN_EMAIL
+          : currentUser?.email?.toLowerCase() === ADMIN_EMAIL
             ? "ADMIN"
             : "PASSENGER",
       category: supportForm.category,
@@ -3072,7 +3186,7 @@ const downloadTicketPdf = async () => {
     }
     const incident = {
       id: "CS-SOS-" + Date.now().toString().slice(-8),
-      userId: currentUser.id,
+      userId: currentUser?.id || "guest",
       userName:
         currentUser.fullName || currentUser.businessName || "ConfirmSeats user",
       userPhone: currentUser.phone || "",
@@ -4155,53 +4269,20 @@ const downloadTicketPdf = async () => {
                   setCurrentRole("OPERATOR");
                   setCurrentView("OPERATOR_DASH");
                 }}
-                className={`nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+                className={`nav-link min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
               >
                 <i className="fa-solid fa-gauge mr-1.5"></i> Dashboard
               </button>
             )}
-            {isOperatorAccount && (
-              <span className="relative">
-                <button
-                  onClick={() => setToolsOpen((v) => !v)}
-                  className="nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
-                >
-                  <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> Tools ▾
-                </button>
-                {toolsOpen && (
-                  <span className="absolute left-0 top-full mt-2 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 z-50 flex flex-col text-left">
-                    {[
-                      ["Add staff", () => { const name = window.prompt("Staff name"); if (!name) return; const phone = window.prompt("Staff phone") || ""; const role = window.prompt("Role (Manager / Conductor / Driver)", "Conductor") || "Staff"; const key = `cs-staff-${currentUser?.id}`; const list = JSON.parse(localStorage.getItem(key) || "[]"); list.push({ name, phone, role }); localStorage.setItem(key, JSON.stringify(list)); showToast(`Staff added: ${name}`, "success"); }],
-                      ["View staff", () => { const list = JSON.parse(localStorage.getItem(`cs-staff-${currentUser?.id}`) || "[]"); window.alert(list.length ? list.map((x) => `${x.name} · ${x.role} · ${x.phone}`).join("\n") : "No staff added yet."); }],
-                      ["Add expense", () => { const label = window.prompt("Expense (Diesel / Toll / Driver)"); if (!label) return; const amount = Number(window.prompt("Amount (₹)") || 0); if (!amount) return; const key = `cs-expenses-${currentUser?.id}`; const list = JSON.parse(localStorage.getItem(key) || "[]"); list.push({ label, amount, date: new Date().toISOString().slice(0,10) }); localStorage.setItem(key, JSON.stringify(list)); showToast(`Expense saved: ${label} ₹${amount}`, "success"); }],
-                      ["View expenses", () => { const list = JSON.parse(localStorage.getItem(`cs-expenses-${currentUser?.id}`) || "[]"); window.alert(list.length ? list.map((x) => `${x.date} · ${x.label} · ₹${x.amount}`).join("\n") : "No expenses yet."); }],
-                      ["Coupon", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date} (Waitlist: ${t.waitlistCount || 0})`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const code = window.prompt("Coupon code", trip.couponCode || "REGULAR50"); if (code === null) return; const off = window.prompt("Discount amount (₹)", String(trip.couponDiscount || 50)); if (off === null) return; try { await updateDoc(doc(db, "trips", trip.id), { couponCode: code.toUpperCase(), couponDiscount: Number(off) || 0 }); showToast("Coupon saved.", "success"); } catch { showToast("Could not save coupon.", "error"); } }],
-                      ["Payout statement", () => { const mine = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED"); const expenses = JSON.parse(localStorage.getItem(`cs-expenses-${currentUser?.id}`) || "[]"); const totalExp = expenses.reduce((a, x) => a + x.amount, 0); const earned = mine.reduce((a, b) => a + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0); const rows = [["Payout statement"],["Operator", currentUser?.businessName || currentUser?.fullName || ""],["Date", new Date().toISOString().slice(0,10)],[""],["Booking","Advance","Balance","Collected"], ...mine.map((b) => [b.id, b.advancePaid || 0, b.balanceDue || 0, b.operatorReportedCollected || b.cashCollected ? "Yes" : "No"]), [""],["Total earnings", earned],["Total expenses", totalExp],["Net", earned - totalExp]]; const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payout-statement.csv"; a.click(); URL.revokeObjectURL(a.href); }],
-                      ["Message passengers", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date}`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || ""); if (msg === null) return; try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); } catch { showToast("Could not send message.", "error"); } }],
-                      ["Earnings & Manifest", () => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); }],
-                    ].map(([label, action]) => (
-                      <button key={label} type="button" onClick={() => { setToolsOpen(false); action(); }} className="text-left px-3 py-2 rounded-lg hover:bg-[#EAF4FF] hover:text-[#008CFF] text-sm font-semibold text-slate-700">
-                        {label}
-                      </button>
-                    ))}
-                  </span>
-                )}
-              </span>
-            )}
             <button
               onClick={() => setCurrentView("SOS")}
-              className={`lg:min-w-[132px] text-center px-3 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
+              className={`min-w-[132px] text-center px-3 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
             >
               <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
             </button>
             <button
-              onClick={() => {
-                if (!currentUser) {
-                  openAuth("login");
-                  showToast("Please log in to contact support.", "info");
-                } else setCurrentView("SUPPORT");
-              }}
-              className={`nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "SUPPORT" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              onClick={() => setCurrentView("SUPPORT")}
+              className={`nav-link min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "SUPPORT" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-circle-question mr-1.5"></i> {t("nav.help")}
             </button>
@@ -4304,7 +4385,7 @@ const downloadTicketPdf = async () => {
           </div>
 
           {/* Language toggle (EN / हिंदी) — passenger screens */}
-          <div className="hidden lg:flex items-center bg-slate-100 border border-slate-200 rounded-full p-1 shrink-0">
+          <div className="hidden md:flex items-center bg-slate-100 border border-slate-200 rounded-full p-1 shrink-0">
             <button
               onClick={() => setLanguage("EN")}
               className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "EN" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
@@ -4427,10 +4508,7 @@ const downloadTicketPdf = async () => {
               </button>
               <button
                 onClick={() => {
-                  if (!currentUser) {
-                    openAuth("login");
-                    showToast("Please log in to contact support.", "info");
-                  } else setCurrentView("SUPPORT");
+                  setCurrentView("SUPPORT");
                   setMobileMenuOpen(false);
                 }}
                 className={`text-left py-3 border-b border-slate-100 hover:text-teal-300 transition-colors ${currentView === "SUPPORT" ? "text-brand-teal" : ""}`}
@@ -5449,24 +5527,11 @@ const downloadTicketPdf = async () => {
 
                         <div>
                           <h4 className="text-lg font-extrabold text-brand-navy flex items-center">
-                            <button type="button" onClick={() => setPublicOperator(trip)} className="hover:text-[#008CFF] hover:underline text-left" title="View operator profile">
-                              {trip.operatorName}
-                            </button>
+                            {trip.operatorName}
                           </h4>
                           <p className="text-xs text-slate-500">
                             {trip.vehicleModel}
                           </p>
-                          {trip.couponCode && (
-                            <span className="inline-block mt-1 text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
-                              Coupon {trip.couponCode}: ₹{trip.couponDiscount || 0} off
-                            </span>
-                          )}
-                          <button type="button" className="block mt-1 text-xs font-bold text-[#008CFF] hover:underline" onClick={async () => {
-                            try { await updateDoc(doc(db, "trips", trip.id), { waitlistCount: (trip.waitlistCount || 0) + 1 }); showToast("Added to waitlist. Operator will see demand.", "success"); }
-                            catch { showToast("Please sign in to join waitlist.", "info"); }
-                          }}>
-                            Join waitlist{trip.waitlistCount ? ` (${trip.waitlistCount} waiting)` : ""}
-                          </button>
                         </div>
 
                         {/* Departure - Arrival Visualizer */}
@@ -5681,6 +5746,7 @@ const downloadTicketPdf = async () => {
                           toStop.sequence,
                           bookings,
                           effectiveSeatLocks,
+                          selectedTrip.blockedSeats || [],
                         ).includes(seatNum);
                         const isSelected = selectedSeats.includes(seatNum);
 
@@ -5829,6 +5895,69 @@ const downloadTicketPdf = async () => {
                 </div>
                   </>
                 )}
+
+                {/* Whole-car booking (13 Dec 2026): one tap takes every
+                    seat of the vehicle. Only when all seats on this
+                    segment are free and the vehicle has at most 12 seats
+                    (the booking rules cap a booking at 12 seats). */}
+                {(() => {
+                  const capacity = selectedTrip.totalCapacity || 0;
+                  const occupiedOnSegment = getOccupiedSeatsForSegment(
+                    selectedTrip.id,
+                    fromStop.sequence,
+                    toStop.sequence,
+                    bookings,
+                    effectiveSeatLocks,
+                    selectedTrip.blockedSeats || [],
+                  );
+                  const wholeCarAvailable =
+                    capacity > 0 &&
+                    capacity <= 12 &&
+                    occupiedOnSegment.length === 0;
+                  if (!wholeCarAvailable && !wholeCar) {
+                    return capacity > 12 ? (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
+                        {t("wholeCar.tooBig")}
+                      </div>
+                    ) : null;
+                  }
+                  return (
+                    <div className="rounded-xl border border-[#008CFF]/30 bg-[#EAF4FF] p-4 space-y-2">
+                      <div className="font-extrabold text-sm text-brand-navy flex items-center gap-2">
+                        <i className="fa-solid fa-car-side text-brand-teal"></i>
+                        <span>{t("wholeCar.title")}</span>
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        {t("wholeCar.desc").replace("{seats}", capacity)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={toggleWholeCar}
+                        disabled={!currentUser}
+                        className={`w-full py-2.5 px-4 rounded-xl font-bold text-xs transition-colors ${
+                          wholeCar
+                            ? "bg-white border border-[#008CFF] text-[#008CFF]"
+                            : "bg-[#008CFF] hover:bg-[#0072E6] text-white"
+                        } disabled:opacity-60`}
+                      >
+                        {wholeCar
+                          ? t("wholeCar.back")
+                          : t("wholeCar.select").replace(
+                              "{fare}",
+                              selectedTrip.farePerPassenger * capacity,
+                            )}
+                      </button>
+                      {wholeCar && (
+                        <p className="text-xs font-bold text-[#008CFF]">
+                          {t("wholeCar.selected").replace(
+                            "{seats}",
+                            capacity,
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Accurate Fare Matrix Breakdown */}
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 text-xs">
@@ -6369,52 +6498,7 @@ const downloadTicketPdf = async () => {
         )}
 
         {/* QR boarding scanner (Phase 5): operator manifest → Scan ticket. */}
-        {publicOperator && (() => {
-        const opTrips = trips.filter((t) => t.operatorId === publicOperator.operatorId);
-        const opVehicles = vehicles.filter((v) => v.operatorId === publicOperator.operatorId);
-        const ratings = tripRatings.filter((r) => opTrips.some((t) => t.id === r.tripId) && Number.isInteger(r.stars));
-        const avg = ratings.length ? (ratings.reduce((a, r) => a + r.stars, 0) / ratings.length).toFixed(1) : null;
-        return (
-          <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setPublicOperator(null)}>
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="text-xl font-extrabold text-brand-navy">{publicOperator.operatorName}</h3>
-                  <p className="text-xs text-slate-500">Verified operator on ConfirmSeats</p>
-                </div>
-                <button type="button" onClick={() => setPublicOperator(null)} className="text-slate-400 hover:text-slate-700 text-lg" aria-label="Close">✕</button>
-              </div>
-              <div className="grid grid-cols-3 gap-3 text-center">
-                <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
-                  <div className="font-extrabold text-brand-navy">{avg ? `★ ${avg}` : "New"}</div>
-                  <div className="text-[11px] font-bold text-slate-500">{ratings.length} ratings</div>
-                </div>
-                <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
-                  <div className="font-extrabold text-brand-navy">{opVehicles.length}</div>
-                  <div className="text-[11px] font-bold text-slate-500">Vehicles</div>
-                </div>
-                <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
-                  <div className="font-extrabold text-brand-navy">{opTrips.filter((t) => t.status === "COMPLETED").length}</div>
-                  <div className="text-[11px] font-bold text-slate-500">Trips done</div>
-                </div>
-              </div>
-              {opVehicles.length > 0 && (
-                <div className="text-sm text-slate-700 space-y-1">
-                  <div className="font-bold text-slate-800">Vehicles</div>
-                  {opVehicles.map((v) => (
-                    <div key={v.id} className="flex justify-between bg-slate-50 rounded-lg px-3 py-2 text-xs">
-                      <span className="font-semibold">{v.model || v.category || "Bus"}</span>
-                      <span className="font-mono">{v.regNo}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <p className="text-xs text-slate-500">Only ₹20 advance online, balance paid to the operator at boarding.</p>
-            </div>
-          </div>
-        );
-      })()}
-      {showBoardingScanner && currentUser?.role === "OPERATOR" && (
+        {showBoardingScanner && currentUser?.role === "OPERATOR" && (
           <BoardingScanner
             trips={trips.filter((tr) => tr.operatorId === currentUser.id)}
             bookings={bookings.filter((b) => b.operatorId === currentUser.id)}
@@ -6632,7 +6716,7 @@ const downloadTicketPdf = async () => {
         )}
 
         {/* PROFILE VIEW */}
-        {currentView === "SUPPORT" && currentUser && (
+        {currentView === "SUPPORT" && (
           <section className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
             <div className="bg-slate-900 text-white rounded-2xl p-6 sm:p-8">
               <div className="flex items-center gap-3">
@@ -6661,6 +6745,23 @@ const downloadTicketPdf = async () => {
                 <h2 className="font-extrabold text-brand-navy text-lg">
                   Create a support request
                 </h2>
+                {!currentUser && (
+                  <>
+                    <input
+                      value={supportForm.guestName || ""}
+                      onChange={(e) => setSupportForm((p) => ({ ...p, guestName: e.target.value }))}
+                      placeholder="Your name"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
+                    />
+                    <input
+                      value={supportForm.guestPhone || ""}
+                      onChange={(e) => setSupportForm((p) => ({ ...p, guestPhone: e.target.value }))}
+                      placeholder="Phone number"
+                      inputMode="tel"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
+                    />
+                  </>
+                )}
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-1">
                     Problem type
@@ -6774,13 +6875,13 @@ const downloadTicketPdf = async () => {
                   </h2>
                   <span className="text-xs text-slate-500">
                     {
-                      supportTickets.filter((t) => t.userId === currentUser.id)
+                      supportTickets.filter((t) => t.userId === currentUser?.id)
                         .length
                     }{" "}
                     total
                   </span>
                 </div>
-                {supportTickets.filter((t) => t.userId === currentUser.id)
+                {supportTickets.filter((t) => t.userId === currentUser?.id)
                   .length === 0 ? (
                   <div className="text-center py-10 text-slate-500">
                     <i className="fa-regular fa-message text-3xl mb-3"></i>
@@ -6793,7 +6894,7 @@ const downloadTicketPdf = async () => {
                 ) : (
                   <div className="space-y-3">
                     {supportTickets
-                      .filter((t) => t.userId === currentUser.id)
+                      .filter((t) => t.userId === currentUser?.id)
                       .map((t) => (
                         <article
                           key={t.id}
@@ -7159,6 +7260,18 @@ const downloadTicketPdf = async () => {
                       (s) => s.id === bkg.destinationId,
                     );
                     const trip = trips.find((t) => t.id === bkg.tripId);
+                    const vehicle = vehicles.find(
+                      (v) => v.id === trip?.vehicleId,
+                    );
+                    // The trip was cancelled by the operator, but the
+                    // booking record may still say CONFIRMED until the
+                    // reconciliation (function or client effect) lands —
+                    // the card shows the trip's truth, not the stale row.
+                    const tripCancelled = trip?.status === "CANCELLED";
+                    const displayStatus =
+                      tripCancelled && bkg.status === "CONFIRMED"
+                        ? "TRIP_CANCELLED"
+                        : bkg.status;
 
                     return (
                       <div
@@ -7172,31 +7285,62 @@ const downloadTicketPdf = async () => {
                             </span>
                             <span
                               className={`text-xs font-bold px-2 py-0.5 rounded uppercase ${
-                                bkg.status === "CONFIRMED"
+                                displayStatus === "CONFIRMED"
                                   ? "bg-emerald-100 text-emerald-800"
-                                  : bkg.status === "PENDING_VERIFICATION"
+                                  : displayStatus === "PENDING_VERIFICATION"
                                     ? "bg-amber-100 text-amber-800"
                                     : "bg-rose-100 text-rose-800"
                               }`}
                             >
-                              {bkg.status === "PENDING_VERIFICATION"
+                              {displayStatus === "PENDING_VERIFICATION"
                                 ? "Payment Pending"
-                                : bkg.status}
+                                : displayStatus === "TRIP_CANCELLED"
+                                  ? "Trip cancelled"
+                                  : displayStatus}
                             </span>
+                            {(bkg.seats || []).length ===
+                              (vehicle?.approvedCapacity || 0) &&
+                              (vehicle?.approvedCapacity || 0) > 1 && (
+                                <span className="text-xs font-bold px-2 py-0.5 rounded bg-sky-100 text-sky-800">
+                                  {t("wholeCar.badge")}
+                                </span>
+                              )}
                           </div>
                           <div className="text-xs text-slate-400">
                             Booked on:{" "}{bkg.bookingTime}
                           </div>
                         </div>
 
-                        {(trip?.operatorMessage || trip?.delayMinutes || trip?.driverName || trip?.status === "CANCELLED") && (
-                          <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-3 text-xs space-y-1">
-                            {trip.status === "CANCELLED" && <div className="font-bold">Trip cancelled{trip.cancelReason ? `: ${trip.cancelReason}` : ""}. Refund will be processed.</div>}
-                            {trip.delayMinutes > 0 && <div className="font-bold">Bus is running {trip.delayMinutes} minutes late.</div>}
-                            {trip.operatorMessage && <div>{trip.operatorMessage}</div>}
-                            {trip.driverName && <div>Driver: {trip.driverName}{trip.driverPhone ? ` · ${trip.driverPhone}` : ""}</div>}
-                          </div>
+                        {/* Trip-status banner + driver & car card
+                            (13 Dec 2026): delay, cancellation, time/fare
+                            changes and operator messages show here the
+                            moment the operator saves them. */}
+                        <TripStatusBanner trip={trip} booking={bkg} t={t} />
+                        {trip?.status !== "CANCELLED" && (
+                          <DriverCarCard
+                            trip={trip}
+                            vehicle={vehicle}
+                            t={t}
+                          />
                         )}
+                        {bkg.status === "CONFIRMED" &&
+                          trip &&
+                          (trip.status === "SCHEDULED" ||
+                            trip.status === "IN_PROGRESS") && (
+                            <div className="space-y-3">
+                              <TripAlertsButton
+                                user={currentUser}
+                                t={t}
+                                showToast={showToast}
+                              />
+                              <ShareTripButton
+                                trip={trip}
+                                user={currentUser}
+                                t={t}
+                                showToast={showToast}
+                              />
+                            </div>
+                          )}
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                           <div>
                             <div className="text-slate-400">{t("bookings.route")}</div>
@@ -7257,10 +7401,14 @@ const downloadTicketPdf = async () => {
                           </div>
                         </div>
 
-                        {/* QR ticket + Track Bus + View Ticket (confirmed only) */}
+                        {/* QR ticket + Track Bus + View Ticket (confirmed only).
+                            When the operator cancelled the trip the ticket
+                            is useless, but Track still shows the status. */}
                         {bkg.status === "CONFIRMED" && (
                           <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center gap-4">
-                            <TicketQR booking={bkg} size={120} t={t} />
+                            {!tripCancelled && (
+                              <TicketQR booking={bkg} size={120} t={t} />
+                            )}
                             <div className="flex flex-col gap-2 w-full sm:w-auto">
                               <button
                                 onClick={() => {
@@ -7273,19 +7421,21 @@ const downloadTicketPdf = async () => {
                                 <i className="fa-solid fa-location-dot"></i>
                                 <span>{t("bookings.track")}</span>
                               </button>
-                              <button
-                                onClick={() => {
-                                  setLatestBooking(bkg);
-                                  setSelectedTrip(
-                                    trips.find((x) => x.id === bkg.tripId) || null,
-                                  );
-                                  setCurrentView("SUCCESS");
-                                }}
-                                className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
-                              >
-                                <i className="fa-solid fa-ticket"></i>
-                                <span>{t("bookings.viewTicket")}</span>
-                              </button>
+                              {!tripCancelled && (
+                                <button
+                                  onClick={() => {
+                                    setLatestBooking(bkg);
+                                    setSelectedTrip(
+                                      trips.find((x) => x.id === bkg.tripId) || null,
+                                    );
+                                    setCurrentView("SUCCESS");
+                                  }}
+                                  className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
+                                >
+                                  <i className="fa-solid fa-ticket"></i>
+                                  <span>{t("bookings.viewTicket")}</span>
+                                </button>
+                              )}
                             </div>
                           </div>
                         )}
@@ -7317,9 +7467,12 @@ const downloadTicketPdf = async () => {
                             </div>
                           ))}
 
-                        {/* Cancellation / Reschedule if confirmed or payment pending */}
-                        {(bkg.status === "CONFIRMED" ||
-                          bkg.status === "PENDING_VERIFICATION") && (
+                        {/* Cancellation / Reschedule if confirmed or payment pending.
+                            Not offered when the operator already cancelled
+                            the trip — the banner above owns that state. */}
+                        {!tripCancelled &&
+                          (bkg.status === "CONFIRMED" ||
+                            bkg.status === "PENDING_VERIFICATION") && (
                           <div className="pt-2 border-t border-slate-100 flex justify-end gap-4">
                             <button
                               type="button"
@@ -7927,6 +8080,11 @@ const downloadTicketPdf = async () => {
                       regNo,
                       category: vehicleForm.category,
                       model: vehicleForm.model.trim(),
+                      // Colour is optional — it shows on the passenger
+                      // driver & car card so they spot the right car.
+                      ...(vehicleForm.colour.trim()
+                        ? { colour: vehicleForm.colour.trim() }
+                        : {}),
                       year,
                       approvedCapacity: capacity,
                       capacity,
@@ -7968,6 +8126,7 @@ const downloadTicketPdf = async () => {
                       regNo: "",
                       category: "AC Seater Coach (2x2)",
                       model: "",
+                      colour: "",
                       year: String(new Date().getFullYear()),
                       capacity: "16",
                       rcOwner: "",
@@ -8146,6 +8305,17 @@ const downloadTicketPdf = async () => {
                         setVehicleForm((p) => ({ ...p, model: e.target.value }))
                       }
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    Colour (optional — shown on the passenger driver card)
+                    <input
+                      value={vehicleForm.colour}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({ ...p, colour: e.target.value }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                      placeholder="e.g. White"
                     />
                   </label>
                   <label className="text-xs font-bold text-slate-600">
@@ -8365,6 +8535,11 @@ const downloadTicketPdf = async () => {
                         vehicle.operatorName ||
                         currentUser.fullName,
                       vehicleModel: vehicle.model || vehicle.category,
+                      // Optional colour snapshot for the passenger driver
+                      // & car card (only on newly published trips).
+                      ...(vehicle.colour
+                        ? { vehicleColour: vehicle.colour }
+                        : {}),
                       regNo: vehicle.regNo,
                       originId: from.id,
                       destinationId: to.id,
@@ -8750,12 +8925,25 @@ const downloadTicketPdf = async () => {
                                               if (time === null) return;
                                               const fare = window.prompt("Base fare (₹)", String(trip.baseFare ?? ""));
                                               if (fare === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { departureTime: time, baseFare: Number(fare) || trip.baseFare }); showToast("Trip updated.", "success"); }
+                                              const newFare = Number(fare) || trip.baseFare;
+                                              const changes = [];
+                                              if (time && time !== trip.departureTime) changes.push(`Departure time changed to ${time}`);
+                                              if (newFare !== trip.baseFare) changes.push(`Base fare changed to ₹${newFare}`);
+                                              // Time/fare changes are surfaced to passengers
+                                              // through trip.lastChange (banner + alerts).
+                                              const patch = { departureTime: time, baseFare: newFare };
+                                              if (changes.length) {
+                                                patch.lastChange = { type: time && time !== trip.departureTime ? "time" : "fare", message: changes.join(" · "), at: serverTimestamp() };
+                                              }
+                                              try { await updateDoc(doc(db, "trips", trip.id), patch); showToast("Trip updated.", "success"); }
                                               catch { showToast("Could not update trip.", "error"); }
                                             }}>Edit time / fare</button>
-                                            
-                                            
-                                            <span className="text-xs text-slate-500">Waitlist: {trip.waitlistCount || 0}</span>
+                                            <button type="button" className="text-xs font-bold text-[#008CFF] hover:underline" onClick={async () => {
+                                              const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || "");
+                                              if (msg === null) return;
+                                              try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); }
+                                              catch { showToast("Could not send message.", "error"); }
+                                            }}>Message passengers</button>
                                             <button type="button" className="text-xs font-bold text-rose-600 hover:underline" onClick={async () => {
                                               const reason = window.prompt("Reason for cancelling this trip (passengers will see it)");
                                               if (!reason) return;
@@ -8900,8 +9088,8 @@ const downloadTicketPdf = async () => {
                   return String(a.id || "").localeCompare(String(b.id || ""));
                 });
                 return (
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4 overflow-hidden">
-                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+                <div className="flex justify-between items-center">
                   <div>
                     <h3 className="text-lg font-bold text-brand-navy">
                       Live Passenger Manifest & On-Board Check-In
@@ -8911,7 +9099,7 @@ const downloadTicketPdf = async () => {
                       balances
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setShowBoardingScanner(true)}
@@ -8922,90 +9110,10 @@ const downloadTicketPdf = async () => {
                       Scan ticket
                     </button>
                     <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded font-mono">
-                      {manifestBookings.filter((b) => b.status === "CONFIRMED").length} passengers
+                      Trip ID: TRIP-301 (Scheduled 06:30 AM)
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const rows = [["Booking","Passenger","Phone","Boarding","Drop","Seats","Advance","Balance"]];
-                        manifestBookings.forEach((b) => rows.push([b.id,b.passengerName||"",b.passengerPhone||"",b.originId||"",b.destinationId||"", (b.seats||[]).join(" "), b.advancePaid||0, b.balanceDue||0]));
-                        const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n");
-                        const a = document.createElement("a");
-                        a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-                        a.download = "manifest.csv"; a.click(); URL.revokeObjectURL(a.href);
-                      }}
-                      className="text-xs font-bold bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg"
-                    >
-                      <i className="fa-solid fa-file-arrow-down mr-1"></i>Excel/CSV
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const lines = manifestBookings.filter((b)=>b.status==="CONFIRMED").map((b)=>`${(b.seats||[]).join(",")} · ${b.passengerName||""} · ${b.originId} → ${b.destinationId} · Bal ₹${b.balanceDue||0}`);
-                        window.open(`https://wa.me/?text=${encodeURIComponent("Passenger list\n"+lines.join("\n"))}`, "_blank");
-                      }}
-                      className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg"
-                    >
-                      <i className="fa-brands fa-whatsapp mr-1"></i>WhatsApp
-                    </button>
                   </div>
                 </div>
-
-                {(() => {
-                  const confirmed = manifestBookings.filter((b) => b.status === "CONFIRMED");
-                  const byStop = {};
-                  confirmed.forEach((b) => {
-                    byStop[b.originId] = byStop[b.originId] || { board: 0, drop: 0 };
-                    byStop[b.destinationId] = byStop[b.destinationId] || { board: 0, drop: 0 };
-                    byStop[b.originId].board += (b.seats || []).length || 1;
-                    byStop[b.destinationId].drop += (b.seats || []).length || 1;
-                  });
-                  const now = new Date();
-                  const sum = (days) => confirmed.filter((b) => {
-                    const t = Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0;
-                    return now - t <= days * 86400000;
-                  }).reduce((acc, b) => acc + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0);
-                  const pending = confirmed.filter((b) => !b.operatorReportedCollected && !b.cashCollected).reduce((a, b) => a + (Number(b.balanceDue) || 0), 0);
-                  return (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                        {[["Today", sum(1)], ["This week", sum(7)], ["This month", sum(30)], ["Balance pending", pending]].map(([label, val]) => (
-                          <div key={label} className="bg-slate-50 border border-slate-200 rounded-xl py-3">
-                            <div className="text-base font-extrabold text-brand-navy">₹{val}</div>
-                            <div className="text-[11px] font-bold text-slate-500">{label}</div>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="flex flex-wrap gap-2 text-xs">
-                        <span className="bg-slate-100 text-slate-700 font-semibold px-2.5 py-1 rounded-full">
-                          Bookings: {confirmed.length} confirmed · {manifestBookings.filter((b) => b.status === "CANCELLED").length} cancelled
-                        </span>
-                        <span className="bg-slate-100 text-slate-700 font-semibold px-2.5 py-1 rounded-full">
-                          Cash pending: ₹{confirmed.filter((b) => b.paymentMode === "CASH" && !b.cashCollected).reduce((a, b) => a + (Number(b.balanceDue) || 0), 0)}
-                        </span>
-                        {vehicles.filter((v) => v.operatorId === currentUser?.id).flatMap((v) =>
-                          [["Permit", v.permitValidUpto], ["Fitness", v.fitnessValidUpto], ["Insurance", v.insuranceValidUpto]]
-                            .filter(([, d]) => d && (new Date(d) - new Date()) / 86400000 <= 30)
-                            .map(([label, d]) => (
-                              <span key={v.id + label} className="bg-rose-50 text-rose-700 font-bold px-2.5 py-1 rounded-full">
-                                {v.regNo} {label} expires {d}
-                              </span>
-                            )),
-                        )}
-                      </div>
-                      {Object.keys(byStop).length > 0 && (
-                        <div className="flex flex-wrap gap-2 text-xs">
-                          <span className="font-bold text-slate-600 py-1">Stop-wise:</span>
-                          {Object.entries(byStop).map(([stop, v]) => (
-                            <span key={stop} className="bg-[#EAF4FF] text-slate-700 font-semibold px-2.5 py-1 rounded-full">
-                              {stop}: {v.board} boarding · {v.drop} dropping
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
 
                 {/* Mobile passenger cards (below sm) — same data as the table, no side-scroll */}
                 <div className="sm:hidden space-y-3">
@@ -9120,19 +9228,6 @@ const downloadTicketPdf = async () => {
                           <span className="text-slate-400 text-xs">
                             ✓ Settled
                           </span>
-                        ) : null}
-                        {bkg.status === "CONFIRMED" && bkg.operatorId === currentUser?.id && !bkg.noShow ? (
-                          <button
-                            onClick={async () => {
-                              try { await updateDoc(doc(db, "bookings", bkg.id), { noShow: true, updatedAt: serverTimestamp() }); showToast("Marked no-show, seat is free.", "success"); }
-                              catch { showToast("Could not mark no-show.", "error"); }
-                            }}
-                            className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-600 text-xs font-bold px-3 py-2 rounded shadow-sm"
-                          >
-                            No-show
-                          </button>
-                        ) : bkg.noShow ? (
-                          <span className="bg-slate-200 text-slate-600 font-bold px-2 py-0.5 rounded text-xs">No-show</span>
                         ) : null}
                         {bkg.checkedIn && bkg.status === "CONFIRMED" ? (
                           <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded text-xs">
@@ -10321,10 +10416,7 @@ const downloadTicketPdf = async () => {
           <span>My Bookings</span>
         </button>
         <button
-          onClick={() => {
-            if (!currentUser) openAuth("login");
-            else setCurrentView("SUPPORT");
-          }}
+          onClick={() => setCurrentView("SUPPORT")}
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SUPPORT" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-headset text-base mb-0.5"></i>
@@ -10347,6 +10439,18 @@ const downloadTicketPdf = async () => {
           <span>Profile</span>
         </button>
       </nav>
+      )}
+
+      {/* Floating Help & Support pill (Razorpay-style) */}
+      {currentView !== "SUPPORT" && (
+        <button
+          type="button"
+          onClick={() => setCurrentView("SUPPORT")}
+          className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-40 flex items-center gap-2 rounded-full bg-[#1E3A5F] text-white text-sm font-bold px-5 py-3 shadow-xl shadow-slate-900/30 hover:bg-[#16294A] transition-colors"
+        >
+          <i className="fa-solid fa-headset"></i>
+          Help &amp; Support
+        </button>
       )}
 
       {/* Floating trip SOS quick action appears only while a relevant trip is in progress. */}

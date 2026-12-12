@@ -182,6 +182,51 @@ export const STRINGS = {
     "bookings.refund": "Refund:",
     "bookings.track": "Track Bus",
     "bookings.viewTicket": "View Ticket",
+    "tripBanner.cancelledTitle": "Trip cancelled",
+    "tripBanner.refundFull":
+      "Your advance of ₹{amount} will be refunded in full to your original payment method within 7 working days.",
+    "tripBanner.refundNone": "No payment had been taken for this booking.",
+    "tripBanner.refundInitiated": "Refund initiated",
+    "tripBanner.refundProcessed": "Refund processed",
+    "tripBanner.delayTitle": "Running {minutes} min late",
+    "tripBanner.delayNewTime": "New expected departure: {time}",
+    "tripBanner.updateFromOperator": "Update from operator",
+    "tripBanner.changeTitle": "Trip updated",
+    "driverCard.title": "Your driver & car",
+    "driverCard.driverLabel": "Driver",
+    "driverCard.call": "Call driver",
+    "driverCard.plate": "Number plate",
+    "driverCard.model": "Model",
+    "driverCard.colour": "Colour",
+    "driverCard.category": "Vehicle",
+    "driverCard.matchPlate": "Match the number plate before boarding.",
+    "alerts.enable": "Get trip alerts",
+    "alerts.enabling": "Turning on…",
+    "alerts.enabled": "Trip alerts on",
+    "alerts.note":
+      "Delay, cancellation and driver updates will reach you even when the app is closed.",
+    "alerts.error":
+      "Could not turn on alerts. Allow notifications and try again.",
+    "alerts.needKey":
+      "Push alerts need a Web Push key from the Firebase console — ask the app owner to add it.",
+    "shareTrip.share": "Share live trip",
+    "shareTrip.copy": "Copy link",
+    "shareTrip.stop": "Stop sharing",
+    "shareTrip.copied":
+      "Live trip link copied — family can watch without signing in.",
+    "shareTrip.note":
+      "Anyone with this link can see this trip's live position until the trip day ends.",
+    "shareTrip.stopped": "Live sharing stopped.",
+    "shareTrip.error": "Could not share this trip right now.",
+    "wholeCar.title": "Book the whole car",
+    "wholeCar.desc":
+      "Travelling with family? Take all {seats} seats in one booking — no seat picking needed.",
+    "wholeCar.select": "Book whole car — ₹{fare} total",
+    "wholeCar.selected": "Whole car selected — all {seats} seats",
+    "wholeCar.back": "Choose seats instead",
+    "wholeCar.badge": "Whole car",
+    "wholeCar.tooBig":
+      "Whole-car booking is available for cars with up to 12 seats.",
     "track.title": "Track Your Bus — Live",
     "track.demo":
       "DEMO — live GPS pending. The bus position below is simulated along the expressway until the operator's live GPS is connected.",
@@ -490,6 +535,51 @@ export const STRINGS = {
     "bookings.refund": "रिफंड:",
     "bookings.track": "बस ट्रैक करें",
     "bookings.viewTicket": "टिकट देखें",
+    "tripBanner.cancelledTitle": "यात्रा रद्द हो गई",
+    "tripBanner.refundFull":
+      "आपका ₹{amount} अग्रिम पूरा का पूरा आपके उसी भुगतान तरीके से 7 कार्य दिवसों के भीतर वापस मिलेगा।",
+    "tripBanner.refundNone": "इस बुकिंग के लिए कोई भुगतान नहीं लिया गया था।",
+    "tripBanner.refundInitiated": "रिफंड शुरू हो गया",
+    "tripBanner.refundProcessed": "रिफंड हो गया",
+    "tripBanner.delayTitle": "{minutes} मिनट देर से चल रही है",
+    "tripBanner.delayNewTime": "नया अनुमानित प्रस्थान: {time}",
+    "tripBanner.updateFromOperator": "ऑपरेटर का अपडेट",
+    "tripBanner.changeTitle": "यात्रा में बदलाव",
+    "driverCard.title": "आपके ड्राइवर और गाड़ी",
+    "driverCard.driverLabel": "ड्राइवर",
+    "driverCard.call": "ड्राइवर को कॉल करें",
+    "driverCard.plate": "नंबर प्लेट",
+    "driverCard.model": "मॉडल",
+    "driverCard.colour": "रंग",
+    "driverCard.category": "गाड़ी",
+    "driverCard.matchPlate": "चढ़ने से पहले नंबर प्लेट ज़रूर मिलाएं।",
+    "alerts.enable": "यात्रा अलर्ट पाएं",
+    "alerts.enabling": "चालू हो रहा है…",
+    "alerts.enabled": "यात्रा अलर्ट चालू हैं",
+    "alerts.note":
+      "देरी, रद्द होने और ड्राइवर की खबरें ऐप बंद होने पर भी आप तक पहुंचेंगी।",
+    "alerts.error":
+      "अलर्ट चालू नहीं हो सके। नोटिफिकेशन की अनुमति देकर फिर कोशिश करें।",
+    "alerts.needKey":
+      "पुश अलर्ट के लिए Firebase console से Web Push key चाहिए — ऐप मालिक से कहें कि वह इसे जोड़ें।",
+    "shareTrip.share": "लाइव यात्रा शेयर करें",
+    "shareTrip.copy": "लिंक कॉपी करें",
+    "shareTrip.stop": "शेयरिंग रोकें",
+    "shareTrip.copied":
+      "लाइव यात्रा लिंक कॉपी हो गया — परिवार बिना लॉगिन के देख सकता है।",
+    "shareTrip.note":
+      "इस लिंक वाला कोई भी व्यक्ति यात्रा के दिन के अंत तक इस गाड़ी की लाइव स्थिति देख सकता है।",
+    "shareTrip.stopped": "लाइव शेयरिंग रोक दी गई।",
+    "shareTrip.error": "यह यात्रा अभी शेयर नहीं हो सकी।",
+    "wholeCar.title": "पूरी गाड़ी बुक करें",
+    "wholeCar.desc":
+      "परिवार के साथ यात्रा है? सभी {seats} सीटें एक ही बुकिंग में लें — सीट चुनने की ज़रूरत नहीं।",
+    "wholeCar.select": "पूरी गाड़ी बुक करें — कुल ₹{fare}",
+    "wholeCar.selected": "पूरी गाड़ी चुनी गई — सभी {seats} सीटें",
+    "wholeCar.back": "इसके बजाय सीटें चुनें",
+    "wholeCar.badge": "पूरी गाड़ी",
+    "wholeCar.tooBig":
+      "पूरी गाड़ी की बुकिंग 12 सीटों तक की गाड़ियों के लिए है।",
     "track.title": "अपनी बस लाइव ट्रैक करें",
     "track.demo":
       "डेमो — लाइव GPS अभी बाकी है। नीचे बस की स्थिति एक्सप्रेसवे पर सिम्युलेटेड है, जब तक ऑपरेटर का लाइव GPS नहीं जुड़ता।",
