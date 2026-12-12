@@ -37,14 +37,34 @@ export default function ShareTripButton({ trip, user, t, showToast }) {
 
   if (!trip || !user) return null;
 
+  // Native share sheet first on phones: iOS Safari can block clipboard
+  // writes, and the sheet opens WhatsApp directly. Clipboard is the
+  // fallback; if that fails too, show the link for a manual copy instead
+  // of failing silently. A dismissed sheet (AbortError) is not an error.
   const copyLink = async (link) => {
+    if (
+      typeof navigator !== "undefined" &&
+      typeof navigator.share === "function"
+    ) {
+      try {
+        await navigator.share({
+          title: "ConfirmSeats — live trip",
+          text: t("shareTrip.note"),
+          url: link,
+        });
+        showToast(t("shareTrip.shared"), "success");
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
     try {
       await navigator.clipboard.writeText(link);
       showToast(t("shareTrip.copied"), "success");
     } catch {
-      // Clipboard blocked (older browsers): show the link so the user can
-      // copy it by hand instead of failing silently.
-      window.prompt("Copy your live trip link:", link);
+      // Clipboard blocked (older browsers / iOS Safari): show the link
+      // so the user can copy it by hand instead of failing silently.
+      window.prompt(t("shareTrip.copyManually"), link);
     }
   };
 
