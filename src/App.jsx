@@ -9982,7 +9982,7 @@ const downloadTicketPdf = async () => {
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "PROFILE" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-sliders text-base mb-0.5"></i>
-          <span>Portal</span>
+          <span>Profile</span>
         </button>
       </nav>
       ) : (
