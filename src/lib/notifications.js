@@ -7,10 +7,16 @@
 // token is stored on their own fcmTokens doc and the Cloud Function
 // (src/functions/notifications.js) sends to it when a trip changes.
 //
+// ONE service worker (public/sw.js, scope /) handles BOTH the offline
+// cache and background push. Two workers at the same scope evict each
+// other — only one can be active — so the old separate
+// firebase-messaging-sw.js could never work reliably alongside the
+// app-shell worker and was retired (13 Dec 2026).
+//
 // The Web Push (VAPID) key comes from the Firebase console (Cloud
-// Messaging → Web Push certificates) as VITE_FIREBASE_VAPID_KEY. Until
-// the owner pastes it, enableTripAlerts() throws VAPID_KEY_MISSING and
-// the UI says so — it never fails silently.
+// Messaging → Web Push certificates) as VITE_FIREBASE_VAPID_KEY, with
+// a built-in fallback key (PR #51) when the env var is empty, so
+// enableTripAlerts() no longer fails for a missing key.
 //
 // WHATSAPP (paid, ~₹0.115/message + GST at Meta India rates): handled
 // server-side only, in src/functions/notifications.js, using the Meta
@@ -34,8 +40,11 @@ import { db, firebaseApp } from "./firebase.js";
 
 const SHARE_TTL_AFTER_TRIP_DAY_MS = 24 * 60 * 60 * 1000;
 
-// App-shell service worker (offline cache, public/sw.js). Registered once
-// at startup from main.jsx; safe to call twice.
+// App-shell service worker (offline cache + background push,
+// public/sw.js). Registered once at startup from main.jsx; safe to
+// call twice. The single registration (scope /) replaces any older
+// separate firebase-messaging-sw.js registration on next visit,
+// because both shared the same scope.
 export function registerAppServiceWorker() {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
     return Promise.resolve(null);
@@ -46,6 +55,45 @@ export function registerAppServiceWorker() {
   });
 }
 
+// Where can this browser receive push alerts? iOS web push needs
+// iOS 16.4+ AND the app installed via "Add to Home Screen"; inside
+// WhatsApp/Instagram webviews push cannot work at all. Returns one
+// of: supported | ios-install-needed | ios-too-old | in-app-browser |
+// unsupported. Pure function of the user agent + standalone state.
+export function getPushSupport() {
+  const fallback = { status: "unsupported", isIOS: false, isInstalled: false };
+  if (typeof window === "undefined" || !window.navigator) return fallback;
+  const ua = window.navigator.userAgent || "";
+  const isIOS =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (ua.includes("Macintosh") && (window.navigator.maxTouchPoints || 0) > 1);
+  const isInstalled =
+    (typeof window.matchMedia === "function" &&
+      window.matchMedia("(display-mode: standalone)").matches) ||
+    window.navigator.standalone === true;
+  const base = { isIOS, isInstalled };
+  // In-app webviews (WhatsApp, Instagram, Facebook) cannot do push,
+  // and cannot install the PWA either — say so first.
+  if (/Instagram|FBAN|FBAV|WhatsApp|Line\/|Twitter|Snapchat|TikTok/.test(ua)) {
+    return { ...base, status: "in-app-browser" };
+  }
+  if (isIOS) {
+    const match = ua.match(/OS (\d+)_(\d+)/);
+    const major = match ? parseInt(match[1], 10) : 0;
+    const minor = match ? parseInt(match[2], 10) : 0;
+    if (major < 16 || (major === 16 && minor < 4)) {
+      return { ...base, status: "ios-too-old" };
+    }
+  }
+  if (!("serviceWorker" in navigator) || !("Notification" in window)) {
+    return { ...base, status: "unsupported" };
+  }
+  if (isIOS && !isInstalled) {
+    return { ...base, status: "ios-install-needed" };
+  }
+  return { ...base, status: "supported" };
+}
+
 function vapidKey() {
   const key =
     import.meta.env.VITE_FIREBASE_VAPID_KEY ||
@@ -54,8 +102,10 @@ function vapidKey() {
 }
 
 // Turn on push alerts for one passenger. Resolves with the FCM token.
-// Throws VAPID_KEY_MISSING when the owner has not pasted the Web Push
-// key yet, or a plain Error when permission is denied / unsupported.
+// Throws VAPID_KEY_MISSING when no Web Push key is available, or a
+// plain Error when permission is denied / unsupported. Throws
+// IOS_INSTALL_NEEDED on iPhone when the app is not on the Home Screen
+// yet — iOS web push cannot work from Safari alone.
 export async function enableTripAlerts(user) {
   if (!user?.id) throw new Error("A signed-in user is required.");
   if (typeof window === "undefined" || !("Notification" in window)) {
@@ -63,6 +113,19 @@ export async function enableTripAlerts(user) {
   }
   if (!("serviceWorker" in navigator)) {
     throw new Error("Service workers are not supported by this browser.");
+  }
+  const support = getPushSupport();
+  if (support.status === "ios-install-needed") {
+    const error = new Error(
+      "On iPhone, add ConfirmSeats to your Home Screen first, then turn alerts on.",
+    );
+    error.code = "IOS_INSTALL_NEEDED";
+    throw error;
+  }
+  if (support.status === "in-app-browser") {
+    throw new Error(
+      "Alerts can't be turned on inside WhatsApp or Instagram. Open confirmseats.in in Safari or Chrome.",
+    );
   }
   const key = vapidKey();
   if (!key) {
@@ -77,11 +140,13 @@ export async function enableTripAlerts(user) {
     throw new Error("Notification permission was not granted.");
   }
   const messaging = getMessaging(firebaseApp);
+  // Single service worker (public/sw.js, scope /): it handles both the
+  // offline cache and background push. getRegistration() returns the
+  // registration for this page — the same one main.jsx registers at
+  // startup — so enabling alerts can no longer evict the cache worker.
   const registration =
-    (await navigator.serviceWorker.getRegistration(
-      "/firebase-messaging-sw.js",
-    )) ||
-    (await navigator.serviceWorker.register("/firebase-messaging-sw.js"));
+    (await navigator.serviceWorker.getRegistration()) ||
+    (await navigator.serviceWorker.register("/sw.js"));
   const token = await getToken(messaging, {
     vapidKey: key,
     serviceWorkerRegistration: registration,

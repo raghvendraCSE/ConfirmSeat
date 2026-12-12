@@ -1,8 +1,61 @@
-/* ConfirmSeat service worker — app-shell cache only.
+/* ConfirmSeats service worker — app-shell cache + background push.
+   ONE worker for scope / handles both jobs. Two workers at the same
+   scope evict each other (only one can be active), so a separate
+   firebase-messaging-sw.js could never work reliably alongside this
+   one — alerts with the app closed broke, or the offline cache did.
+
    Same-origin static assets: cache-first (works offline).
    Everything else (Firebase Auth/Firestore, Google APIs, CDNs):
    network only — never served from cache, so login and bookings
    can never break on a stale cached response. */
+
+/* --- Firebase Cloud Messaging: background trip alerts ---------------
+   The importScripts calls are wrapped in try/catch ON PURPOSE: if the
+   Firebase CDN is unreachable, background push is skipped and the
+   offline cache below keeps working exactly as before. A CDN failure
+   can never break the app shell.
+   Firebase web config: same public keys as src/lib/firebase.js —
+   update both if the Firebase project changes. */
+let fcmMessaging = null;
+try {
+  importScripts(
+    "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js",
+  );
+  importScripts(
+    "https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js",
+  );
+  firebase.initializeApp({
+    apiKey: "AIzaSyBGAcOcwWITNDOFhMuWewyhiDfRQcSN2M8",
+    authDomain: "confirmseat-e39a8.firebaseapp.com",
+    projectId: "confirmseat-e39a8",
+    storageBucket: "confirmseat-e39a8.firebasestorage.app",
+    messagingSenderId: "310297372257",
+    appId: "1:310297372257:web:caaed3d3146b58a9faac20",
+    measurementId: "G-NX9RL5JL2Y",
+  });
+  fcmMessaging = firebase.messaging();
+} catch (error) {
+  // Background push unavailable — the offline cache below still works.
+}
+
+if (fcmMessaging) {
+  fcmMessaging.onBackgroundMessage((payload) => {
+    const title = payload.notification?.title || "ConfirmSeats";
+    const body = payload.notification?.body || "Trip update";
+    self.registration.showNotification(title, {
+      body,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      data: payload.data || {},
+    });
+  });
+
+  self.addEventListener("notificationclick", (event) => {
+    event.notification.close();
+    event.waitUntil(clients.openWindow("/"));
+  });
+}
+
 const CACHE = 'confirmseat-shell-v1';
 const SHELL = [
   '/',

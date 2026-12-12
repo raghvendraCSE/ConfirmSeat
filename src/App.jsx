@@ -2274,7 +2274,7 @@ const downloadTicketPdf = async () => {
 
   // Foreground push alerts (13 Dec 2026): while the app is open, an
   // incoming FCM message shows as a toast. Background delivery is
-  // handled by public/firebase-messaging-sw.js.
+  // handled by the same single service worker, public/sw.js.
   useEffect(() => {
     if (!currentUser?.id) return undefined;
     return listenForegroundAlerts((payload) => {
