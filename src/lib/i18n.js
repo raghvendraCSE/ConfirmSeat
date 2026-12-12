@@ -1,4 +1,4 @@
-// ConfirmSeat i18n — English / Hindi strings for the main passenger screens.
+// ConfirmSeats i18n — English / Hindi strings for the main passenger screens.
 // Admin and operator screens stay English (noted in the build report).
 // Usage inside App: const t = (key) => STRINGS[language]?.[key] ?? STRINGS.en[key] ?? key;
 
@@ -33,6 +33,7 @@ export const STRINGS = {
     "search.from": "From",
     "search.to": "To",
     "search.date": "Journey Date",
+    "search.today": "Today",
     "search.passengers": "Passengers (Group Size)",
     "search.solo": "Solo Passenger",
     "search.group": "Passengers (Group)",
@@ -340,6 +341,7 @@ export const STRINGS = {
     "search.from": "कहाँ से",
     "search.to": "कहाँ तक",
     "search.date": "यात्रा की तारीख",
+    "search.today": "आज",
     "search.passengers": "यात्री (समूह का आकार)",
     "search.solo": "अकेला यात्री",
     "search.group": "यात्री (समूह)",
