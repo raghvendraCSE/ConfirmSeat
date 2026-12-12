@@ -159,6 +159,8 @@ export const STRINGS = {
     "success.ticketDownloaded": "Ticket PDF downloaded.",
     "success.ticketDownloadFailed":
       "Ticket PDF could not be made — use Print instead.",
+    "success.ticketOpened":
+      "Ticket opened in a new tab — use your browser's Share or Save option.",
     "success.viewBookings": "View All Bookings",
     "success.trackBus": "Track Your Bus",
     "success.verified": "(VERIFIED)",
@@ -218,6 +220,9 @@ export const STRINGS = {
       "Anyone with this link can see this trip's live position until the trip day ends.",
     "shareTrip.stopped": "Live sharing stopped.",
     "shareTrip.error": "Could not share this trip right now.",
+    "shareTrip.shared":
+      "Live trip shared — family can watch without signing in.",
+    "shareTrip.copyManually": "Copy your live trip link:",
     "wholeCar.title": "Book the whole car",
     "wholeCar.desc":
       "Travelling with family? Take all {seats} seats in one booking — no seat picking needed.",
@@ -512,6 +517,8 @@ export const STRINGS = {
     "success.ticketDownloaded": "टिकट PDF डाउनलोड हो गई।",
     "success.ticketDownloadFailed":
       "टिकट PDF नहीं बन पाई — प्रिंट का इस्तेमाल करें।",
+    "success.ticketOpened":
+      "टिकट नए टैब में खुल गई है — ब्राउज़र के शेयर या सेव विकल्प का इस्तेमाल करें।",
     "success.viewBookings": "सभी बुकिंग देखें",
     "success.trackBus": "अपनी बस ट्रैक करें",
     "success.verified": "(सत्यापित)",
@@ -571,6 +578,9 @@ export const STRINGS = {
       "इस लिंक वाला कोई भी व्यक्ति यात्रा के दिन के अंत तक इस गाड़ी की लाइव स्थिति देख सकता है।",
     "shareTrip.stopped": "लाइव शेयरिंग रोक दी गई।",
     "shareTrip.error": "यह यात्रा अभी शेयर नहीं हो सकी।",
+    "shareTrip.shared":
+      "लाइव यात्रा शेयर हो गई — परिवार बिना लॉगिन के देख सकता है।",
+    "shareTrip.copyManually": "अपनी लाइव यात्रा का लिंक कॉपी करें:",
     "wholeCar.title": "पूरी गाड़ी बुक करें",
     "wholeCar.desc":
       "परिवार के साथ यात्रा है? सभी {seats} सीटें एक ही बुकिंग में लें — सीट चुनने की ज़रूरत नहीं।",
