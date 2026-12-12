@@ -5186,7 +5186,7 @@ const downloadTicketPdf = async () => {
               <label className="block text-xs font-bold text-slate-600 uppercase mb-2 mt-5">
                 {t("search.date")}
               </label>
-              <div className="flex gap-2 overflow-x-auto pb-1">
+              <div className="flex gap-2 overflow-x-auto lg:overflow-visible pb-1">
                 {getQuickDateChips().map((chip) => {
                   const selected = searchQuery.date === chip.value;
                   return (
@@ -5200,7 +5200,7 @@ const downloadTicketPdf = async () => {
                         }))
                       }
                       className={
-                        "w-16 h-[68px] shrink-0 rounded-xl border px-2 flex flex-col items-center justify-center text-center transition-colors " +
+                        "w-16 lg:w-auto lg:flex-1 h-[68px] shrink-0 lg:shrink rounded-xl border px-2 flex flex-col items-center justify-center text-center transition-colors " +
                         (selected
                           ? "bg-blue-600 text-white border-blue-600"
                           : "bg-slate-100 text-brand-navy border-slate-200 hover:bg-slate-200")
@@ -5225,7 +5225,7 @@ const downloadTicketPdf = async () => {
                     a 1px hidden input does not work on iOS/Android.)
                     Keyboard users tab to the input and open the picker
                     with Enter. */}
-                <div className="relative w-16 h-[68px] shrink-0 rounded-xl focus-within:ring-2 focus-within:ring-brand-teal">
+                <div className="relative w-16 lg:w-auto lg:flex-1 h-[68px] shrink-0 lg:shrink rounded-xl focus-within:ring-2 focus-within:ring-brand-teal">
                   <div
                     aria-hidden="true"
                     className="h-full rounded-xl border px-2 flex flex-col items-center justify-center text-center bg-slate-100 text-brand-navy border-slate-200"
