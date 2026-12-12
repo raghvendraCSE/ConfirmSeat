@@ -649,6 +649,12 @@ function App() {
   const [showBoardingScanner, setShowBoardingScanner] = useState(false);
   const [publicOperator, setPublicOperator] = useState(null);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [vehiclesOpen, setVehiclesOpen] = useState(false);
+  const [addTripOpen, setAddTripOpen] = useState(false);
+  const [activationOpen, setActivationOpen] = useState(false);
+  const [manifestOpen, setManifestOpen] = useState(false);
+  const [myTripsOpen, setMyTripsOpen] = useState(false);
+  const [pastTripsOpen, setPastTripsOpen] = useState(false);
   // Keep the live-position doc's passenger list fresh while sharing, so
   // passengers who book after sharing started can still read the bus
   // position (the read rule checks membership in that list).
@@ -7854,16 +7860,27 @@ const downloadTicketPdf = async () => {
                   ? `upi://pay?pa=${encodeURIComponent(adminUpiId)}&pn=${encodeURIComponent("ConfirmSeats")}&am=${ACTIVATION_RECHARGE_RUPEES}&cu=INR`
                   : "";
                 return (
-                  <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                    <div>
-                      <h3 className="font-extrabold text-brand-navy text-base">
-                        {t("activation.manualTitle")}
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-1">
-                        {t("activation.manualNote")}
-                      </p>
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer" onClick={(e) => { e.stopPropagation(); setActivationOpen((v) => !v); }}>
+                      <div>
+                        <h3 className="font-extrabold text-brand-navy text-base">
+                          {t("activation.manualTitle")}
+                        </h3>
+                        <p className="text-xs text-slate-600 mt-1">
+                          {t("activation.manualNote")}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setActivationOpen((v) => !v); }}
+                        className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm"
+                        aria-expanded={activationOpen}
+                      >
+                        <i className="fa-solid fa-qrcode mr-1.5"></i>
+                        Activation QR {activationOpen ? "▴" : "▾"}
+                      </button>
                     </div>
-                    {pending ? (
+                    {activationOpen && (pending ? (
                       <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1">
                         <p className="font-bold">
                           {t("activation.manualPending")}
@@ -7964,7 +7981,7 @@ const downloadTicketPdf = async () => {
                             : t("activation.manualSubmit")}
                         </button>
                       </>
-                    )}
+                    ))}
                   </div>
                 );
               })()}
@@ -8032,17 +8049,29 @@ const downloadTicketPdf = async () => {
               </div>
 
               {/* Multiple-vehicle registration: each submission enters the admin review queue. */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-                <div>
-                  <h3 className="text-lg font-bold text-brand-navy">
-                    <i className="fa-solid fa-van-shuttle text-brand-teal mr-2"></i>
-                    My Vehicles
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Register more than one vehicle under this operator account.
-                    Newly added vehicles remain pending until admin review.
-                  </p>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer" onClick={(e) => { e.stopPropagation(); setVehiclesOpen((v) => !v); }}>
+                  <div>
+                    <h3 className="text-lg font-bold text-brand-navy">
+                      <i className="fa-solid fa-van-shuttle text-brand-teal mr-2"></i>
+                      My Vehicles
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Register more than one vehicle under this operator account.
+                      Newly added vehicles remain pending until admin review.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); setVehiclesOpen((v) => !v); }}
+                    className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm"
+                    aria-expanded={vehiclesOpen}
+                  >
+                    <i className="fa-solid fa-van-shuttle mr-1.5"></i>
+                    My Vehicles {vehiclesOpen ? "▴" : "▾"}
+                  </button>
                 </div>
+                {vehiclesOpen && (<>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {vehicles
                     .filter((v) => v.operatorId === currentUser?.id)
@@ -8521,6 +8550,7 @@ const downloadTicketPdf = async () => {
                     </button>
                   </div>
                 </form>
+                </>)}
               </div>
 
               {/* Publish a trip: only vehicles approved for this operator are selectable */}
@@ -8672,18 +8702,29 @@ const downloadTicketPdf = async () => {
                 const fieldClass =
                   "w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white";
                 return (
-                  <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-                    <div>
-                      <h3 className="text-lg font-bold text-brand-navy">
-                        <i className="fa-solid fa-route text-brand-teal mr-2"></i>
-                        Add Trip / Publish Availability
-                      </h3>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Publish a schedule for customers. Only admin-approved
-                        vehicles can be listed.
-                      </p>
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer" onClick={(e) => { e.stopPropagation(); setAddTripOpen((v) => !v); }}>
+                      <div>
+                        <h3 className="text-lg font-bold text-brand-navy">
+                          <i className="fa-solid fa-route text-brand-teal mr-2"></i>
+                          Add Trip / Publish Availability
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-1">
+                          Publish a schedule for customers. Only admin-approved
+                          vehicles can be listed.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setAddTripOpen((v) => !v); }}
+                        className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm"
+                        aria-expanded={addTripOpen}
+                      >
+                        <i className="fa-solid fa-plus mr-1.5"></i>
+                        Add Trip {addTripOpen ? "▴" : "▾"}
+                      </button>
                     </div>
-                    {myApprovedVehicles.length === 0 ? (
+                    {addTripOpen && (myApprovedVehicles.length === 0 ? (
                       <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900">
                         <strong>No approved vehicle yet.</strong>
                         <p className="mt-1 text-xs">
@@ -8866,8 +8907,18 @@ const downloadTicketPdf = async () => {
                           </button>
                         </div>
                       </form>
-                    )}
+                    ))}
                     <div className="border-t border-slate-100 pt-3 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer sm:cursor-default" onClick={() => setMyTripsOpen((v) => !v)}>
+                        <h3 className="text-lg font-bold text-brand-navy">
+                          <i className="fa-solid fa-route text-brand-teal mr-2"></i>
+                          My Trips
+                        </h3>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setMyTripsOpen((v) => !v); }} className="sm:hidden text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm" aria-expanded={myTripsOpen}>
+                          My Trips {myTripsOpen ? "▴" : "▾"}
+                        </button>
+                      </div>
+                      <div className={myTripsOpen ? "space-y-4" : "hidden sm:block sm:space-y-4"}>
                       {(() => {
                         const operatorTrips = trips.filter(
                           (trip) => trip.operatorId === currentUser?.id,
@@ -8907,9 +8958,21 @@ const downloadTicketPdf = async () => {
                           const hiddenCount = items.length - visibleItems.length;
                           return (
                           <section key={key} id={key === "Upcoming" ? "upcoming-trips" : undefined} className="space-y-2 scroll-mt-24">
-                            <h4 className="text-sm font-bold text-slate-700">
-                              {title} ({items.length})
-                            </h4>
+                            {isPast ? (
+                              <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer" onClick={() => setPastTripsOpen((v) => !v)}>
+                                <h4 className="text-sm font-bold text-slate-700">
+                                  {title} ({items.length})
+                                </h4>
+                                <button type="button" onClick={(e) => { e.stopPropagation(); setPastTripsOpen((v) => !v); }} className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm" aria-expanded={pastTripsOpen}>
+                                  Past Trips {pastTripsOpen ? "▴" : "▾"}
+                                </button>
+                              </div>
+                            ) : (
+                              <h4 className="text-sm font-bold text-slate-700">
+                                {title} ({items.length})
+                              </h4>
+                            )}
+                            {(!isPast || myTripsOpen) && (<>
                             {items.length === 0 ? (
                               <p className="text-xs text-slate-500">No {key.toLowerCase()} trips.</p>
                             ) : (
@@ -8974,7 +9037,7 @@ const downloadTicketPdf = async () => {
                                               baseFare: String(trip.baseFare ?? "50"),
                                               acceptedPaymentMethods: trip.acceptedPaymentMethods || "BOTH",
                                             });
-                                            showToast("Trip copied — just pick a date and publish.", "success");
+                                            setAddTripOpen(true); showToast("Trip copied — just pick a date and publish.", "success");
                                             document.querySelector('input[type="date"]')?.scrollIntoView({ behavior: "smooth" });
                                           }}
                                           className="text-xs font-bold text-[#008CFF] hover:underline"
@@ -9136,6 +9199,7 @@ const downloadTicketPdf = async () => {
                                 )}
                               </div>
                             )}
+                            </>)}
                           </section>
                           );
                         };
@@ -9152,6 +9216,7 @@ const downloadTicketPdf = async () => {
                           </>
                         );
                       })()}
+                      </div>
                     </div>
                   </div>
                 );
@@ -9184,7 +9249,15 @@ const downloadTicketPdf = async () => {
                       balances
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => setManifestOpen((v) => !v)}
+                      className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm"
+                      aria-expanded={manifestOpen}
+                    >
+                      Manifest {manifestOpen ? "▴" : "▾"}
+                    </button>
                     <button
                       type="button"
                       onClick={() => setShowBoardingScanner(true)}
@@ -9223,6 +9296,8 @@ const downloadTicketPdf = async () => {
                     </button>
                   </div>
                 </div>
+
+                {manifestOpen && (<>
 
                 {(() => {
                   const confirmed = manifestBookings.filter((b) => b.status === "CONFIRMED");
@@ -9569,6 +9644,7 @@ const downloadTicketPdf = async () => {
                     confirmed manifests.
                   </span>
                 </div>
+                </>)}
               </div>
                 );
               })()}
@@ -9958,8 +10034,8 @@ const downloadTicketPdf = async () => {
               </div>
 
               {/* Vehicle Verification Queue */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-                <div className="flex justify-between items-center">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4 overflow-hidden">
+                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer" onClick={() => setManifestOpen((v) => !v)}>
                   <div>
                     <h3 className="text-lg font-bold text-brand-navy">
                       Vehicle Fleet Document Verification Queue
