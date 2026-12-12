@@ -4065,7 +4065,7 @@ const downloadTicketPdf = async () => {
     return (
       <div className="min-h-screen flex items-center justify-center bg-brand-surface">
         <div className="text-center">
-          <img src="/logo.png" alt="ConfirmSeats logo" className="w-24 h-24 rounded-3xl mx-auto shadow-lg" /><div className="text-lg font-bold text-brand-navy mt-4">ConfirmSeats</div>
+          <img src="/confirmseats-logo.svg" alt="ConfirmSeats logo" className="w-24 h-24 rounded-3xl mx-auto shadow-lg" /><div className="text-lg font-bold text-brand-navy mt-4">ConfirmSeats</div>
           <p className="mt-2 text-sm text-slate-500">
             Restoring your session...
           </p>
