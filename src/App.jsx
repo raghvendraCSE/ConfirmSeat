@@ -14,6 +14,8 @@ import {
   sendEmailVerification,
   signOut,
   updateProfile,
+  GoogleAuthProvider,
+  signInWithPopup,
 } from "firebase/auth";
 
 import { auth, db, authReady } from "./lib/firebase.js";
@@ -1777,6 +1779,51 @@ function App() {
     } catch (err) {
       console.error("Phone login session setup failed:", err);
       setAuthError(err.message || "Could not finish signing you in.");
+    }
+  };
+
+  // Google sign-in (passenger): Firebase popup shows the verified
+  // ConfirmSeats branding on Google's consent screen. Google accounts are
+  // email-verified, so the shared post-login setup runs directly.
+  const handleGoogleSignIn = async () => {
+    setAuthError("");
+    setAuthBusy(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      const credential = await signInWithPopup(auth, provider);
+      await completeSignIn(
+        credential.user,
+        (credential.user.email || "").toLowerCase(),
+      );
+    } catch (err) {
+      console.error("Google sign-in failed:", err);
+      if (
+        err.code === "auth/popup-closed-by-user" ||
+        err.code === "auth/cancelled-popup-request"
+      ) {
+        setAuthError("Google sign-in was cancelled. Please try again.");
+      } else if (err.code === "auth/popup-blocked") {
+        setAuthError(
+          "Your browser blocked the Google sign-in popup. Allow popups for this site and try again.",
+        );
+      } else if (err.code === "auth/operation-not-allowed") {
+        setAuthError(
+          "Google sign-in is not enabled yet. Please use email or phone OTP login.",
+        );
+      } else if (err.code === "auth/unauthorized-domain") {
+        setAuthError(
+          "This domain is not authorized for Google sign-in yet. Please use email or phone OTP login.",
+        );
+      } else if (err.code === "auth/account-exists-with-different-credential") {
+        setAuthError(
+          "An account with this email already exists with a different sign-in method. Please log in with email and password.",
+        );
+      } else {
+        setAuthError(err.message || "Could not sign in with Google.");
+      }
+    } finally {
+      setAuthBusy(false);
     }
   };
 
@@ -3961,7 +4008,7 @@ const downloadTicketPdf = async () => {
     return (
       <div className="min-h-screen flex items-center justify-center bg-brand-surface">
         <div className="text-center">
-          <div className="text-lg font-bold text-brand-navy">ConfirmSeats</div>
+          <img src="/logo.png" alt="ConfirmSeats logo" className="w-24 h-24 rounded-3xl mx-auto shadow-lg" /><div className="text-lg font-bold text-brand-navy mt-4">ConfirmSeats</div>
           <p className="mt-2 text-sm text-slate-500">
             Restoring your session...
           </p>
@@ -3993,16 +4040,10 @@ const downloadTicketPdf = async () => {
             onClick={() => setCurrentView("HOME")}
             whileTap={{ scale: 0.97 }}
           >
-            <div className="w-10 h-10 rounded-xl bg-[#008CFF] flex items-center justify-center text-white shadow-lg shadow-blue-500/40 group-hover:scale-105 transition-transform">
-              <i className="fa-solid fa-chair text-lg relative">
-                <span className="absolute -bottom-1 -right-1 bg-white text-[#008CFF] rounded-full w-3.5 h-3.5 flex items-center justify-center text-[8px] font-black ring-1 ring-[#BFE0FF]">
-                  ✓
-                </span>
-              </i>
-            </div>
+            <img src="/icons/icon-192.png" alt="ConfirmSeats logo" className="w-10 h-10 rounded-xl shadow-lg shadow-slate-900/20 group-hover:scale-105 transition-transform" />
             <div>
               <div className="font-extrabold text-lg sm:text-xl tracking-tight text-[#0F172A] flex items-center">
-                Confirm<span className="text-brand-teal ml-0.5">Seat</span>
+                Confirm<span className="text-brand-teal ml-0.5">Seats</span>
               </div>
               <div className="text-xs text-slate-500 font-medium -mt-0.5 tracking-wide hidden sm:block">
                 Your Journey. Your Seat. Confirmed.
@@ -4202,13 +4243,7 @@ const downloadTicketPdf = async () => {
                   onClick={() => openAuth("login", "PASSENGER")}
                   className="text-xs font-bold text-slate-700 px-2 py-2 hover:text-[#008CFF]"
                 >
-                  Passenger Login
-                </button>
-                <button
-                  onClick={() => openAuth("login", "OPERATOR")}
-                  className="text-xs font-bold text-[#008CFF] px-2 py-2 hover:text-[#0066CC]"
-                >
-                  Operator Login
+                  Sign in
                 </button>
                 <button
                   onClick={() => openAuth("signup", "PASSENGER")}
@@ -4472,7 +4507,7 @@ const downloadTicketPdf = async () => {
                     className="w-20 h-20 rounded-[1.4rem] shadow-lg shadow-slate-900/20 mb-4"
                   />
                   <div className="text-3xl font-extrabold tracking-tight leading-tight">
-                    Confirm<span className="text-gradient">Seat</span>
+                    Confirm<span className="text-gradient">Seats</span>
                   </div>
                   <p className="font-extrabold text-lg mt-2 leading-snug">
                     Your Journey. Your Seat. Confirmed.
@@ -4631,7 +4666,7 @@ const downloadTicketPdf = async () => {
                           }}
                           className={`py-1.5 rounded-full text-sm font-bold ${authMode === "login" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
                         >
-                          Log in
+                          Sign in
                         </button>
                         <button
                           type="button"
@@ -4810,7 +4845,7 @@ const downloadTicketPdf = async () => {
                     )}
                     {/* Phase 4: phone OTP login — passenger login only
                         (operator login stays email-based). */}
-                    {authMode === "login" && authPurpose === "PASSENGER" && !phoneLoginOpen && (
+                    {(authMode === "login" || authMode === "signup") && authPurpose === "PASSENGER" && !phoneLoginOpen && (
                       <>
                         <div className="flex items-center gap-3 mt-3">
                           <span className="flex-1 h-px bg-slate-200" />
@@ -4819,14 +4854,25 @@ const downloadTicketPdf = async () => {
                         </div>
                         <button
                           type="button"
-                          onClick={() => {
-                            setPhoneLoginOpen(true);
-                            setAuthError("");
-                          }}
-                          className="w-full mt-3 rounded-full border border-slate-300 bg-white hover:border-brand-teal text-slate-700 font-extrabold py-2.5 text-sm"
+                          disabled={authBusy}
+                          onClick={handleGoogleSignIn}
+                          className="w-full mt-4 rounded-xl border border-slate-300 bg-white hover:border-brand-teal disabled:opacity-60 text-slate-700 font-extrabold py-3.5 text-sm flex items-center justify-center gap-2.5"
                         >
-                          Continue with phone OTP
+                          <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>
+                          Continue with Google
                         </button>
+                        {authMode === "login" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPhoneLoginOpen(true);
+                              setAuthError("");
+                            }}
+                            className="w-full mt-3 rounded-xl border border-slate-300 bg-white hover:border-brand-teal text-slate-700 font-extrabold py-3.5 text-sm"
+                          >
+                            Continue with phone OTP
+                          </button>
+                        )}
                       </>
                     )}
                     {authMode === "login" && authPurpose === "PASSENGER" && phoneLoginOpen && (
@@ -9827,7 +9873,7 @@ const downloadTicketPdf = async () => {
                     Boarding or stopping on expressway carriageways,
                     acceleration ramps, or arbitrary kilometre stones is
                     strictly prohibited by UPEIDA and Motor Vehicles Rules. All
-                    Confirm Seats bookings take place exclusively at designated
+                    ConfirmSeats bookings take place exclusively at designated
                     service plazas, toll hubs, and authorized passenger
                     interchange loops.
                   </p>
