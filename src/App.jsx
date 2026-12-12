@@ -1724,10 +1724,14 @@ function App() {
       );
       return;
     }
-    if (authPurpose === "PASSENGER" && role === "OPERATOR_PENDING") {
+    if (authPurpose === "PASSENGER" && role !== "PASSENGER") {
       await signOut(auth);
       setAuthError(
-        "Your account is awaiting operator approval. Choose Operator Login to check access status.",
+        role === "OPERATOR_PENDING"
+          ? "Your account is awaiting operator approval. Choose Operator Login to check access status."
+          : role === "OPERATOR"
+            ? "This is an operator account. Choose Operator Login to sign in."
+            : "Passenger Login is only for passenger accounts.",
       );
       return;
     }
