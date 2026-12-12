@@ -5244,6 +5244,7 @@ const downloadTicketPdf = async () => {
                   </div>
                   <input
                     type="date"
+                    min={new Date().toLocaleDateString("en-CA")}
                     value={searchQuery.date}
                     onChange={(e) =>
                       setSearchQuery((prev) => ({
