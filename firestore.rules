@@ -560,6 +560,7 @@ service cloud.firestore {
           ))
         && request.resource.data.keys().hasOnly([
           'id', 'vehicleId', 'operatorId', 'operatorName', 'vehicleModel', 'regNo',
+          'vehicleColour',
           'originId', 'destinationId', 'departureTime', 'estimatedArrivalTime',
           'date', 'farePerKm', 'baseFare', 'acceptedPaymentMethods', 'status',
           'safetyInspectionCompleted', 'legacyImportedAt', 'legacyImportedBy'
@@ -590,13 +591,22 @@ service cloud.firestore {
             && (!('cancelReason' in request.resource.data) || request.resource.data.cancelReason is string))
           ||
           // Operator trip tools: delay update, seat blocking, driver assign.
+          // (13 Dec 2026) lastChange: a short human-readable notice the
+          // operator's time/fare edit writes, so passengers see WHAT
+          // changed — the banner reads it, the function also writes it.
           (resource.data.status in ['SCHEDULED', 'IN_PROGRESS']
             && request.resource.data.status == resource.data.status
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['delayMinutes', 'blockedSeats', 'driverName', 'driverPhone', 'operatorMessage', 'couponCode', 'couponDiscount', 'waitlistCount', 'departureTime', 'estimatedArrivalTime', 'farePerKm', 'baseFare'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['delayMinutes', 'blockedSeats', 'driverName', 'driverPhone', 'operatorMessage', 'couponCode', 'couponDiscount', 'waitlistCount', 'departureTime', 'estimatedArrivalTime', 'farePerKm', 'baseFare', 'lastChange'])
             && (!('delayMinutes' in request.resource.data) || (request.resource.data.delayMinutes is number && request.resource.data.delayMinutes >= 0 && request.resource.data.delayMinutes <= 720))
             && (!('blockedSeats' in request.resource.data) || request.resource.data.blockedSeats is list)
             && (!('driverName' in request.resource.data) || request.resource.data.driverName is string)
-            && (!('driverPhone' in request.resource.data) || request.resource.data.driverPhone is string))
+            && (!('driverPhone' in request.resource.data) || request.resource.data.driverPhone is string)
+            && (!('lastChange' in request.resource.data)
+              || (request.resource.data.lastChange is map
+                && request.resource.data.lastChange.keys().hasOnly(['type', 'message', 'at'])
+                && request.resource.data.lastChange.type in ['time', 'fare', 'info']
+                && request.resource.data.lastChange.message is string
+                && request.resource.data.lastChange.at is timestamp)))
         );
       allow delete: if false;
     }
@@ -608,6 +618,16 @@ service cloud.firestore {
     // the operator app maintains while sharing). No list — a passenger
     // must know the trip id to read its position.
     match /livePositions/{tripId} {
+      // (13 Dec 2026) Family live-trip sharing: while a non-expired
+      // tripShares doc exists for this trip, anyone with the link may
+      // read the live position — no sign-in. The position is the
+      // vehicle's on a public route (no passenger names, no booking or
+      // payment data live on this doc); the share expires at the end of
+      // the trip day and the passenger can stop it any time. The
+      // exists() check short-circuits so get() is never evaluated on a
+      // missing share doc.
+      allow get: if exists(/databases/$(database)/documents/tripShares/$(tripId))
+        && get(/databases/$(database)/documents/tripShares/$(tripId)).data.expiresAt > request.time;
       allow get: if verifiedUser() && (
         isAdmin()
         || resource.data.operatorId == request.auth.uid
@@ -640,6 +660,50 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Family live-trip sharing (13 Dec 2026). One doc per trip:
+    // tripShares/{tripId} = { tripId, shareId, createdBy, createdAt,
+    // expiresAt }. The doc itself is publicly readable (it carries no
+    // PII — the shareId is the unguessable link component); the live
+    // position read above keys off its existence + expiry. A passenger
+    // creates it from My Bookings; only the creator (or an admin) may
+    // delete it, which stops sharing at once. The rule cannot verify
+    // the creator holds a booking on the trip (rules cannot query), so
+    // creation is limited to the signed-in user's own uid — the client
+    // only offers the button to booked passengers.
+    match /tripShares/{tripId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if verifiedUser()
+        && request.resource.data.tripId == tripId
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.shareId is string
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.keys().hasOnly([
+          'tripId', 'shareId', 'createdBy', 'createdAt', 'expiresAt'
+        ]);
+      allow update: if false;
+      allow delete: if verifiedUser()
+        && (resource.data.createdBy == request.auth.uid || isAdmin());
+    }
+
+    // Passenger push tokens (13 Dec 2026). One doc per user:
+    // fcmTokens/{uid} = { tokens: [...], platform, updatedAt }. Only
+    // the owner may read or write it; the Cloud Function reads it with
+    // the Admin SDK to send trip alerts.
+    match /fcmTokens/{uid} {
+      allow get: if verifiedUser() && request.auth.uid == uid;
+      allow list: if false;
+      allow create, update: if verifiedUser()
+        && request.auth.uid == uid
+        && request.resource.data.tokens is list
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.keys().hasOnly([
+          'tokens', 'platform', 'updatedAt'
+        ]);
+      allow delete: if verifiedUser() && request.auth.uid == uid;
+    }
+
     // v2: RC owner / permit / fitness / insurance numbers are NOT allowed on
     // vehicles/{id} any more (publicly readable); they live in
     // vehicleDocuments/{id}. Old documents that still carry them must be moved
@@ -662,7 +726,7 @@ service cloud.firestore {
         && request.resource.data.id == vehicleId
         && request.resource.data.status == 'PENDING'
         && request.resource.data.keys().hasOnly([
-          'id', 'operatorId', 'operatorName', 'regNo', 'category', 'model', 'year',
+          'id', 'operatorId', 'operatorName', 'regNo', 'category', 'model', 'colour', 'year',
           'approvedCapacity', 'capacity', 'layoutType', 'documents',
           'status', 'rating', 'submittedAt',
           'legacyImportedAt', 'legacyImportedBy'
@@ -685,7 +749,7 @@ service cloud.firestore {
         && resource.data.status == 'PENDING'
         && request.resource.data.operatorId == resource.data.operatorId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'operatorName', 'regNo', 'category', 'model', 'approvedCapacity', 'layoutType'
+          'operatorName', 'regNo', 'category', 'model', 'colour', 'approvedCapacity', 'layoutType'
         ]);
       // v2.5: RC verification write-back from the Cloudflare Worker flow.
       // The Worker cannot write to Firestore, so the app writes the

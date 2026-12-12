@@ -86,6 +86,13 @@ import BoardingScanner from "./components/BoardingScanner.jsx";
 import PhoneLogin from "./components/PhoneLogin.jsx";
 import RescheduleFlow from "./components/RescheduleFlow.jsx";
 import RefundPolicy from "./components/RefundPolicy.jsx";
+// Passenger High-5 (13 Dec 2026): trip-status banner, driver & car card,
+// family live-trip share, trip alerts opt-in.
+import TripStatusBanner from "./components/TripStatusBanner.jsx";
+import DriverCarCard from "./components/DriverCarCard.jsx";
+import ShareTripButton from "./components/ShareTripButton.jsx";
+import TripAlertsButton from "./components/TripAlertsButton.jsx";
+import { listenForegroundAlerts } from "./lib/notifications.js";
 import {
   startLiveSharing,
   stopLiveSharing,
@@ -560,6 +567,7 @@ function App() {
     regNo: "",
     category: "AC Seater Coach (2x2)",
     model: "",
+    colour: "",
     year: String(new Date().getFullYear()),
     capacity: "16",
     rcOwner: "",
@@ -958,6 +966,15 @@ function App() {
   });
   const [selectedTrip, setSelectedTrip] = useState(null);
   const [selectedSeats, setSelectedSeats] = useState([]);
+  // Whole-car booking (13 Dec 2026): when on, every seat of the vehicle
+  // is selected at once; the previous group size is restored on toggle-off.
+  const [wholeCar, setWholeCar] = useState(false);
+  const prevGroupSizeRef = useRef(null);
+  // Operator-cancel reconciliation (13 Dec 2026): bookings already
+  // reconciled once this session, so the effect never retries them.
+  const operatorCancelReconciledRef = useRef(new Set());
+  // Family share deep link (?track=TRIP-…): applied once, when trips load.
+  const sharedLinkHandledRef = useRef(false);
   const [passengerDetails, setPassengerDetails] = useState({
     fullName: "",
     phone: "",
@@ -2191,6 +2208,66 @@ const downloadTicketPdf = async () => {
     }
   }, [currentView]);
 
+  // Operator-cancel reconciliation (13 Dec 2026): when the operator
+  // cancels a trip, a CONFIRMED booking must not stay "Confirmed" with
+  // no refund. The Cloud Function (onTripChanged) does this server-side
+  // when functions deploy; until then the passenger's own session does
+  // it once per booking through the existing cancel path
+  // (cancelBookingWithSeats — allowed by the rules for the booking
+  // owner), refunding the FULL advance (0 for CASH, which paid nothing)
+  // and releasing the seat claims. Failures are silent on purpose: the
+  // function may already have cancelled it, or the trip may have been
+  // cancelled before this session loaded.
+  useEffect(() => {
+    if (!currentUser?.id || !trips?.length || !bookings?.length) return;
+    bookings.forEach((bkg) => {
+      if (bkg.status !== "CONFIRMED") return;
+      if (bkg.passengerId !== currentUser.id) return;
+      if (operatorCancelReconciledRef.current.has(bkg.id)) return;
+      const trip = trips.find((t) => t.id === bkg.tripId);
+      if (!trip || trip.status !== "CANCELLED") return;
+      operatorCancelReconciledRef.current.add(bkg.id);
+      const refundAmt =
+        bkg.paymentMode === "CASH" ? 0 : Math.max(0, bkg.advancePaid || 0);
+      cancelBookingWithSeats(bkg, refundAmt, currentUser).catch(() => {});
+    });
+  }, [trips, bookings, currentUser]);
+
+  // Family live-trip share link (?track=TRIP-…&share=1, 13 Dec 2026):
+  // open the Track Bus view for that trip without signing in. Applied
+  // once, as soon as the public trip list has loaded.
+  useEffect(() => {
+    if (sharedLinkHandledRef.current) return;
+    if (typeof window === "undefined" || !trips?.length) return;
+    let trackId = null;
+    try {
+      trackId = new URLSearchParams(window.location.search).get("track");
+    } catch {
+      trackId = null;
+    }
+    if (!trackId) {
+      sharedLinkHandledRef.current = true;
+      return;
+    }
+    const trip = trips.find((t) => t.id === trackId);
+    if (!trip) return; // trips still loading — retry on the next update
+    sharedLinkHandledRef.current = true;
+    setTrackTrip(trip);
+    setCurrentView("TRACK");
+  }, [trips]);
+
+  // Foreground push alerts (13 Dec 2026): while the app is open, an
+  // incoming FCM message shows as a toast. Background delivery is
+  // handled by public/firebase-messaging-sw.js.
+  useEffect(() => {
+    if (!currentUser?.id) return undefined;
+    return listenForegroundAlerts((payload) => {
+      const title = payload?.notification?.title || "Trip update";
+      const body = payload?.notification?.body || "";
+      showToast(body ? `${title}: ${body}` : title, "info");
+    });
+  }, [currentUser?.id]);
+
   // Active Lock Countdown Timer
   useEffect(() => {
     if (!activeLockTimer || activeLockTimer <= 0) return;
@@ -2305,6 +2382,7 @@ const downloadTicketPdf = async () => {
           toStop.sequence,
           bookings,
           effectiveSeatLocks,
+          t.blockedSeats || [],
         );
         const availableSeatsCount = Math.max(0, capacity - occupied.length);
         const totalTripFare = calculateFare(t, fromStop.id, toStop.id);
@@ -2380,6 +2458,8 @@ const downloadTicketPdf = async () => {
   const startSeatSelection = (tripResult) => {
     setSelectedTrip(tripResult);
     setSelectedSeats([]);
+    setWholeCar(false);
+    prevGroupSizeRef.current = null;
     setActiveLockTimer(null);
     // Phase 4: a fresh search selection is a new booking, not a reschedule.
     setRescheduleMeta(null);
@@ -2401,12 +2481,19 @@ const downloadTicketPdf = async () => {
       );
       return;
     }
+    // Whole-car mode on: tapping any single seat drops back to
+    // choosing seats first (the tap itself does not select).
+    if (wholeCar) {
+      exitWholeCar();
+      return;
+    }
     const occupied = getOccupiedSeatsForSegment(
       selectedTrip.id,
       fromStop.sequence,
       toStop.sequence,
       bookings,
       effectiveSeatLocks,
+      selectedTrip.blockedSeats || [],
     );
     if (occupied.includes(seatNum)) {
       showToast(
@@ -2428,6 +2515,39 @@ const downloadTicketPdf = async () => {
       }
       setSelectedSeats((prev) => [...prev, seatNum].sort((a, b) => a - b));
     }
+  };
+
+  // Whole-car booking (13 Dec 2026): leave whole-car mode and restore
+  // the group size the passenger searched with.
+  const exitWholeCar = () => {
+    setWholeCar(false);
+    setSelectedSeats([]);
+    if (prevGroupSizeRef.current) {
+      setSearchQuery((prev) => ({
+        ...prev,
+        passengersCount: prevGroupSizeRef.current,
+      }));
+      prevGroupSizeRef.current = null;
+    }
+  };
+
+  // Whole-car booking (13 Dec 2026): select every seat of the vehicle
+  // at once. Only offered when every seat on this segment is free and
+  // the vehicle has at most 12 seats (the booking rules cap a booking
+  // at 12 seats). The fare is the normal per-seat fare times the seat
+  // count — no special whole-car price exists in the code yet.
+  const toggleWholeCar = () => {
+    if (!selectedTrip || lockingSeats) return;
+    if (wholeCar) {
+      exitWholeCar();
+      return;
+    }
+    const capacity = selectedTrip.totalCapacity || 0;
+    if (capacity <= 0 || capacity > 12) return;
+    prevGroupSizeRef.current = searchQuery.passengersCount;
+    setWholeCar(true);
+    setSelectedSeats(Array.from({ length: capacity }, (_, i) => i + 1));
+    setSearchQuery((prev) => ({ ...prev, passengersCount: capacity }));
   };
 
   // Lock Seats and Proceed to Checkout
@@ -2462,6 +2582,7 @@ const downloadTicketPdf = async () => {
       toStop.sequence,
       bookings,
       effectiveSeatLocks,
+      selectedTrip.blockedSeats || [],
     );
     const collision = selectedSeats.some((s) => occupied.includes(s));
     if (collision) {
@@ -5681,6 +5802,7 @@ const downloadTicketPdf = async () => {
                           toStop.sequence,
                           bookings,
                           effectiveSeatLocks,
+                          selectedTrip.blockedSeats || [],
                         ).includes(seatNum);
                         const isSelected = selectedSeats.includes(seatNum);
 
@@ -5829,6 +5951,69 @@ const downloadTicketPdf = async () => {
                 </div>
                   </>
                 )}
+
+                {/* Whole-car booking (13 Dec 2026): one tap takes every
+                    seat of the vehicle. Only when all seats on this
+                    segment are free and the vehicle has at most 12 seats
+                    (the booking rules cap a booking at 12 seats). */}
+                {(() => {
+                  const capacity = selectedTrip.totalCapacity || 0;
+                  const occupiedOnSegment = getOccupiedSeatsForSegment(
+                    selectedTrip.id,
+                    fromStop.sequence,
+                    toStop.sequence,
+                    bookings,
+                    effectiveSeatLocks,
+                    selectedTrip.blockedSeats || [],
+                  );
+                  const wholeCarAvailable =
+                    capacity > 0 &&
+                    capacity <= 12 &&
+                    occupiedOnSegment.length === 0;
+                  if (!wholeCarAvailable && !wholeCar) {
+                    return capacity > 12 ? (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
+                        {t("wholeCar.tooBig")}
+                      </div>
+                    ) : null;
+                  }
+                  return (
+                    <div className="rounded-xl border border-[#008CFF]/30 bg-[#EAF4FF] p-4 space-y-2">
+                      <div className="font-extrabold text-sm text-brand-navy flex items-center gap-2">
+                        <i className="fa-solid fa-car-side text-brand-teal"></i>
+                        <span>{t("wholeCar.title")}</span>
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        {t("wholeCar.desc").replace("{seats}", capacity)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={toggleWholeCar}
+                        disabled={!currentUser}
+                        className={`w-full py-2.5 px-4 rounded-xl font-bold text-xs transition-colors ${
+                          wholeCar
+                            ? "bg-white border border-[#008CFF] text-[#008CFF]"
+                            : "bg-[#008CFF] hover:bg-[#0072E6] text-white"
+                        } disabled:opacity-60`}
+                      >
+                        {wholeCar
+                          ? t("wholeCar.back")
+                          : t("wholeCar.select").replace(
+                              "{fare}",
+                              selectedTrip.farePerPassenger * capacity,
+                            )}
+                      </button>
+                      {wholeCar && (
+                        <p className="text-xs font-bold text-[#008CFF]">
+                          {t("wholeCar.selected").replace(
+                            "{seats}",
+                            capacity,
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Accurate Fare Matrix Breakdown */}
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 text-xs">
@@ -7159,6 +7344,18 @@ const downloadTicketPdf = async () => {
                       (s) => s.id === bkg.destinationId,
                     );
                     const trip = trips.find((t) => t.id === bkg.tripId);
+                    const vehicle = vehicles.find(
+                      (v) => v.id === trip?.vehicleId,
+                    );
+                    // The trip was cancelled by the operator, but the
+                    // booking record may still say CONFIRMED until the
+                    // reconciliation (function or client effect) lands —
+                    // the card shows the trip's truth, not the stale row.
+                    const tripCancelled = trip?.status === "CANCELLED";
+                    const displayStatus =
+                      tripCancelled && bkg.status === "CONFIRMED"
+                        ? "TRIP_CANCELLED"
+                        : bkg.status;
 
                     return (
                       <div
@@ -7172,31 +7369,62 @@ const downloadTicketPdf = async () => {
                             </span>
                             <span
                               className={`text-xs font-bold px-2 py-0.5 rounded uppercase ${
-                                bkg.status === "CONFIRMED"
+                                displayStatus === "CONFIRMED"
                                   ? "bg-emerald-100 text-emerald-800"
-                                  : bkg.status === "PENDING_VERIFICATION"
+                                  : displayStatus === "PENDING_VERIFICATION"
                                     ? "bg-amber-100 text-amber-800"
                                     : "bg-rose-100 text-rose-800"
                               }`}
                             >
-                              {bkg.status === "PENDING_VERIFICATION"
+                              {displayStatus === "PENDING_VERIFICATION"
                                 ? "Payment Pending"
-                                : bkg.status}
+                                : displayStatus === "TRIP_CANCELLED"
+                                  ? "Trip cancelled"
+                                  : displayStatus}
                             </span>
+                            {(bkg.seats || []).length ===
+                              (vehicle?.approvedCapacity || 0) &&
+                              (vehicle?.approvedCapacity || 0) > 1 && (
+                                <span className="text-xs font-bold px-2 py-0.5 rounded bg-sky-100 text-sky-800">
+                                  {t("wholeCar.badge")}
+                                </span>
+                              )}
                           </div>
                           <div className="text-xs text-slate-400">
                             Booked on:{" "}{bkg.bookingTime}
                           </div>
                         </div>
 
-                        {(trip?.operatorMessage || trip?.delayMinutes || trip?.driverName || trip?.status === "CANCELLED") && (
-                          <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-3 text-xs space-y-1">
-                            {trip.status === "CANCELLED" && <div className="font-bold">Trip cancelled{trip.cancelReason ? `: ${trip.cancelReason}` : ""}. Refund will be processed.</div>}
-                            {trip.delayMinutes > 0 && <div className="font-bold">Bus is running {trip.delayMinutes} minutes late.</div>}
-                            {trip.operatorMessage && <div>{trip.operatorMessage}</div>}
-                            {trip.driverName && <div>Driver: {trip.driverName}{trip.driverPhone ? ` · ${trip.driverPhone}` : ""}</div>}
-                          </div>
+                        {/* Trip-status banner + driver & car card
+                            (13 Dec 2026): delay, cancellation, time/fare
+                            changes and operator messages show here the
+                            moment the operator saves them. */}
+                        <TripStatusBanner trip={trip} booking={bkg} t={t} />
+                        {trip?.status !== "CANCELLED" && (
+                          <DriverCarCard
+                            trip={trip}
+                            vehicle={vehicle}
+                            t={t}
+                          />
                         )}
+                        {bkg.status === "CONFIRMED" &&
+                          trip &&
+                          (trip.status === "SCHEDULED" ||
+                            trip.status === "IN_PROGRESS") && (
+                            <div className="space-y-3">
+                              <TripAlertsButton
+                                user={currentUser}
+                                t={t}
+                                showToast={showToast}
+                              />
+                              <ShareTripButton
+                                trip={trip}
+                                user={currentUser}
+                                t={t}
+                                showToast={showToast}
+                              />
+                            </div>
+                          )}
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                           <div>
                             <div className="text-slate-400">{t("bookings.route")}</div>
@@ -7257,10 +7485,14 @@ const downloadTicketPdf = async () => {
                           </div>
                         </div>
 
-                        {/* QR ticket + Track Bus + View Ticket (confirmed only) */}
+                        {/* QR ticket + Track Bus + View Ticket (confirmed only).
+                            When the operator cancelled the trip the ticket
+                            is useless, but Track still shows the status. */}
                         {bkg.status === "CONFIRMED" && (
                           <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center gap-4">
-                            <TicketQR booking={bkg} size={120} t={t} />
+                            {!tripCancelled && (
+                              <TicketQR booking={bkg} size={120} t={t} />
+                            )}
                             <div className="flex flex-col gap-2 w-full sm:w-auto">
                               <button
                                 onClick={() => {
@@ -7273,19 +7505,21 @@ const downloadTicketPdf = async () => {
                                 <i className="fa-solid fa-location-dot"></i>
                                 <span>{t("bookings.track")}</span>
                               </button>
-                              <button
-                                onClick={() => {
-                                  setLatestBooking(bkg);
-                                  setSelectedTrip(
-                                    trips.find((x) => x.id === bkg.tripId) || null,
-                                  );
-                                  setCurrentView("SUCCESS");
-                                }}
-                                className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
-                              >
-                                <i className="fa-solid fa-ticket"></i>
-                                <span>{t("bookings.viewTicket")}</span>
-                              </button>
+                              {!tripCancelled && (
+                                <button
+                                  onClick={() => {
+                                    setLatestBooking(bkg);
+                                    setSelectedTrip(
+                                      trips.find((x) => x.id === bkg.tripId) || null,
+                                    );
+                                    setCurrentView("SUCCESS");
+                                  }}
+                                  className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center space-x-2"
+                                >
+                                  <i className="fa-solid fa-ticket"></i>
+                                  <span>{t("bookings.viewTicket")}</span>
+                                </button>
+                              )}
                             </div>
                           </div>
                         )}
@@ -7317,9 +7551,12 @@ const downloadTicketPdf = async () => {
                             </div>
                           ))}
 
-                        {/* Cancellation / Reschedule if confirmed or payment pending */}
-                        {(bkg.status === "CONFIRMED" ||
-                          bkg.status === "PENDING_VERIFICATION") && (
+                        {/* Cancellation / Reschedule if confirmed or payment pending.
+                            Not offered when the operator already cancelled
+                            the trip — the banner above owns that state. */}
+                        {!tripCancelled &&
+                          (bkg.status === "CONFIRMED" ||
+                            bkg.status === "PENDING_VERIFICATION") && (
                           <div className="pt-2 border-t border-slate-100 flex justify-end gap-4">
                             <button
                               type="button"
@@ -7927,6 +8164,11 @@ const downloadTicketPdf = async () => {
                       regNo,
                       category: vehicleForm.category,
                       model: vehicleForm.model.trim(),
+                      // Colour is optional — it shows on the passenger
+                      // driver & car card so they spot the right car.
+                      ...(vehicleForm.colour.trim()
+                        ? { colour: vehicleForm.colour.trim() }
+                        : {}),
                       year,
                       approvedCapacity: capacity,
                       capacity,
@@ -7968,6 +8210,7 @@ const downloadTicketPdf = async () => {
                       regNo: "",
                       category: "AC Seater Coach (2x2)",
                       model: "",
+                      colour: "",
                       year: String(new Date().getFullYear()),
                       capacity: "16",
                       rcOwner: "",
@@ -8146,6 +8389,17 @@ const downloadTicketPdf = async () => {
                         setVehicleForm((p) => ({ ...p, model: e.target.value }))
                       }
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    Colour (optional — shown on the passenger driver card)
+                    <input
+                      value={vehicleForm.colour}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({ ...p, colour: e.target.value }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                      placeholder="e.g. White"
                     />
                   </label>
                   <label className="text-xs font-bold text-slate-600">
@@ -8365,6 +8619,11 @@ const downloadTicketPdf = async () => {
                         vehicle.operatorName ||
                         currentUser.fullName,
                       vehicleModel: vehicle.model || vehicle.category,
+                      // Optional colour snapshot for the passenger driver
+                      // & car card (only on newly published trips).
+                      ...(vehicle.colour
+                        ? { vehicleColour: vehicle.colour }
+                        : {}),
                       regNo: vehicle.regNo,
                       originId: from.id,
                       destinationId: to.id,
@@ -8750,11 +9009,25 @@ const downloadTicketPdf = async () => {
                                               if (time === null) return;
                                               const fare = window.prompt("Base fare (₹)", String(trip.baseFare ?? ""));
                                               if (fare === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { departureTime: time, baseFare: Number(fare) || trip.baseFare }); showToast("Trip updated.", "success"); }
+                                              const newFare = Number(fare) || trip.baseFare;
+                                              const changes = [];
+                                              if (time && time !== trip.departureTime) changes.push(`Departure time changed to ${time}`);
+                                              if (newFare !== trip.baseFare) changes.push(`Base fare changed to ₹${newFare}`);
+                                              // Time/fare changes are surfaced to passengers
+                                              // through trip.lastChange (banner + alerts).
+                                              const patch = { departureTime: time, baseFare: newFare };
+                                              if (changes.length) {
+                                                patch.lastChange = { type: time && time !== trip.departureTime ? "time" : "fare", message: changes.join(" · "), at: serverTimestamp() };
+                                              }
+                                              try { await updateDoc(doc(db, "trips", trip.id), patch); showToast("Trip updated.", "success"); }
                                               catch { showToast("Could not update trip.", "error"); }
                                             }}>Edit time / fare</button>
-                                            
-                                            
+                                            <button type="button" className="text-xs font-bold text-[#008CFF] hover:underline" onClick={async () => {
+                                              const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || "");
+                                              if (msg === null) return;
+                                              try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); }
+                                              catch { showToast("Could not send message.", "error"); }
+                                            }}>Message passengers</button>
                                             <span className="text-xs text-slate-500">Waitlist: {trip.waitlistCount || 0}</span>
                                             <button type="button" className="text-xs font-bold text-rose-600 hover:underline" onClick={async () => {
                                               const reason = window.prompt("Reason for cancelling this trip (passengers will see it)");

@@ -12,6 +12,12 @@ const db = getFirestore();
 // nothing is deployed until the Blaze plan is enabled.
 Object.assign(exports, require("./payments"));
 
+// Trip-change alerts + operator-cancel reconciliation (13 Dec 2026):
+// onTripChanged cancels bookings on operator cancel, sends FCM push
+// (free) and WhatsApp (Meta Cloud API, only when its secrets are set).
+// Same deploy note as payments: nothing runs until functions deploy.
+Object.assign(exports, require("./notifications"));
+
 const REGION = "asia-south1";
 const TIME_ZONE = "Asia/Kolkata";
 
