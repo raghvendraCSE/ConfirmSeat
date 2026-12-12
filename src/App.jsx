@@ -554,6 +554,7 @@ function App() {
   const tripPublishInProgress = useRef(false);
   const [tripForm, setTripForm] = useState({
     vehicleId: "",
+    driverId: "",
     originId: "LKO",
     destinationId: "GZP",
     date: "",
@@ -4517,10 +4518,12 @@ const downloadTicketPdf = async () => {
               <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "OPERATOR_DASH" ? "text-[#008CFF]" : ""}`}>
                 <i className="fa-solid fa-gauge mr-1.5"></i> Dashboard
               </button>
-              <div className="py-2 border-b border-slate-100">
-                <p className="py-1 text-xs font-bold uppercase tracking-wide text-slate-400"><i className="fa-solid fa-screwdriver-wrench mr-1.5"></i>Tools</p>
-                {operatorTools.map(([label, action]) => (
-                  <button key={label} type="button" onClick={() => { setMobileMenuOpen(false); action(); }} className="block w-full text-left py-2 pl-5 hover:text-[#008CFF]">
+              <div className="border-b border-slate-100">
+                <button type="button" onClick={() => setToolsOpen((v) => !v)} className="w-full text-left py-3 hover:text-[#008CFF]" aria-expanded={toolsOpen}>
+                  <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> Tools {toolsOpen ? "▴" : "▾"}
+                </button>
+                {toolsOpen && operatorTools.map(([label, action]) => (
+                  <button key={label} type="button" onClick={() => { setToolsOpen(false); setMobileMenuOpen(false); action(); }} className="block w-full text-left py-2 pl-5 hover:text-[#008CFF]">
                     {label}
                   </button>
                 ))}
@@ -8576,6 +8579,15 @@ const downloadTicketPdf = async () => {
 
               {/* Publish a trip: only vehicles approved for this operator are selectable */}
               {(() => {
+                // Only drivers whose identity is approved may be selected
+                // here. The driver identity-approval flow is still to be
+                // built; until then this list stays empty and the field is
+                // optional so trip publishing is not blocked.
+                const approvedDrivers = (() => { try { return JSON.parse(localStorage.getItem(`cs-staff-${currentUser?.id}`) || "[]").filter((x) => x.identityApproved === true && /driver/i.test(x.role || "")); } catch { return []; } })();
+                const approvedDriverKey = (d) => String(d.id || d.phone || d.name || "");
+                const selectedApprovedDriver = approvedDrivers.find(
+                  (d) => approvedDriverKey(d) === tripForm.driverId,
+                );
                 const myApprovedVehicles = vehicles.filter(
                   (v) =>
                     v.operatorId === currentUser?.id && v.status === "APPROVED",
@@ -8684,6 +8696,13 @@ const downloadTicketPdf = async () => {
                       farePerKm: Number(tripForm.farePerKm),
                       baseFare: Number(tripForm.baseFare),
                       acceptedPaymentMethods: tripForm.acceptedPaymentMethods,
+                      ...(selectedApprovedDriver
+                        ? {
+                            driverId: approvedDriverKey(selectedApprovedDriver),
+                            driverName: selectedApprovedDriver.name,
+                            driverPhone: selectedApprovedDriver.phone || "",
+                          }
+                        : {}),
                       status: "SCHEDULED",
                       safetyInspectionCompleted: true,
                     };
@@ -8782,6 +8801,24 @@ const downloadTicketPdf = async () => {
                               </option>
                             ))}
                           </select>
+                        </label>
+                        <label className="text-xs font-bold text-slate-600">
+                          Approved driver
+                          <select
+                            className={fieldClass + " mt-1"}
+                            value={tripForm.driverId}
+                            onChange={(e) => setTripForm((p) => ({ ...p, driverId: e.target.value }))}
+                          >
+                            <option value="">Select approved driver (optional)</option>
+                            {approvedDrivers.map((d) => (
+                              <option key={approvedDriverKey(d)} value={approvedDriverKey(d)}>
+                                {d.name}{d.phone ? ` · ${d.phone}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                          {approvedDrivers.length === 0 && (
+                            <span className="block mt-1 font-normal text-slate-400">Only identity-approved drivers will appear here. Driver identity approval coming soon.</span>
+                          )}
                         </label>
                         <label className="text-xs font-bold text-slate-600">
                           From
@@ -9016,6 +9053,23 @@ const downloadTicketPdf = async () => {
                                           {trip.date} · {trip.departureTime} · Arrival: {trip.estimatedArrivalTime || "Not specified"}
                                         </div>
                                         <div className="text-slate-600">
+                                          <i className="fa-solid fa-id-card mr-1 text-slate-400"></i>
+                                          Driver:{" "}
+                                          {trip.driverName ? (
+                                            <>
+                                              <span className="font-bold text-slate-800">{trip.driverName}</span>
+                                              {trip.driverPhone && (
+                                                <>
+                                                  {" · "}
+                                                  <a href={`tel:${trip.driverPhone}`} className="font-bold text-[#008CFF] hover:underline">{trip.driverPhone}</a>
+                                                </>
+                                              )}
+                                            </>
+                                          ) : (
+                                            "Not assigned"
+                                          )}
+                                        </div>
+                                        <div className="text-slate-600">
                                           {awaiting
                                             ? "Awaiting operator completion confirmation"
                                             : trip.status === "IN_PROGRESS"
@@ -9050,6 +9104,7 @@ const downloadTicketPdf = async () => {
                                           onClick={() => {
                                             setTripForm({
                                               vehicleId: trip.vehicleId || "",
+                                              driverId: trip.driverId || "",
                                               originId: trip.originId || "LKO",
                                               destinationId: trip.destinationId || "GZP",
                                               date: "",
@@ -9083,14 +9138,6 @@ const downloadTicketPdf = async () => {
                                               catch { showToast("Could not block seats.", "error"); }
                                             }}>Block seats{(trip.blockedSeats || []).length ? ` (${trip.blockedSeats.join(",")})` : ""}</button>
                                             <button type="button" className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
-                                              const name = window.prompt("Driver name", trip.driverName || "");
-                                              if (name === null) return;
-                                              const phone = window.prompt("Driver phone", trip.driverPhone || "");
-                                              if (phone === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { driverName: name, driverPhone: phone }); showToast("Driver assigned.", "success"); }
-                                              catch { showToast("Could not assign driver.", "error"); }
-                                            }}>Driver{trip.driverName ? `: ${trip.driverName}` : " assign"}</button>
-                                            <button type="button" className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const time = window.prompt("Departure time (HH:MM)", trip.departureTime || "");
                                               if (time === null) return;
                                               const fare = window.prompt("Base fare (₹)", String(trip.baseFare ?? ""));
@@ -9108,14 +9155,8 @@ const downloadTicketPdf = async () => {
                                               try { await updateDoc(doc(db, "trips", trip.id), patch); showToast("Trip updated.", "success"); }
                                               catch { showToast("Could not update trip.", "error"); }
                                             }}>Edit time / fare</button>
-                                            <button type="button" className="text-xs font-bold text-[#008CFF] bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
-                                              const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || "");
-                                              if (msg === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); }
-                                              catch { showToast("Could not send message.", "error"); }
-                                            }}>Message passengers</button>
-                                            <span className="text-xs text-slate-500">Waitlist: {trip.waitlistCount || 0}</span>
-                                            <button type="button" className="text-xs font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
+                                            <span className="text-xs text-slate-500 self-center text-center sm:text-left">Waitlist: {trip.waitlistCount || 0}</span>
+                                            <button type="button" className="col-span-2 sm:col-span-1 text-xs font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const reason = window.prompt("Reason for cancelling this trip (passengers will see it)");
                                               if (!reason) return;
                                               if (!window.confirm("Cancel this trip? Booked passengers will be refunded.")) return;

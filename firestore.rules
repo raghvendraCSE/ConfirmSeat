@@ -560,11 +560,17 @@ service cloud.firestore {
           ))
         && request.resource.data.keys().hasOnly([
           'id', 'vehicleId', 'operatorId', 'operatorName', 'vehicleModel', 'regNo',
-          'vehicleColour',
+          'vehicleColour', 'driverId', 'driverName', 'driverPhone',
           'originId', 'destinationId', 'departureTime', 'estimatedArrivalTime',
           'date', 'farePerKm', 'baseFare', 'acceptedPaymentMethods', 'status',
           'safetyInspectionCompleted', 'legacyImportedAt', 'legacyImportedBy'
-        ]);
+        ])
+        && (!('driverId' in request.resource.data)
+          || request.resource.data.driverId is string)
+        && (!('driverName' in request.resource.data)
+          || request.resource.data.driverName is string)
+        && (!('driverPhone' in request.resource.data)
+          || request.resource.data.driverPhone is string);
       allow update: if verifiedUser()
         && resource.data.operatorId == request.auth.uid
         && (
@@ -596,9 +602,10 @@ service cloud.firestore {
           // changed — the banner reads it, the function also writes it.
           (resource.data.status in ['SCHEDULED', 'IN_PROGRESS']
             && request.resource.data.status == resource.data.status
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['delayMinutes', 'blockedSeats', 'driverName', 'driverPhone', 'operatorMessage', 'couponCode', 'couponDiscount', 'waitlistCount', 'departureTime', 'estimatedArrivalTime', 'farePerKm', 'baseFare', 'lastChange'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['delayMinutes', 'blockedSeats', 'driverId', 'driverName', 'driverPhone', 'operatorMessage', 'couponCode', 'couponDiscount', 'waitlistCount', 'departureTime', 'estimatedArrivalTime', 'farePerKm', 'baseFare', 'lastChange'])
             && (!('delayMinutes' in request.resource.data) || (request.resource.data.delayMinutes is number && request.resource.data.delayMinutes >= 0 && request.resource.data.delayMinutes <= 720))
             && (!('blockedSeats' in request.resource.data) || request.resource.data.blockedSeats is list)
+            && (!('driverId' in request.resource.data) || request.resource.data.driverId is string)
             && (!('driverName' in request.resource.data) || request.resource.data.driverName is string)
             && (!('driverPhone' in request.resource.data) || request.resource.data.driverPhone is string)
             && (!('lastChange' in request.resource.data)
