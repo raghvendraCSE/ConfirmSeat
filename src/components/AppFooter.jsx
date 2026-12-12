@@ -11,17 +11,17 @@ export default function AppFooter({ onNavigate, onLegal }) {
   return (
     <footer className="relative bg-gradient-to-b from-white to-[#F4F9FF] text-slate-500 text-xs border-t border-slate-200">
       <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#008CFF] via-[#5CB3FF] to-[#F59E0B]" />
-      <div className="w-full px-4 sm:px-8 lg:px-14 py-2 sm:py-3 grid gap-2 sm:gap-3 md:grid-cols-2 md:items-center">
+      <div className="w-full px-4 sm:px-8 lg:px-14 py-1.5 sm:py-3 grid gap-1 sm:gap-3 md:grid-cols-2 md:items-center">
         {/* Left side: brand + network */}
-        <div className="flex flex-col items-center md:items-start gap-1.5 sm:gap-2">
+        <div className="flex flex-col items-center md:items-start gap-1 sm:gap-2">
           <div className="flex items-center gap-2">
             <img
               src="/confirmseats-logo.svg"
               alt="ConfirmSeats logo"
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg shadow-sm"
+              className="w-6 h-6 sm:w-8 sm:h-8 rounded-lg shadow-sm"
             />
             <div className="leading-tight">
-              <span className="font-extrabold text-[#0F172A] text-sm tracking-tight">
+              <span className="font-extrabold text-[#0F172A] text-[13px] sm:text-sm tracking-tight">
                 Confirm<span className="text-[#008CFF]">Seats</span>
               </span>
               <span className="hidden sm:block text-[11px]">
@@ -29,7 +29,7 @@ export default function AppFooter({ onNavigate, onLegal }) {
               </span>
             </div>
           </div>
-          <div className="flex flex-wrap justify-center md:justify-start gap-1 sm:gap-1.5">
+          <div className="hidden sm:flex flex-wrap justify-center md:justify-start gap-1.5">
             <span className="rounded-full bg-white border border-[#BFE0FF] text-[#0066CC] font-semibold px-2 py-0.5 sm:px-2.5 shadow-sm">
               <i className="fa-solid fa-route mr-1"></i>Purvanchal Expressway • 341 km • 10 stops
             </span>
