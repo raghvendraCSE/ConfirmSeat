@@ -9977,6 +9977,19 @@ const downloadTicketPdf = async () => {
           <span>{t("nav.sos")}</span>
         </button>
 
+        {isOperatorAccount && (
+          <button
+            onClick={() => setShowBoardingScanner(true)}
+            className="flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 text-slate-700"
+            aria-label="Scan passenger ticket"
+          >
+            <span className="-mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-[#0F172A] text-white shadow-lg shadow-slate-900/30 ring-4 ring-white">
+              <i className="fa-solid fa-qrcode text-xl"></i>
+            </span>
+            <span className="mt-0.5">Scan</span>
+          </button>
+        )}
+
         {currentUser && (
           <button
             onClick={() => {
