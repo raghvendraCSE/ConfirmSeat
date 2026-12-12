@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Terms of Service for ConfirmSeats, the Purvanchal Expressway passenger booking service at confirmseats.in."
+    />
+    <link rel="icon" href="data:," />
+    <title>Terms of Service — ConfirmSeats</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f8fb;
+        --surface: #ffffff;
+        --ink: #16212e;
+        --muted: #5b6b7c;
+        --line: #dde5ee;
+        --brand: #087fe8;
+        --brand-dark: #0563b8;
+        --brand-soft: #eaf4fe;
+        --note-bg: #f2f7fd;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0d141c;
+          --surface: #141f2a;
+          --ink: #e8eff6;
+          --muted: #a4b3c2;
+          --line: #273747;
+          --brand: #4da8f5;
+          --brand-dark: #7dbdf8;
+          --brand-soft: #17324d;
+          --note-bg: #16283a;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+          Arial, sans-serif;
+        font-size: 17px;
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+
+      a {
+        color: var(--brand);
+        text-underline-offset: 3px;
+      }
+
+      a:hover {
+        color: var(--brand-dark);
+      }
+
+      a:focus-visible {
+        outline: 3px solid var(--brand);
+        outline-offset: 3px;
+        border-radius: 4px;
+      }
+
+      .topbar {
+        background: var(--surface);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .topbar-inner {
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 10px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 44px;
+        color: var(--ink);
+        font-size: 21px;
+        font-weight: 750;
+        letter-spacing: -0.02em;
+        text-decoration: none;
+      }
+
+      .brand-mark {
+        display: inline-grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        background: var(--brand);
+        color: #fff;
+        font-size: 17px;
+        font-weight: 800;
+        letter-spacing: 0;
+        flex: none;
+      }
+
+      .brand:hover {
+        color: var(--ink);
+      }
+
+      .home-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 4px;
+        font-size: 15px;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      main {
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 44px 24px 64px;
+      }
+
+      .sheet {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 48px 52px 40px;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: clamp(32px, 6vw, 42px);
+        line-height: 1.15;
+        letter-spacing: -0.03em;
+        font-weight: 780;
+      }
+
+      .updated {
+        margin: 0 0 28px;
+        color: var(--muted);
+        font-size: 15px;
+      }
+
+      .intro {
+        margin: 0 0 8px;
+        font-size: 17.5px;
+      }
+
+      .contents {
+        margin: 32px 0 8px;
+        padding: 22px 24px 14px;
+        background: var(--note-bg);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+      }
+
+      .contents h2 {
+        margin: 0 0 10px;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+      }
+
+      .contents ol {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        column-gap: 28px;
+      }
+
+      .contents li {
+        border-top: 1px solid var(--line);
+      }
+
+      .contents li:first-child,
+      .contents li:nth-child(2) {
+        border-top: 0;
+      }
+
+      .contents a {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 44px;
+        padding: 6px 2px;
+        color: var(--ink);
+        font-size: 15.5px;
+        text-decoration: none;
+      }
+
+      .contents a:hover {
+        color: var(--brand);
+      }
+
+      .contents .num {
+        color: var(--brand);
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        min-width: 20px;
+      }
+
+      section {
+        padding-top: 34px;
+        scroll-margin-top: 24px;
+      }
+
+      section + section {
+        border-top: 1px solid var(--line);
+        margin-top: 34px;
+      }
+
+      section h2 {
+        margin: 0 0 14px;
+        font-size: 23px;
+        line-height: 1.3;
+        letter-spacing: -0.015em;
+        font-weight: 740;
+      }
+
+      section h2 .num {
+        color: var(--brand);
+        font-variant-numeric: tabular-nums;
+        margin-right: 10px;
+      }
+
+      section h3 {
+        margin: 24px 0 8px;
+        font-size: 17px;
+        font-weight: 700;
+      }
+
+      p {
+        margin: 0 0 14px;
+      }
+
+      ul {
+        margin: 0 0 14px;
+        padding-left: 22px;
+      }
+
+      li {
+        margin-bottom: 7px;
+      }
+
+      li::marker {
+        color: var(--brand);
+      }
+
+      strong {
+        font-weight: 700;
+      }
+
+      .callout {
+        margin: 20px 0 6px;
+        padding: 16px 20px;
+        background: var(--brand-soft);
+        border-radius: 12px;
+        font-size: 16px;
+      }
+
+      .callout p {
+        margin: 0;
+      }
+
+      footer {
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 0 24px 44px;
+        color: var(--muted);
+        font-size: 14.5px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 18px;
+        align-items: center;
+      }
+
+      footer a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+
+      @media (max-width: 640px) {
+        body {
+          font-size: 16.5px;
+        }
+
+        .topbar-inner {
+          padding: 8px 18px;
+        }
+
+        main {
+          padding: 24px 14px 40px;
+        }
+
+        .sheet {
+          padding: 32px 22px 28px;
+          border-radius: 14px;
+        }
+
+        .contents {
+          padding: 18px 18px 10px;
+        }
+
+        .contents ol {
+          grid-template-columns: 1fr;
+        }
+
+        .contents li:nth-child(2) {
+          border-top: 1px solid var(--line);
+        }
+
+        section h2 {
+          font-size: 21px;
+        }
+
+        footer {
+          padding: 0 18px 36px;
+        }
+      }
+
+      @media print {
+        body {
+          background: #fff;
+          color: #000;
+          font-size: 12pt;
+        }
+
+        .topbar,
+        .contents,
+        footer {
+          display: none;
+        }
+
+        main {
+          padding: 0;
+          max-width: none;
+        }
+
+        .sheet {
+          border: 0;
+          border-radius: 0;
+          padding: 0;
+        }
+
+        section {
+          break-inside: avoid;
+        }
+
+        a {
+          color: #000;
+          text-decoration: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="https://confirmseats.in/">
+          <img src="/icons/icon-192.png" alt="ConfirmSeats logo" width="34" height="34" style="border-radius:9px" />
+          ConfirmSeats
+        </a>
+        <a class="home-link" href="https://confirmseats.in/">confirmseats.in</a>
+      </div>
+    </header>
+    <main>
+      <article class="sheet">
+        <h1>Terms of Service</h1>
+        <p class="updated">Last updated: 12 December 2026</p>
+        <p class="intro">These Terms of Service describe the booking service itself — fares, payments, seat locking, cancellations and refunds, operator obligations and boarding rules. They apply together with the Terms of Use.</p>
+        <nav class="contents" aria-label="Contents">
+          <h2>Contents</h2>
+          <ol>
+            <li><a href="#the-service"><span class="num">1</span>The service</a></li>
+            <li><a href="#fares-and-the--20-advance"><span class="num">2</span>Fares and the ₹20 advance</a></li>
+            <li><a href="#payment-methods"><span class="num">3</span>Payment methods</a></li>
+            <li><a href="#seat-lock"><span class="num">4</span>Seat lock</a></li>
+            <li><a href="#cancellation-and-refunds"><span class="num">5</span>Cancellation and refunds</a></li>
+            <li><a href="#operator-terms"><span class="num">6</span>Operator terms</a></li>
+            <li><a href="#boarding-rules"><span class="num">7</span>Boarding rules</a></li>
+            <li><a href="#no-show-and-conduct"><span class="num">8</span>No-show and conduct</a></li>
+            <li><a href="#ratings"><span class="num">9</span>Ratings</a></li>
+            <li><a href="#trip-changes-by-the-operator"><span class="num">10</span>Trip changes by the operator</a></li>
+            <li><a href="#our-role"><span class="num">11</span>Our role</a></li>
+          </ol>
+        </nav>
+        <section id="the-service">
+          <h2><span class="num">1</span>The service</h2>
+          <p>ConfirmSeats lets you search scheduled passenger vehicles, reserve seats, hold seats while you complete a booking, pay the advance online or at boarding, track your trip, and rate completed trips. Seat availability and trip details are published by the operator and shown to you before you book.</p>
+        </section>
+        <section id="fares-and-the--20-advance">
+          <h2><span class="num">2</span>Fares and the ₹20 advance</h2>
+          <p>The fare shown at booking is the total fare for your segment. Every online booking carries a flat ₹20 advance, payable online at booking time. Cash at boarding bookings carry no online advance. The ₹20 belongs entirely to the vehicle operator and is adjusted against your total fare — it is not a platform fee. The remaining balance is paid directly to the operator or conductor when you board.</p>
+        </section>
+        <section id="payment-methods">
+          <h2><span class="num">3</span>Payment methods</h2>
+          <p>You can pay the advance online (Razorpay), pay the balance in cash at boarding, or pay by UPI where the operator has saved a UPI ID. Manual UPI bookings stay PENDING_VERIFICATION until the operator confirms or rejects the payment; a duplicate UTR for the same operator is not accepted. Always check the operator&#x27;s UPI ID on your ticket before paying.</p>
+        </section>
+        <section id="seat-lock">
+          <h2><span class="num">4</span>Seat lock</h2>
+          <p>When you select seats and proceed to checkout, those seats are locked for 10 minutes while you complete the booking. If the booking is not completed in time, the lock expires and the seats are released automatically for other passengers.</p>
+        </section>
+        <section id="cancellation-and-refunds">
+          <h2><span class="num">5</span>Cancellation and refunds</h2>
+          <p>If you cancel more than 2 hours before the scheduled departure from your boarding stop, your ₹20 advance is refunded minus a ₹10 processing fee. If you cancel within 2 hours of departure, or do not show up, the advance is non-refundable. If the operator cancels the trip or the vehicle breaks down, your advance is refunded 100%. Refunds go to your original payment method within 7 working days; bank processing time may vary.</p>
+        </section>
+        <section id="operator-terms">
+          <h2><span class="num">6</span>Operator terms</h2>
+          <p>Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Publishing trips requires an active ₹49 activation (valid 24 hours); trips are hidden while the operator is inactive. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.</p>
+        </section>
+        <section id="boarding-rules">
+          <h2><span class="num">7</span>Boarding rules</h2>
+          <p>Board at the authorised stop printed on your ticket and reach the stop at least 10 minutes before departure. Your booking ID or ticket may be checked before boarding. Boarding from the expressway carriageway, acceleration ramps or unauthorised points is not allowed and may lead to cancellation of your booking without refund.</p>
+        </section>
+        <section id="no-show-and-conduct">
+          <h2><span class="num">8</span>No-show and conduct</h2>
+          <p>If you do not board, the advance is forfeited. Abusive behaviour towards operators, conductors or fellow passengers, or repeated no-shows, may lead to suspension of your account.</p>
+        </section>
+        <section id="ratings">
+          <h2><span class="num">9</span>Ratings</h2>
+          <p>You may rate a completed trip once per booking (1–5 stars, plus whether you felt safe). Ratings are shown to the operator as an average. Ratings that abuse the system may be removed.</p>
+        </section>
+        <section id="trip-changes-by-the-operator">
+          <h2><span class="num">10</span>Trip changes by the operator</h2>
+          <p>An operator may change or cancel a trip. If your trip is cancelled by the operator, you will be notified in the app and your advance will be refunded in full as per the cancellation section above.</p>
+        </section>
+        <section id="our-role">
+          <h2><span class="num">11</span>Our role</h2>
+          <p>ConfirmSeats is an intermediary. Operators are independent businesses, and the journey itself is provided by the operator. Beyond the refund set out above, ConfirmSeats is not liable for delays, vehicle condition, or the operator&#x27;s conduct.</p>
+        </section>
+      </article>
+    </main>
+    <footer>
+      <a href="https://confirmseats.in/">ConfirmSeats</a>
+      <span>Terms of Service &middot; Last updated 12 December 2026</span>
+    </footer>
+  </body>
+</html>

@@ -1,10 +1,10 @@
 import React, { useEffect } from "react";
 
 /*
-  Legal pages for ConfirmSeat — original text written for this app.
+  Legal pages for ConfirmSeats — original text written for this app.
   Structure follows the common travel-booking pattern (a short consent
   line in the login box linking to these three pages), but every word
-  below is written for ConfirmSeat's own rules: the Rs. 20 advance,
+  below is written for ConfirmSeats's own rules: the Rs. 20 advance,
   the 10-minute seat lock, the 2-hour cancellation rule and the
   operator model of this app. Nothing is copied from another site.
 */
@@ -27,7 +27,7 @@ export function LegalPageShell({ title, updated, onBack, children }) {
           {title}
         </h2>
         <p className="text-[11px] text-slate-400">
-          Last updated: {updated}. ConfirmSeat is a bus-seat booking
+          Last updated: {updated}. ConfirmSeats is a bus-seat booking
           platform for the Purvanchal Expressway, Uttar Pradesh, India.
         </p>
         <div className="space-y-5 text-sm text-slate-600 leading-relaxed">
@@ -52,11 +52,11 @@ export function TermsOfUse({ onNavigate }) {
     <>
       <Section title="1. Who we are">
         <p>
-          ConfirmSeat (&ldquo;we&rdquo;, &ldquo;us&rdquo;) is a booking
+          ConfirmSeats (&ldquo;we&rdquo;, &ldquo;us&rdquo;) is a booking
           platform that lets passengers reserve seats on buses and vans
-          running on the Purvanchal Expressway. ConfirmSeat is an
+          running on the Purvanchal Expressway. ConfirmSeats is an
           intermediary and facilitator: it connects passengers with bus
-          operators. The bus operator — not ConfirmSeat — provides the
+          operators. The bus operator — not ConfirmSeats — provides the
           actual transport service, drives the vehicle, and is
           responsible for the journey itself.
         </p>
@@ -73,7 +73,7 @@ export function TermsOfUse({ onNavigate }) {
       </Section>
       <Section title="3. Using the platform">
         <p>
-          Use ConfirmSeat only for lawful travel bookings. You must not
+          Use ConfirmSeats only for lawful travel bookings. You must not
           misuse the platform, make false bookings, resell seats, copy
           or scrape our content, or try to interfere with the service.
           Seats are for personal travel only unless an operator has
@@ -82,7 +82,7 @@ export function TermsOfUse({ onNavigate }) {
       </Section>
       <Section title="4. Bookings are governed by the Terms of Service">
         <p>
-          Every booking made through ConfirmSeat is also governed by our
+          Every booking made through ConfirmSeats is also governed by our
           Terms of Service, which cover fares, the booking advance,
           cancellation and refunds. By making a booking you accept those
           terms as well.
@@ -98,7 +98,7 @@ export function TermsOfUse({ onNavigate }) {
       </Section>
       <Section title="6. Our content">
         <p>
-          The ConfirmSeat name, logo, design and content belong to us.
+          The ConfirmSeats name, logo, design and content belong to us.
           You may not copy, reproduce or use them for any other purpose
           without our written permission.
         </p>
@@ -106,7 +106,7 @@ export function TermsOfUse({ onNavigate }) {
       <Section title="7. Changes to these terms">
         <p>
           We may update these terms from time to time. The version shown
-          on this page is the current one. If you keep using ConfirmSeat
+          on this page is the current one. If you keep using ConfirmSeats
           after a change, you accept the updated terms.
         </p>
       </Section>
@@ -119,7 +119,7 @@ export function TermsOfUse({ onNavigate }) {
       <Section title="9. Contact us">
         <p>
           For questions about these terms, use the Support section in the
-          ConfirmSeat app.
+          ConfirmSeats app.
         </p>
       </Section>
       <div className="border-t border-slate-200 pt-4 text-[13px]">
@@ -143,11 +143,11 @@ export function TermsOfUse({ onNavigate }) {
 export function Disclaimer() {
   return (
     <>
-      <Section title="1. ConfirmSeat is a facilitator, not the transport provider">
+      <Section title="1. ConfirmSeats is a facilitator, not the transport provider">
         <p>
-          ConfirmSeat is a booking platform that connects passengers with
+          ConfirmSeats is a booking platform that connects passengers with
           bus operators on the Purvanchal Expressway. The bus operator —
-          not ConfirmSeat — provides the actual transport service, drives
+          not ConfirmSeats — provides the actual transport service, drives
           the vehicle, and is responsible for the journey itself, the
           condition of the vehicle, and passenger safety during the trip.
         </p>
@@ -156,7 +156,7 @@ export function Disclaimer() {
         <p>
           Fares, departure and arrival timings, seat availability,
           boarding and dropping points, and operator details shown on
-          ConfirmSeat are as provided by the operators. They may change
+          ConfirmSeats are as provided by the operators. They may change
           without notice. Prices and seat availability are not guaranteed
           until your booking is confirmed, and the fare shown to you
           before payment is the fare for that booking.
@@ -172,7 +172,7 @@ export function Disclaimer() {
       </Section>
       <Section title="4. No guarantee that a trip will run on time, or at all">
         <p>
-          ConfirmSeat does not guarantee that a trip will run on time or
+          ConfirmSeats does not guarantee that a trip will run on time or
           at all. Delays, diversions and cancellations are the
           operator&rsquo;s responsibility. If the operator cancels a trip
           or the vehicle breaks down, the refund rules in our Terms of
@@ -192,14 +192,14 @@ export function Disclaimer() {
         <p>
           Payments are processed by a third-party payment gateway, and
           maps and location features are provided by third-party services.
-          These services are not operated by ConfirmSeat, and their own
+          These services are not operated by ConfirmSeats, and their own
           terms and privacy policies apply to their use.
         </p>
       </Section>
       <Section title="7. Limitation of liability">
         <p>
-          ConfirmSeat&rsquo;s liability for any booking is limited to
-          the advance amount paid for that booking. ConfirmSeat is not
+          ConfirmSeats&rsquo;s liability for any booking is limited to
+          the advance amount paid for that booking. ConfirmSeats is not
           liable for losses caused by delays, cancellations, missed
           buses, or the operator&rsquo;s actions or omissions.
         </p>
@@ -266,7 +266,7 @@ export function TermsOfService() {
       </Section>
       <Section title="6. Operator responsibilities">
         <p>
-          Only verified operators may publish trips on ConfirmSeat.
+          Only verified operators may publish trips on ConfirmSeats.
           Operators must run the trip as published, keep their driving
           licence, vehicle permit, fitness certificate and insurance
           valid, and inform passengers of any delay or cancellation.
@@ -277,23 +277,23 @@ export function TermsOfService() {
         <p>
           Reach your boarding point on time. Carry a valid photo ID if
           the operator asks for one. Follow the operator&rsquo;s rules on
-          board, including luggage and seating rules. ConfirmSeat is not
+          board, including luggage and seating rules. ConfirmSeats is not
           responsible for a missed bus if you arrive late.
         </p>
       </Section>
       <Section title="8. Delays">
         <p>
           If a trip is delayed, the operator should inform passengers
-          and ConfirmSeat will show the live status wherever it is
-          available. ConfirmSeat is not liable for delays caused by
+          and ConfirmSeats will show the live status wherever it is
+          available. ConfirmSeats is not liable for delays caused by
           traffic, weather, road conditions or the operator.
         </p>
       </Section>
       <Section title="9. Our responsibility">
         <p>
-          ConfirmSeat is the booking facilitator. The operator is
+          ConfirmSeats is the booking facilitator. The operator is
           responsible for the journey, the vehicle and passenger safety
-          during the trip. ConfirmSeat&rsquo;s liability for any booking
+          during the trip. ConfirmSeats&rsquo;s liability for any booking
           is limited to the advance amount paid for that booking.
         </p>
       </Section>
@@ -337,7 +337,7 @@ export function PrivacyPolicy() {
           We use your data to confirm and manage bookings, show you your
           tickets, contact you about your trip, prevent misuse and fraud,
           and improve the service. We do not use your data for any
-          purpose unrelated to running ConfirmSeat.
+          purpose unrelated to running ConfirmSeats.
         </p>
       </Section>
       <Section title="3. How we store it">
@@ -381,21 +381,21 @@ export function PrivacyPolicy() {
       </Section>
       <Section title="7. Children">
         <p>
-          ConfirmSeat is for users aged 18 years or older. We do not
+          ConfirmSeats is for users aged 18 years or older. We do not
           knowingly collect data from children.
         </p>
       </Section>
       <Section title="8. Changes to this policy">
         <p>
           We may update this policy from time to time. The version shown
-          on this page is the current one. If you keep using ConfirmSeat
+          on this page is the current one. If you keep using ConfirmSeats
           after a change, you accept the updated policy.
         </p>
       </Section>
       <Section title="9. Contact us">
         <p>
           For questions about your data, use the Support section in the
-          ConfirmSeat app.
+          ConfirmSeats app.
         </p>
       </Section>
     </>

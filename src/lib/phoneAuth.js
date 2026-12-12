@@ -150,7 +150,16 @@ export function friendlyPhoneAuthError(error) {
     case "auth/network-request-failed":
       return "No internet connection. Please check and try again.";
     case "auth/invalid-app-credential":
+    case "auth/missing-app-credential":
+    case "auth/app-not-authorized":
       return "Phone sign-in is not set up correctly. Please use email login for now.";
+    case "auth/unauthorized-domain":
+      // Admin fix: Firebase Console -> Authentication -> Settings ->
+      // Authorized domains -> add this site's domain (confirmseats.in).
+      return "Phone sign-in is not enabled for this website yet. Please use email login for now.";
+    case "auth/billing-not-enabled":
+      // Admin fix: phone SMS needs the Blaze (pay-as-you-go) plan.
+      return "Phone sign-in is not enabled yet. Please use email login for now.";
     default:
       return "Something went wrong. Please try again.";
   }
