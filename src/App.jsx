@@ -447,6 +447,22 @@ function getQuickDateChips() {
   });
 }
 
+const QUICK_DATE_MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+// Short label like "20 Dec" for a "YYYY-MM-DD" date, or "" when invalid.
+function formatShortDate(value) {
+  const parts = (value || "").split("-");
+  if (parts.length !== 3) return "";
+  const month = QUICK_DATE_MONTHS[Number(parts[1]) - 1];
+  if (!month) return "";
+  return Number(parts[2]) + " " + month;
+}
+function isQuickChipDate(value) {
+  return getQuickDateChips().some((chip) => chip.value === value);
+}
+
 function App() {
   // Role Switcher: 'PASSENGER' | 'OPERATOR' | 'ADMIN'
   const [currentRole, setCurrentRole] = useState("PASSENGER");
@@ -954,6 +970,8 @@ function App() {
     passengersCount: 1,
     timeSlot: "ALL",
   });
+  // Opens the native date picker from the calendar chip.
+  const calendarInputRef = useRef(null);
   const [selectedTrip, setSelectedTrip] = useState(null);
   const [selectedSeats, setSelectedSeats] = useState([]);
   const [passengerDetails, setPassengerDetails] = useState({
@@ -5077,7 +5095,7 @@ const downloadTicketPdf = async () => {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {/* Origin Stop */}
                 <div>
                   <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
@@ -5128,24 +5146,6 @@ const downloadTicketPdf = async () => {
                   </div>
                 </div>
 
-                {/* Travel Date */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    {t("search.date")}
-                  </label>
-                  <input
-                    type="date"
-                    value={searchQuery.date}
-                    onChange={(e) =>
-                      setSearchQuery((prev) => ({
-                        ...prev,
-                        date: e.target.value,
-                      }))
-                    }
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold text-brand-navy focus:ring-2 focus:ring-brand-teal focus:outline-none"
-                  />
-                </div>
-
                 {/* Group Size Selector */}
                 <div>
                   <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
@@ -5186,8 +5186,11 @@ const downloadTicketPdf = async () => {
                 </div>
               </div>
 
-              {/* Quick date chips (ixigo-style) — passenger search only */}
-              <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+              {/* Journey Date — quick chips + calendar (ixigo-style), passenger search only */}
+              <label className="block text-xs font-bold text-slate-600 uppercase mb-1 mt-4">
+                {t("search.date")}
+              </label>
+              <div className="flex gap-2 overflow-x-auto pb-1">
                 {getQuickDateChips().map((chip) => {
                   const selected = searchQuery.date === chip.value;
                   return (
@@ -5219,6 +5222,45 @@ const downloadTicketPdf = async () => {
                     </button>
                   );
                 })}
+                {/* Calendar — pick any other date */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = calendarInputRef.current;
+                    if (el) {
+                      if (typeof el.showPicker === "function") el.showPicker();
+                      else el.click();
+                    }
+                  }}
+                  className="w-16 shrink-0 rounded-xl border px-2 py-2 text-center transition-colors bg-slate-100 text-brand-navy border-slate-200 hover:bg-slate-200"
+                  title={t("search.date")}
+                >
+                  <span className="block text-[11px] font-semibold leading-tight">
+                    {isQuickChipDate(searchQuery.date)
+                      ? " "
+                      : formatShortDate(searchQuery.date)}
+                  </span>
+                  <span className="block text-base leading-tight">
+                    <i className="fa-solid fa-calendar-days"></i>
+                  </span>
+                  <span className="block text-[11px] font-semibold leading-tight">
+                    {" "}
+                  </span>
+                </button>
+                <input
+                  ref={calendarInputRef}
+                  type="date"
+                  value={searchQuery.date}
+                  onChange={(e) =>
+                    setSearchQuery((prev) => ({
+                      ...prev,
+                      date: e.target.value,
+                    }))
+                  }
+                  className="absolute w-px h-px opacity-0 pointer-events-none"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                />
               </div>
 
               {isReverseTrip && (
