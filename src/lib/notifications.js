@@ -47,7 +47,9 @@ export function registerAppServiceWorker() {
 }
 
 function vapidKey() {
-  const key = import.meta.env.VITE_FIREBASE_VAPID_KEY || "";
+  const key =
+    import.meta.env.VITE_FIREBASE_VAPID_KEY ||
+    "BD4LgDb4X1aJyqXyju9KPd9_V4A9q7r46rpZAO35M1bbcC0k8X4tfixu_fm7RfMk4Y0u63egTVNTBc2Tztlw8qY";
   return typeof key === "string" ? key.trim() : "";
 }
 
