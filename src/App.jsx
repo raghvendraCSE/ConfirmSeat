@@ -4098,7 +4098,7 @@ const downloadTicketPdf = async () => {
 
       {/* MAIN APP HEADER */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b border-slate-200 shadow-sm before:block before:h-[3px] before:bg-gradient-to-r before:from-[#008CFF] before:via-[#38BDF8] before:to-[#F59E0B]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="w-full px-4 sm:px-8 lg:px-14 h-16 flex items-center justify-between gap-4">
           {/* Brand Logo & Tagline */}
           <motion.div
             className="flex items-center space-x-3 cursor-pointer group"
@@ -4544,7 +4544,7 @@ const downloadTicketPdf = async () => {
       )}
 
       {/* MAIN BODY ROUTING */}
-      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 ${currentView === "AUTH" || currentView === "PROFILE" ? "py-3" : "py-6"}`}>
+      <main className={`flex-1 w-full px-4 sm:px-8 lg:px-14 ${currentView === "AUTH" || currentView === "PROFILE" ? "py-3" : "py-6"}`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={currentView}

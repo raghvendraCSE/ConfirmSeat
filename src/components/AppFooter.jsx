@@ -11,7 +11,7 @@ export default function AppFooter({ onNavigate, onLegal }) {
   return (
     <footer className="relative bg-gradient-to-b from-white to-[#F4F9FF] text-slate-500 text-xs border-t border-slate-200">
       <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#008CFF] via-[#5CB3FF] to-[#F59E0B]" />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 grid gap-3 md:grid-cols-2 md:items-center">
+      <div className="w-full px-4 sm:px-8 lg:px-14 py-3 grid gap-3 md:grid-cols-2 md:items-center">
         {/* Left side: brand + network */}
         <div className="flex flex-col items-center md:items-start gap-2">
           <div className="flex items-center gap-2">
