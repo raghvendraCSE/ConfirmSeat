@@ -235,13 +235,15 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "" })
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={onUseEmail}
-        className="w-full text-xs font-bold text-slate-500 hover:text-brand-teal"
-      >
-        Use email instead
-      </button>
+      {onUseEmail && (
+        <button
+          type="button"
+          onClick={onUseEmail}
+          className="w-full text-xs font-bold text-slate-500 hover:text-brand-teal"
+        >
+          Use email instead
+        </button>
+      )}
     </div>
   );
 }
