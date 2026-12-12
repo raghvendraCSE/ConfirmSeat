@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/check-features.mjs && vite build",
     "preview": "vite preview",
     "lint": "eslint src",
     "test:rules": "npx -y firebase-tools@13.35.1 emulators:exec --only firestore 'node --test tests/rules.test.js'"
