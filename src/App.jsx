@@ -5126,6 +5126,7 @@ const downloadTicketPdf = async () => {
                   </div>
                   <input
                     type="date"
+                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* native tap fallback */ } }}
                     min={new Date().toLocaleDateString("en-CA")}
                     value={searchQuery.date}
                     onChange={(e) => e.target.value && setSearchQuery((prev) => ({ ...prev, date: e.target.value }))}
