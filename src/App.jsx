@@ -1699,10 +1699,14 @@ function App() {
       );
       return;
     }
-    if (authPurpose === "PASSENGER" && role === "OPERATOR_PENDING") {
+    if (authPurpose === "PASSENGER" && role !== "PASSENGER") {
       await signOut(auth);
       setAuthError(
-        "Your account is awaiting operator approval. Choose Operator Login to check access status.",
+        role === "OPERATOR_PENDING"
+          ? "Your account is awaiting operator approval. Choose Operator Login to check access status."
+          : role === "OPERATOR"
+            ? "This is an operator account. Choose Operator Login to sign in."
+            : "This is an admin account. Passenger Login is only for passenger accounts.",
       );
       return;
     }
@@ -3862,7 +3866,7 @@ const downloadTicketPdf = async () => {
   const renderOperatorSignupForm = () => {
     const f = opForm;
     const OP_INPUT =
-      "w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow";
+      "w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow";
     const OP_LABEL = "block text-xs font-bold text-slate-600 mb-1";
     const passwordField = (label, key, show, setShow, placeholder) => (
       <div>
@@ -3892,7 +3896,7 @@ const downloadTicketPdf = async () => {
     );
 
     return (
-      <form onSubmit={handleAuthSubmit} className="space-y-3" noValidate>
+      <form onSubmit={handleAuthSubmit} className="space-y-5" noValidate>
         <div>
           <h2 className="text-lg font-extrabold text-brand-navy">
             Your account
@@ -3904,7 +3908,7 @@ const downloadTicketPdf = async () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="sm:col-span-2">
             <label className={OP_LABEL}>Operator or business name</label>
             <input
@@ -4683,9 +4687,9 @@ const downloadTicketPdf = async () => {
                     {authMode === "signup" && authPurpose === "OPERATOR" ? (
                       renderOperatorSignupForm()
                     ) : (
-                      <form onSubmit={handleAuthSubmit} className="space-y-2.5">
+                      <form onSubmit={handleAuthSubmit} className="space-y-4">
                         {authMode === "signup" && (
-                          <div className="grid grid-cols-2 gap-2.5">
+                          <div className="space-y-4">
                             <div>
                               <label className="block text-xs font-bold text-slate-600 mb-1">
                                 Full name
@@ -4700,7 +4704,7 @@ const downloadTicketPdf = async () => {
                                     fullName: e.target.value,
                                   }))
                                 }
-                                className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
+                                className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                                 placeholder="Your full name"
                               />
                             </div>
@@ -4719,7 +4723,7 @@ const downloadTicketPdf = async () => {
                                     phone: e.target.value,
                                   }))
                                 }
-                                className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
+                                className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                                 placeholder="+91 98765 43210"
                               />
                             </div>
@@ -4740,11 +4744,11 @@ const downloadTicketPdf = async () => {
                                 email: e.target.value,
                               }))
                             }
-                            className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
+                            className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                             placeholder="you@example.com"
                           />
                         </div>
-                        <div className={authMode === "signup" ? "grid grid-cols-2 gap-2.5" : ""}>
+                        <div className={authMode === "signup" ? "space-y-4" : ""}>
                         {authMode !== "forgot" && (
                           <div>
                             <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -4767,7 +4771,7 @@ const downloadTicketPdf = async () => {
                                   password: e.target.value,
                                 }))
                               }
-                              className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow pr-10"
+                              className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow pr-10"
                               placeholder="At least 8 characters"
                             />
                               <button
@@ -4800,8 +4804,8 @@ const downloadTicketPdf = async () => {
                                   confirmPassword: e.target.value,
                                 }))
                               }
-                              className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow pr-10"
-                              placeholder="Re-enter"
+                              className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow pr-10"
+                              placeholder="Re-enter password"
                             />
                               <button
                                 type="button"
