@@ -448,6 +448,17 @@ function App() {
 
   // Current page / view
   const [currentView, setCurrentView] = useState("HOME");
+  const [splashDone, setSplashDone] = useState(
+    () => sessionStorage.getItem("cs-splash-seen") === "1",
+  );
+  useEffect(() => {
+    if (splashDone) return undefined;
+    const timer = setTimeout(() => {
+      sessionStorage.setItem("cs-splash-seen", "1");
+      setSplashDone(true);
+    }, 2700);
+    return () => clearTimeout(timer);
+  }, [splashDone]);
   // Legal-docs tab inside the Policies view: "regulations" is the default
   // (the existing Expressway Regulations page); the consent line and the
   // footer open one of the four legal documents instead.
@@ -4047,7 +4058,31 @@ const downloadTicketPdf = async () => {
     );
   }
   return (
-    <div className="min-h-screen flex flex-col bg-brand-surface text-brand-navy pb-20 md:pb-0">
+    <div className="min-h-screen flex flex-col bg-[linear-gradient(180deg,#050B1F_0%,#0A1F44_340px,#DCEBFF_720px,#EAF4FF_100%)] text-brand-navy pb-20 md:pb-0">
+      {!splashDone && (
+        <div
+          className="cs-splash fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[radial-gradient(640px_340px_at_50%_32%,#123A6B,#050B1F_68%)]"
+          onClick={() => {
+            sessionStorage.setItem("cs-splash-seen", "1");
+            setSplashDone(true);
+          }}
+        >
+          <div className="relative">
+            <span className="cs-splash-ring absolute inset-0 rounded-[34px] border-2 border-[#38BDF8]" />
+            <span className="cs-splash-ring absolute inset-0 rounded-[34px] border border-[#F59E0B]" style={{ animationDelay: "0.7s" }} />
+            <div className="cs-splash-logo relative w-32 h-32 rounded-[34px] overflow-hidden bg-white shadow-[0_28px_70px_rgba(0,140,255,0.5)]">
+              <img src="/confirmseats-logo.svg" alt="ConfirmSeats logo" className="w-full h-full object-cover" />
+              <span className="cs-splash-shine absolute inset-y-0 w-1/3 bg-white/35" />
+            </div>
+          </div>
+          <div className="cs-splash-name mt-7 text-4xl font-black tracking-tight text-white">
+            Confirm<span className="text-[#38BDF8]">Seats</span>
+          </div>
+          <div className="cs-splash-tag mt-2 text-sm font-semibold text-slate-300">
+            Your Journey. Your Seat. Confirmed.
+          </div>
+        </div>
+      )}
       {/* TOP ANNOUNCEMENT & PILOT BANNER */}
       <div className="bg-white text-slate-600 text-xs py-1.5 px-4 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
         <div className="flex items-center space-x-2">
