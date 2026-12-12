@@ -649,6 +649,16 @@ function App() {
   const [showBoardingScanner, setShowBoardingScanner] = useState(false);
   const [publicOperator, setPublicOperator] = useState(null);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const operatorTools = [
+                      ["Add staff", () => { const name = window.prompt("Staff name"); if (!name) return; const phone = window.prompt("Staff phone") || ""; const role = window.prompt("Role (Manager / Conductor / Driver)", "Conductor") || "Staff"; const key = `cs-staff-${currentUser?.id}`; const list = JSON.parse(localStorage.getItem(key) || "[]"); list.push({ name, phone, role }); localStorage.setItem(key, JSON.stringify(list)); showToast(`Staff added: ${name}`, "success"); }],
+                      ["View staff", () => { const list = JSON.parse(localStorage.getItem(`cs-staff-${currentUser?.id}`) || "[]"); window.alert(list.length ? list.map((x) => `${x.name} · ${x.role} · ${x.phone}`).join("\n") : "No staff added yet."); }],
+                      ["Add expense", () => { const label = window.prompt("Expense (Diesel / Toll / Driver)"); if (!label) return; const amount = Number(window.prompt("Amount (₹)") || 0); if (!amount) return; const key = `cs-expenses-${currentUser?.id}`; const list = JSON.parse(localStorage.getItem(key) || "[]"); list.push({ label, amount, date: new Date().toISOString().slice(0,10) }); localStorage.setItem(key, JSON.stringify(list)); showToast(`Expense saved: ${label} ₹${amount}`, "success"); }],
+                      ["View expenses", () => { const list = JSON.parse(localStorage.getItem(`cs-expenses-${currentUser?.id}`) || "[]"); window.alert(list.length ? list.map((x) => `${x.date} · ${x.label} · ₹${x.amount}`).join("\n") : "No expenses yet."); }],
+                      ["Coupon", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date} (Waitlist: ${t.waitlistCount || 0})`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const code = window.prompt("Coupon code", trip.couponCode || "REGULAR50"); if (code === null) return; const off = window.prompt("Discount amount (₹)", String(trip.couponDiscount || 50)); if (off === null) return; try { await updateDoc(doc(db, "trips", trip.id), { couponCode: code.toUpperCase(), couponDiscount: Number(off) || 0 }); showToast("Coupon saved.", "success"); } catch { showToast("Could not save coupon.", "error"); } }],
+                      ["Payout statement", () => { const mine = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED"); const expenses = JSON.parse(localStorage.getItem(`cs-expenses-${currentUser?.id}`) || "[]"); const totalExp = expenses.reduce((a, x) => a + x.amount, 0); const earned = mine.reduce((a, b) => a + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0); const rows = [["Payout statement"],["Operator", currentUser?.businessName || currentUser?.fullName || ""],["Date", new Date().toISOString().slice(0,10)],[""],["Booking","Advance","Balance","Collected"], ...mine.map((b) => [b.id, b.advancePaid || 0, b.balanceDue || 0, b.operatorReportedCollected || b.cashCollected ? "Yes" : "No"]), [""],["Total earnings", earned],["Total expenses", totalExp],["Net", earned - totalExp]]; const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payout-statement.csv"; a.click(); URL.revokeObjectURL(a.href); }],
+                      ["Message passengers", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date}`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || ""); if (msg === null) return; try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); } catch { showToast("Could not send message.", "error"); } }],
+                      ["Earnings & Manifest", () => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); }],
+                    ];
   const [vehiclesOpen, setVehiclesOpen] = useState(false);
   const [addTripOpen, setAddTripOpen] = useState(false);
   const [activationOpen, setActivationOpen] = useState(false);
@@ -4297,16 +4307,7 @@ const downloadTicketPdf = async () => {
                 </button>
                 {toolsOpen && (
                   <span className="absolute left-0 top-full mt-2 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 z-50 flex flex-col text-left">
-                    {[
-                      ["Add staff", () => { const name = window.prompt("Staff name"); if (!name) return; const phone = window.prompt("Staff phone") || ""; const role = window.prompt("Role (Manager / Conductor / Driver)", "Conductor") || "Staff"; const key = `cs-staff-${currentUser?.id}`; const list = JSON.parse(localStorage.getItem(key) || "[]"); list.push({ name, phone, role }); localStorage.setItem(key, JSON.stringify(list)); showToast(`Staff added: ${name}`, "success"); }],
-                      ["View staff", () => { const list = JSON.parse(localStorage.getItem(`cs-staff-${currentUser?.id}`) || "[]"); window.alert(list.length ? list.map((x) => `${x.name} · ${x.role} · ${x.phone}`).join("\n") : "No staff added yet."); }],
-                      ["Add expense", () => { const label = window.prompt("Expense (Diesel / Toll / Driver)"); if (!label) return; const amount = Number(window.prompt("Amount (₹)") || 0); if (!amount) return; const key = `cs-expenses-${currentUser?.id}`; const list = JSON.parse(localStorage.getItem(key) || "[]"); list.push({ label, amount, date: new Date().toISOString().slice(0,10) }); localStorage.setItem(key, JSON.stringify(list)); showToast(`Expense saved: ${label} ₹${amount}`, "success"); }],
-                      ["View expenses", () => { const list = JSON.parse(localStorage.getItem(`cs-expenses-${currentUser?.id}`) || "[]"); window.alert(list.length ? list.map((x) => `${x.date} · ${x.label} · ₹${x.amount}`).join("\n") : "No expenses yet."); }],
-                      ["Coupon", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date} (Waitlist: ${t.waitlistCount || 0})`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const code = window.prompt("Coupon code", trip.couponCode || "REGULAR50"); if (code === null) return; const off = window.prompt("Discount amount (₹)", String(trip.couponDiscount || 50)); if (off === null) return; try { await updateDoc(doc(db, "trips", trip.id), { couponCode: code.toUpperCase(), couponDiscount: Number(off) || 0 }); showToast("Coupon saved.", "success"); } catch { showToast("Could not save coupon.", "error"); } }],
-                      ["Payout statement", () => { const mine = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED"); const expenses = JSON.parse(localStorage.getItem(`cs-expenses-${currentUser?.id}`) || "[]"); const totalExp = expenses.reduce((a, x) => a + x.amount, 0); const earned = mine.reduce((a, b) => a + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0); const rows = [["Payout statement"],["Operator", currentUser?.businessName || currentUser?.fullName || ""],["Date", new Date().toISOString().slice(0,10)],[""],["Booking","Advance","Balance","Collected"], ...mine.map((b) => [b.id, b.advancePaid || 0, b.balanceDue || 0, b.operatorReportedCollected || b.cashCollected ? "Yes" : "No"]), [""],["Total earnings", earned],["Total expenses", totalExp],["Net", earned - totalExp]]; const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payout-statement.csv"; a.click(); URL.revokeObjectURL(a.href); }],
-                      ["Message passengers", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date}`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || ""); if (msg === null) return; try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); } catch { showToast("Could not send message.", "error"); } }],
-                      ["Earnings & Manifest", () => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); }],
-                    ].map(([label, action]) => (
+                    {operatorTools.map(([label, action]) => (
                       <button key={label} type="button" onClick={() => { setToolsOpen(false); action(); }} className="text-left px-3 py-2 rounded-lg hover:bg-[#EAF4FF] hover:text-[#008CFF] text-sm font-semibold text-slate-700">
                         {label}
                       </button>
@@ -4512,6 +4513,25 @@ const downloadTicketPdf = async () => {
         {mobileMenuOpen && (
           <div className="md:hidden border-t border-slate-200 bg-white">
             <div className="px-4 py-2 flex flex-col text-sm font-semibold text-slate-700">
+              {isOperatorAccount ? (<>
+              <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "OPERATOR_DASH" ? "text-[#008CFF]" : ""}`}>
+                <i className="fa-solid fa-gauge mr-1.5"></i> Dashboard
+              </button>
+              <div className="py-2 border-b border-slate-100">
+                <p className="py-1 text-xs font-bold uppercase tracking-wide text-slate-400"><i className="fa-solid fa-screwdriver-wrench mr-1.5"></i>Tools</p>
+                {operatorTools.map(([label, action]) => (
+                  <button key={label} type="button" onClick={() => { setMobileMenuOpen(false); action(); }} className="block w-full text-left py-2 pl-5 hover:text-[#008CFF]">
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button onClick={() => { setCurrentView("SOS"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 font-bold ${currentView === "SOS" ? "text-rose-600" : "text-rose-500"}`}>
+                <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
+              </button>
+              <button onClick={() => { setCurrentView("SUPPORT"); setMobileMenuOpen(false); }} className={`text-left py-3 hover:text-[#008CFF] ${currentView === "SUPPORT" ? "text-[#008CFF]" : ""}`}>
+                <i className="fa-solid fa-circle-question mr-1.5"></i> {t("nav.help")}
+              </button>
+              </>) : (<>
               <button
                 onClick={() => {
                   setCurrentView("HOME");
@@ -4575,6 +4595,7 @@ const downloadTicketPdf = async () => {
                 <i className="fa-solid fa-location-dot mr-1.5"></i>{" "}
                 {t("nav.trackBus")}
               </button>
+              </>)}
               {/* Language + role switcher live inside the menu on mobile (11 Dec 2026) —
                   the header row shows logo + hamburger only below md. */}
               <div className="pt-3 mt-1 border-t border-slate-100 flex flex-wrap items-center gap-2">
@@ -8963,7 +8984,7 @@ const downloadTicketPdf = async () => {
                                 <h4 className="text-sm font-bold text-slate-700">
                                   {title} ({items.length})
                                 </h4>
-                                <button type="button" onClick={(e) => { e.stopPropagation(); setPastTripsOpen((v) => !v); }} className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm" aria-expanded={pastTripsOpen}>
+                                <button type="button" onClick={(e) => { e.stopPropagation(); setPastTripsOpen((v) => !v); }} className="hidden sm:inline-block text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm" aria-expanded={pastTripsOpen}>
                                   Past Trips {pastTripsOpen ? "▴" : "▾"}
                                 </button>
                               </div>
@@ -8972,7 +8993,7 @@ const downloadTicketPdf = async () => {
                                 {title} ({items.length})
                               </h4>
                             )}
-                            {(!isPast || myTripsOpen) && (<>
+                            <div className={!isPast || pastTripsOpen ? "" : "sm:hidden"}>
                             {items.length === 0 ? (
                               <p className="text-xs text-slate-500">No {key.toLowerCase()} trips.</p>
                             ) : (
@@ -9023,7 +9044,8 @@ const downloadTicketPdf = async () => {
                                               </span>
                                             </div>
                                           )}
-                                        <button
+                                        {isPast && (
+<button
                                           type="button"
                                           onClick={() => {
                                             setTripForm({
@@ -9045,21 +9067,22 @@ const downloadTicketPdf = async () => {
                                           <i className="fa-solid fa-copy mr-1"></i>
                                           Copy this trip
                                         </button>
+)}
                                         {trip.status === "SCHEDULED" && (
-                                          <span className="flex flex-wrap gap-3">
-                                            <button type="button" className="text-xs font-bold text-amber-600 hover:underline" onClick={async () => {
+                                          <span className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:gap-3 sm:w-auto">
+                                            <button type="button" className="text-xs font-bold text-amber-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const mins = window.prompt("How many minutes late is the bus?", String(trip.delayMinutes || 30));
                                               if (mins === null) return;
                                               try { await updateDoc(doc(db, "trips", trip.id), { delayMinutes: Math.max(0, Number(mins) || 0) }); showToast("Delay updated.", "success"); }
                                               catch { showToast("Could not update delay.", "error"); }
                                             }}>Update delay{trip.delayMinutes ? ` (${trip.delayMinutes} min)` : ""}</button>
-                                            <button type="button" className="text-xs font-bold text-slate-600 hover:underline" onClick={async () => {
+                                            <button type="button" className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const seats = window.prompt("Which seats to block? Write with commas, e.g. 1,2", (trip.blockedSeats || []).join(","));
                                               if (seats === null) return;
                                               try { await updateDoc(doc(db, "trips", trip.id), { blockedSeats: seats.split(",").map((x) => x.trim()).filter(Boolean) }); showToast("Seats blocked.", "success"); }
                                               catch { showToast("Could not block seats.", "error"); }
                                             }}>Block seats{(trip.blockedSeats || []).length ? ` (${trip.blockedSeats.join(",")})` : ""}</button>
-                                            <button type="button" className="text-xs font-bold text-slate-600 hover:underline" onClick={async () => {
+                                            <button type="button" className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const name = window.prompt("Driver name", trip.driverName || "");
                                               if (name === null) return;
                                               const phone = window.prompt("Driver phone", trip.driverPhone || "");
@@ -9067,7 +9090,7 @@ const downloadTicketPdf = async () => {
                                               try { await updateDoc(doc(db, "trips", trip.id), { driverName: name, driverPhone: phone }); showToast("Driver assigned.", "success"); }
                                               catch { showToast("Could not assign driver.", "error"); }
                                             }}>Driver{trip.driverName ? `: ${trip.driverName}` : " assign"}</button>
-                                            <button type="button" className="text-xs font-bold text-slate-600 hover:underline" onClick={async () => {
+                                            <button type="button" className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const time = window.prompt("Departure time (HH:MM)", trip.departureTime || "");
                                               if (time === null) return;
                                               const fare = window.prompt("Base fare (₹)", String(trip.baseFare ?? ""));
@@ -9085,14 +9108,14 @@ const downloadTicketPdf = async () => {
                                               try { await updateDoc(doc(db, "trips", trip.id), patch); showToast("Trip updated.", "success"); }
                                               catch { showToast("Could not update trip.", "error"); }
                                             }}>Edit time / fare</button>
-                                            <button type="button" className="text-xs font-bold text-[#008CFF] hover:underline" onClick={async () => {
+                                            <button type="button" className="text-xs font-bold text-[#008CFF] bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || "");
                                               if (msg === null) return;
                                               try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); }
                                               catch { showToast("Could not send message.", "error"); }
                                             }}>Message passengers</button>
                                             <span className="text-xs text-slate-500">Waitlist: {trip.waitlistCount || 0}</span>
-                                            <button type="button" className="text-xs font-bold text-rose-600 hover:underline" onClick={async () => {
+                                            <button type="button" className="text-xs font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const reason = window.prompt("Reason for cancelling this trip (passengers will see it)");
                                               if (!reason) return;
                                               if (!window.confirm("Cancel this trip? Booked passengers will be refunded.")) return;
@@ -9199,7 +9222,7 @@ const downloadTicketPdf = async () => {
                                 )}
                               </div>
                             )}
-                            </>)}
+                            </div>
                           </section>
                           );
                         };
@@ -9239,7 +9262,7 @@ const downloadTicketPdf = async () => {
                 });
                 return (
               <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4 overflow-hidden">
-                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer" onClick={() => setManifestOpen((v) => !v)}>
                   <div>
                     <h3 className="text-lg font-bold text-brand-navy">
                       Live Passenger Manifest & On-Board Check-In
@@ -9284,16 +9307,7 @@ const downloadTicketPdf = async () => {
                     >
                       <i className="fa-solid fa-file-arrow-down mr-1"></i>Excel/CSV
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const lines = manifestBookings.filter((b)=>b.status==="CONFIRMED").map((b)=>`${(b.seats||[]).join(",")} · ${b.passengerName||""} · ${b.originId} → ${b.destinationId} · Bal ₹${b.balanceDue||0}`);
-                        window.open(`https://wa.me/?text=${encodeURIComponent("Passenger list\n"+lines.join("\n"))}`, "_blank");
-                      }}
-                      className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg"
-                    >
-                      <i className="fa-brands fa-whatsapp mr-1"></i>WhatsApp
-                    </button>
+                    
                   </div>
                 </div>
 
