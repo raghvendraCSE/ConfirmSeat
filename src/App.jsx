@@ -49,7 +49,6 @@ import {
   submitOperatorApplication,
   subscribeOperatorApplications,
 } from "./lib/operatorApplications.js";
-import { uploadOperatorDocs } from "./lib/storageUpload.js";
 import {
   reviewActivationRequest,
   saveAdminPaymentConfig,
@@ -70,14 +69,10 @@ import {
   EMPTY_OP_FORM,
   calculateFare,
   getOccupiedSeatsForSegment,
-  isValidAadhaar,
-  normalizeDl,
-  isValidDl,
   normalizeReg,
   isValidReg,
   formatReg,
   isFutureDate,
-  ageFromDob,
 } from "./data/index.js";
 
 import AppFooter from "./components/AppFooter.jsx";
@@ -93,7 +88,6 @@ import {
   stopLiveSharing,
   setLiveSharingPassengers,
 } from "./lib/liveLocation.js";
-import DocumentScanner from "./components/DocumentScanner.jsx";
 import { STRINGS } from "./lib/i18n.js";
 import {
   subscribeRemoteSeatLocks,
@@ -1389,14 +1383,10 @@ function App() {
       unsubscribe();
     };
   }, []);
-  // Operator onboarding wizard: 1 Account, 2 Identity & licence, 3 Vehicle, 4 Review
-  const [opStep, setOpStep] = useState(1);
+  // Operator signup is a single Account form (business name + consent here;
+  // name/phone/email/password live in authForm). Identity/vehicle details
+  // are collected later, after admin approval.
   const [opForm, setOpForm] = useState(EMPTY_OP_FORM);
-  // Document scanner (operator signup): which doc is being scanned, or null.
-  const [scanDoc, setScanDoc] = useState(null);
-  useEffect(() => {
-    if (currentView === "AUTH") window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [opStep]);
 
   // Mobile fix (11 Dec 2026): every screen change starts at the top,
   // otherwise users land mid-page after Results -> Seats -> Checkout.
@@ -1442,178 +1432,30 @@ function App() {
 
   const setOp = (key, value) => setOpForm((p) => ({ ...p, [key]: value }));
 
-  // Operator document files, kept out of form state (File objects are not
-  // serialisable). handleOpDoc stores the File here; the files are uploaded
-  // to Firebase Storage when the application is submitted.
-  const opDocFiles = useRef({});
-
-  const handleOpDoc = (key, file) => {
-    if (!file) {
-      delete opDocFiles.current[key];
-      setOpForm((p) => ({ ...p, docs: { ...p.docs, [key]: null } }));
-      return;
-    }
-    if (!(file.type.startsWith("image/") || file.type === "application/pdf")) {
-      setAuthError(
-        "Upload a PDF or an image (JPG, PNG) for " + OP_DOC_LABELS[key] + ".",
-      );
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setAuthError(
-        OP_DOC_LABELS[key] + " is larger than 5 MB. Upload a smaller file.",
-      );
-      return;
-    }
-    setAuthError("");
-    opDocFiles.current[key] = file;
-    setOpForm((p) => ({
-      ...p,
-      docs: { ...p.docs, [key]: { name: file.name, size: file.size } },
-    }));
-  };
-  // Document scanner: docs in scan order (DL on step 2, the rest on step 3).
-  const SCAN_DOCS = ["dl", "rc", "permit", "fitness", "insurance"];
-  const openScanner = (key) => {
-    setAuthError("");
-    setScanDoc(key);
-  };
-  // Apply a scan: attach the captured photo as the document, fill the
-  // parsed fields (operator reviews them on screen), then advance to the
-  // next unscanned document — one after another. Cancel any time with X.
-  const handleScanned = (key, file, fields) => {
-    handleOpDoc(key, file);
-    Object.entries(fields || {}).forEach(([k, v]) => {
-      if (v !== undefined && v !== null && String(v).trim() !== "") setOp(k, v);
-    });
-    const done = { ...opForm.docs, [key]: true };
-    const next = SCAN_DOCS.find((k) => !done[k]);
-    if (next) {
-      if (next !== "dl" && opStep === 2) setOpStep(3);
-      setScanDoc(next);
-      showToast(
-        OP_DOC_LABELS[key] + " scanned — now scan " + OP_DOC_LABELS[next] + ".",
-        "success",
-      );
-    } else {
-      setScanDoc(null);
-      showToast(
-        "All documents scanned. Please check the details and continue.",
-        "success",
-      );
-    }
-  };
-
-
-  const validateOperatorStep = (step) => {
-    const f = opForm;
-    if (step === 1) {
-      if (!f.businessName.trim())
-        return "Enter your operator or business name.";
-      if (!authForm.fullName.trim()) return "Enter your full name.";
-      if (!/^\+?[0-9\s-]{10,15}$/.test(authForm.phone.trim()))
-        return "Enter a valid phone number.";
-      if (authForm.password.length < 8)
-        return "Password must contain at least 8 characters.";
-      if (authForm.password !== authForm.confirmPassword)
-        return "Passwords do not match.";
-    }
-    if (step === 2) {
-      if (!f.dob || ageFromDob(f.dob) < 18)
-        return "Enter your date of birth. Drivers must be at least 18.";
-      if (!isValidDl(f.dlNumber))
-        return "Enter a valid driving licence number, for example UP3220110012345.";
-      if (!f.dlName.trim())
-        return "Enter the name exactly as printed on your driving licence.";
-      if (!f.dlRto.trim()) return "Enter the RTO that issued your licence.";
-      if (!isFutureDate(f.dlValidUpto))
-        return "Your driving licence has expired or the validity date is missing.";
-      if (f.psvBadge.trim().length < 3)
-        return "Enter your public service vehicle (PSV) badge number.";
-      if (!isValidAadhaar(f.aadhaar))
-        return "Enter a valid 12-digit Aadhaar number.";
-      if (!f.docs.dl) return "Upload a photo or PDF of your driving licence.";
-    }
-    if (step === 3) {
-      if (!isValidReg(f.vehReg))
-        return "Enter a valid registration number, for example UP 32 CZ 8920.";
-      if (!f.vehModel.trim()) return "Enter the vehicle make and model.";
-      const yr = Number(f.vehYear);
-      if (!(yr >= 2000 && yr <= new Date().getFullYear() + 1))
-        return "Enter a valid year of manufacture.";
-      const cap = Number(f.vehCapacity);
-      if (!(Number.isInteger(cap) && cap >= 4 && cap <= 60))
-        return "Enter the seating capacity printed on the RC (4 to 60 seats).";
-      if (!f.rcOwner.trim())
-        return "Enter the registered owner name from the RC.";
-      if (!f.permitNo.trim()) return "Enter the permit number.";
-      if (!isFutureDate(f.permitValidUpto))
-        return "The permit has expired or its validity date is missing.";
-      if (!isFutureDate(f.fitnessValidUpto))
-        return "The fitness certificate has expired or its validity date is missing.";
-      if (!isFutureDate(f.insuranceValidUpto))
-        return "The insurance has expired or its validity date is missing.";
-      const missing = ["rc", "permit", "fitness", "insurance"].filter(
-        (k) => !f.docs[k],
-      );
-      if (missing.length)
-        return (
-          "Upload: " + missing.map((k) => OP_DOC_LABELS[k]).join(", ") + "."
-        );
-    }
-    if (step === 4 && !f.consent)
+  // Operator signup validation: account fields + consent only.
+  const validateOperatorSignup = () => {
+    if (!opForm.businessName.trim())
+      return "Enter your operator or business name.";
+    if (!authForm.fullName.trim()) return "Enter your full name.";
+    if (!/^\+?[0-9\s-]{10,15}$/.test(authForm.phone.trim()))
+      return "Enter a valid phone number.";
+    if (authForm.password.length < 8)
+      return "Password must contain at least 8 characters.";
+    if (authForm.password !== authForm.confirmPassword)
+      return "Passwords do not match.";
+    if (!opForm.consent)
       return "Confirm that the details are accurate to submit your request.";
     return "";
   };
 
-  // uploadedDocs (optional): Storage upload results from
-  // uploadOperatorDocs, keyed by document type. When present, the stored
-  // document entry carries the download URL + Storage path; otherwise it
-  // keeps the plain {name, size} metadata (no file attached).
-  const buildOperatorProfile = (uploadedDocs) => {
-    const f = opForm;
-    const aadhaarDigits = f.aadhaar.replace(/\s/g, "");
-    return {
-      businessName: f.businessName.trim(),
-      status: "PENDING_REVIEW",
-      submittedAt: new Date().toISOString(),
-      identity: {
-        dob: f.dob,
-        aadhaarLast4: aadhaarDigits.slice(-4),
-        aadhaarVerificationMode: "MANUAL_REVIEW",
-      },
-      licence: {
-        number: normalizeDl(f.dlNumber),
-        nameOnLicence: f.dlName.trim(),
-        type: f.dlType,
-        rto: f.dlRto.trim(),
-        validUpto: f.dlValidUpto,
-        psvBadge: f.psvBadge.trim(),
-      },
-      vehicle: {
-        regNo: formatReg(f.vehReg),
-        category: f.vehCategory,
-        model: f.vehModel.trim(),
-        year: Number(f.vehYear),
-        capacity: Number(f.vehCapacity),
-        rcOwner: f.rcOwner.trim(),
-        permitNo: f.permitNo.trim(),
-        permitValidUpto: f.permitValidUpto,
-        fitnessValidUpto: f.fitnessValidUpto,
-        insuranceValidUpto: f.insuranceValidUpto,
-      },
-      documents: Object.fromEntries(
-        Object.entries(f.docs).map(([k, v]) => [
-          k,
-          uploadedDocs && uploadedDocs[k]
-            ? uploadedDocs[k]
-            : v
-              ? { name: v.name, size: v.size }
-              : null,
-        ]),
-      ),
-    };
-  };
+  // Account-only operator profile. Identity, licence, vehicle and document
+  // details are NOT collected at signup; the operator adds their vehicle
+  // (with documents) from the operator portal after admin approval.
+  const buildOperatorProfile = () => ({
+    businessName: opForm.businessName.trim(),
+    status: "PENDING_REVIEW",
+    submittedAt: new Date().toISOString(),
+  });
 
 
   const openAuth = (mode = "login", purpose = "PASSENGER") => {
@@ -1622,7 +1464,6 @@ function App() {
     setAuthError("");
     setEmailVerificationPending(false);
     setPendingVerificationEmail("");
-    setOpStep(1);
     setCurrentView("AUTH");
   };
 
@@ -1646,40 +1487,6 @@ function App() {
     }
     const requestedRole =
       authPurpose === "OPERATOR" ? "OPERATOR_PENDING" : "PASSENGER";
-    // Operator documents: upload the attached files to Firebase Storage
-    // before the application is submitted, so the stored application
-    // carries real download URLs (previously only {name, size} was kept).
-    // On upload failure the account stays created but the application is
-    // not submitted; the form and files are kept so the user can retry
-    // from Operator Login, same as the application-failure path below.
-    let uploadedDocs = {};
-    if (requestedRole === "OPERATOR_PENDING") {
-      try {
-        uploadedDocs = await uploadOperatorDocs(
-          firebaseUser.uid,
-          opDocFiles.current,
-        );
-      } catch (uploadError) {
-        console.error(
-          "Operator document upload to Firebase Storage failed:",
-          uploadError,
-        );
-        await signOut(auth).catch(() => {});
-        setAuthMode("login");
-        setAuthPurpose("OPERATOR");
-        setAuthForm({
-          fullName: "",
-          email,
-          phone: authForm.phone.trim(),
-          password: "",
-          confirmPassword: "",
-        });
-        setAuthError(
-          "Your documents could not be uploaded to Firebase Storage. Check your connection, then log in with Operator Login to retry submission.",
-        );
-        return;
-      }
-    }
     const user = {
       id: firebaseUser.uid,
       fullName: authForm.fullName.trim(),
@@ -1689,7 +1496,7 @@ function App() {
       profilePhoto: "",
       createdAt: new Date().toISOString(),
       ...(requestedRole === "OPERATOR_PENDING"
-        ? { operatorProfile: buildOperatorProfile(uploadedDocs) }
+        ? { operatorProfile: buildOperatorProfile() }
         : {}),
     };
     if (requestedRole === "OPERATOR_PENDING") {
@@ -1729,12 +1536,10 @@ function App() {
         confirmPassword: "",
       });
       setOpForm(EMPTY_OP_FORM);
-      opDocFiles.current = {};
-      setOpStep(1);
       setAuthMode("login");
       setAuthPurpose("OPERATOR");
       showToast(
-        "Verification details submitted. An admin will review your licence, Aadhaar check and vehicle documents before approving operator access.",
+        "Operator account submitted for admin review. Once approved, log in to the operator portal to add your vehicle and documents.",
         "info",
       );
       return;
@@ -2017,25 +1822,11 @@ function App() {
       }
       return;
     }
-    const isOperatorSignup =
-      authMode === "signup" && authPurpose === "OPERATOR";
-    if (isOperatorSignup && opStep < 4) {
-      const stepError = validateOperatorStep(opStep);
-      if (stepError) {
-        setAuthError(stepError);
+    if (authMode === "signup" && authPurpose === "OPERATOR") {
+      const operatorError = validateOperatorSignup();
+      if (operatorError) {
+        setAuthError(operatorError);
         return;
-      }
-      setOpStep(opStep + 1);
-      return;
-    }
-    if (isOperatorSignup) {
-      for (const step of [1, 2, 3, 4]) {
-        const stepError = validateOperatorStep(step);
-        if (stepError) {
-          setOpStep(step);
-          setAuthError(stepError);
-          return;
-        }
       }
     }
     if (password.length < 8) {
@@ -2132,7 +1923,6 @@ function App() {
         setAuthError(
           "An account with this email already exists. Please log in.",
         );
-        if (authMode === "signup" && authPurpose === "OPERATOR") setOpStep(1);
       } else if (err.code === "auth/weak-password")
         setAuthError("Choose a stronger password with at least 8 characters.");
       else if (
@@ -3841,7 +3631,8 @@ const downloadTicketPdf = async () => {
     }
   };
 
-  // Admin Action: approve or reject an operator request (identity, licence and vehicle documents)
+  // Admin Action: approve or reject an operator request. Older applications
+  // also carry identity/licence/vehicle; new ones are account-only.
   const handleOperatorDecision = async (u, approved) => {
     let reason = "";
     if (!approved) {
@@ -3872,7 +3663,8 @@ const downloadTicketPdf = async () => {
     }
     // Operator approval is stored in operatorApplications/{uid}; do not mutate a browser user list.
 
-    if (approved && u.operatorProfile?.vehicle) {
+    const hasSignupVehicle = Boolean(u.operatorProfile?.vehicle?.regNo);
+    if (approved && hasSignupVehicle) {
       const v = u.operatorProfile.vehicle;
       const type = OP_VEHICLE_TYPES.find((t) => t.label === v.category);
       const newVeh = {
@@ -3909,15 +3701,20 @@ const downloadTicketPdf = async () => {
           " operator request for " +
           u.email +
           (approved
-            ? ". Registered vehicle automatically approved for trip publishing."
+            ? hasSignupVehicle
+              ? ". Registered vehicle automatically approved for trip publishing."
+              : ". No vehicle on the application; operator can add one from the operator portal."
             : ": " + reason),
       },
       ...prev,
     ]);
     setToastMsg({
       text: approved
-        ? u.fullName +
-          " approved as operator. Their registered vehicle is also approved; they can publish trips now."
+        ? hasSignupVehicle
+          ? u.fullName +
+            " approved as operator. Their registered vehicle is also approved; they can publish trips now."
+          : u.fullName +
+            " approved as operator. They can now add their vehicle from the operator portal."
         : "Request rejected. The applicant will see your reason when they log in.",
       type: approved ? "success" : "info",
     });
@@ -4012,413 +3809,132 @@ const downloadTicketPdf = async () => {
     );
   };
 
+  // Operator signup: a single Account form. Identity, licence, vehicle and
+  // documents are collected later — the operator adds their vehicle from
+  // the operator portal after admin approval.
   const renderOperatorSignupForm = () => {
     const f = opForm;
     const OP_INPUT =
       "w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal";
     const OP_LABEL = "block text-xs font-bold text-slate-600 mb-1.5";
-    const steps = ["Account", "Identity", "Vehicle", "Review"];
-    const heading = [
-      "",
-      "Your account",
-      "Driver identity and licence",
-      "Vehicle details",
-      "Review and submit",
-    ][opStep];
-    const intro = [
-      "",
-      "Create the login you will use for the operator portal.",
-      "We check that the person driving or running the vehicle is licensed and identified.",
-      "Enter the vehicle exactly as it appears on its RC, permit, fitness certificate and insurance.",
-      "Check everything. An admin verifies these details before you get access.",
-    ][opStep];
-    const field = (label, key, o = {}) => (
-      <div className={o.span2 ? "sm:col-span-2" : ""}>
-        <label className={OP_LABEL}>{label}</label>
-        <input
-          type={o.type || "text"}
-          inputMode={o.inputMode}
-          maxLength={o.maxLength}
-          placeholder={o.placeholder || ""}
-          autoComplete="off"
-          value={f[key]}
-          className={OP_INPUT}
-          onChange={(e) =>
-            setOp(key, o.upper ? e.target.value.toUpperCase() : e.target.value)
-          }
-        />
-        {o.hint && <p className="text-xs text-slate-400 mt-1">{o.hint}</p>}
-      </div>
-    );
-    const fileField = (key) => (
+    const passwordField = (label, key, show, setShow, placeholder) => (
       <div>
-        <label className={OP_LABEL}>{OP_DOC_LABELS[key]}</label>
-        <input
-          type="file"
-          accept="image/*,application/pdf"
-          onChange={(e) =>
-            handleOpDoc(key, e.target.files && e.target.files[0])
-          }
-          className="w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-bold file:text-slate-700"
-        />
-        {f.docs[key] ? (
-          <p className="text-xs text-emerald-700 mt-1 break-all">
-            <i className="fa-solid fa-circle-check mr-1"></i>
-            {f.docs[key].name}
-          </p>
-        ) : (
-          <p className="text-xs text-slate-400 mt-1">
-            PDF, JPG or PNG, up to 5 MB
-          </p>
-        )}
-        <button
-          type="button"
-          onClick={() => openScanner(key)}
-          className="mt-2 w-full rounded-lg border border-brand-teal/40 bg-teal-50 px-3 py-2 text-xs font-bold text-brand-teal hover:bg-teal-100"
-        >
-          <i className="fa-solid fa-camera mr-1.5"></i>
-          Scan with camera — auto-fill details
-        </button>
-      </div>
-    );
-    const row = (k, v) => (
-      <div className="flex justify-between gap-4 text-xs py-1.5 border-b border-slate-100 last:border-0">
-        <span className="text-slate-500 shrink-0">{k}</span>
-        <span className="font-bold text-slate-800 text-right break-all">
-          {v || "—"}
-        </span>
-      </div>
-    );
-    const review = (title, step, rows) => (
-      <div className="rounded-xl border border-slate-200 p-4">
-        <div className="flex justify-between items-center mb-1">
-          <h3 className="text-sm font-extrabold text-brand-navy">{title}</h3>
+        <label className={OP_LABEL}>{label}</label>
+        <div className="relative">
+          <input
+            type={show ? "text" : "password"}
+            autoComplete="new-password"
+            value={authForm[key]}
+            onChange={(e) =>
+              setAuthForm((p) => ({ ...p, [key]: e.target.value }))
+            }
+            className={`${OP_INPUT} pr-10`}
+            placeholder={placeholder}
+          />
           <button
             type="button"
-            onClick={() => {
-              setAuthError("");
-              setOpStep(step);
-            }}
-            className="text-xs font-bold text-brand-teal hover:underline"
+            onClick={() => setShow((v) => !v)}
+            aria-label={show ? "Hide password" : "Show password"}
+            title={show ? "Hide password" : "Show password"}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
           >
-            Edit
+            <i className={`fa-solid ${show ? "fa-eye-slash" : "fa-eye"}`}></i>
           </button>
         </div>
-        {rows}
       </div>
     );
-    const dlType = OP_DL_TYPES.find((t) => t.id === f.dlType);
-    const aadhaarDigits = f.aadhaar.replace(/\s/g, "");
 
     return (
       <form onSubmit={handleAuthSubmit} className="space-y-5" noValidate>
-        <ol className="flex gap-2">
-          {steps.map((label, i) => (
-            <li
-              key={label}
-              className="flex-1"
-              aria-current={opStep === i + 1 ? "step" : undefined}
-            >
-              <div
-                className={`h-1.5 rounded-full ${opStep >= i + 1 ? "bg-brand-teal" : "bg-slate-200"}`}
-              ></div>
-              <div
-                className={`mt-1.5 text-xs font-bold ${opStep === i + 1 ? "text-brand-navy" : "text-slate-400"}`}
-              >
-                {label}
-              </div>
-            </li>
-          ))}
-        </ol>
-
         <div>
-          <h2 className="text-lg font-extrabold text-brand-navy">{heading}</h2>
-          <p className="text-xs text-slate-500 mt-0.5">{intro}</p>
+          <h2 className="text-lg font-extrabold text-brand-navy">
+            Your account
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Create the login you will use for the operator portal. An admin
+            reviews your account; after approval you can add your vehicle
+            and documents from the operator portal.
+          </p>
         </div>
 
-        {opStep === 1 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {field("Operator or business name", "businessName", {
-              span2: true,
-              placeholder: "For example, Awadh Royal Express",
-            })}
-            <div>
-              <label className={OP_LABEL}>Full name</label>
-              <input
-                autoComplete="name"
-                value={authForm.fullName}
-                onChange={(e) =>
-                  setAuthForm((p) => ({ ...p, fullName: e.target.value }))
-                }
-                className={OP_INPUT}
-                placeholder="Your full name"
-              />
-            </div>
-            <div>
-              <label className={OP_LABEL}>Phone number</label>
-              <input
-                type="tel"
-                autoComplete="tel"
-                value={authForm.phone}
-                onChange={(e) =>
-                  setAuthForm((p) => ({ ...p, phone: e.target.value }))
-                }
-                className={OP_INPUT}
-                placeholder="+91 98765 43210"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className={OP_LABEL}>Email address</label>
-              <input
-                type="email"
-                autoComplete="email"
-                value={authForm.email}
-                onChange={(e) =>
-                  setAuthForm((p) => ({ ...p, email: e.target.value }))
-                }
-                className={OP_INPUT}
-                placeholder="you@example.com"
-              />
-            </div>
-            <div>
-              <label className={OP_LABEL}>Password</label>
-              <div className="relative">
-              <input
-                type={showPassword ? "text" : "password"}
-                autoComplete="new-password"
-                value={authForm.password}
-                onChange={(e) =>
-                  setAuthForm((p) => ({ ...p, password: e.target.value }))
-                }
-                className={`${OP_INPUT} pr-10`}
-                placeholder="At least 8 characters"
-              />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  title={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
-                >
-                  <i className={`fa-solid ${showPassword ? "fa-eye-slash" : "fa-eye"}`}></i>
-                </button>
-              </div>
-            </div>
-            <div>
-              <label className={OP_LABEL}>Confirm password</label>
-              <div className="relative">
-              <input
-                type={showConfirmPassword ? "text" : "password"}
-                autoComplete="new-password"
-                value={authForm.confirmPassword}
-                onChange={(e) =>
-                  setAuthForm((p) => ({
-                    ...p,
-                    confirmPassword: e.target.value,
-                  }))
-                }
-                className={`${OP_INPUT} pr-10`}
-                placeholder="Re-enter password"
-              />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPassword((v) => !v)}
-                  aria-label={showConfirmPassword ? "Hide password" : "Show password"}
-                  title={showConfirmPassword ? "Hide password" : "Show password"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
-                >
-                  <i className={`fa-solid ${showConfirmPassword ? "fa-eye-slash" : "fa-eye"}`}></i>
-                </button>
-              </div>
-            </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="sm:col-span-2">
+            <label className={OP_LABEL}>Operator or business name</label>
+            <input
+              autoComplete="organization"
+              value={f.businessName}
+              onChange={(e) => setOp("businessName", e.target.value)}
+              className={OP_INPUT}
+              placeholder="For example, Awadh Royal Express"
+            />
           </div>
-        )}
-
-        {opStep === 2 && (
-          <div className="space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {field("Date of birth", "dob", { type: "date" })}
-              {field("Name on driving licence", "dlName", {
-                placeholder: "As printed on the licence",
-              })}
-              {field("Driving licence number", "dlNumber", {
-                upper: true,
-                placeholder: "UP3220110012345",
-                hint: "State code, RTO code, year and serial number. Spaces are fine.",
-              })}
-              {field("Issuing RTO", "dlRto", {
-                placeholder: "For example, RTO Lucknow",
-              })}
-              <div>
-                <label className={OP_LABEL}>Licence class</label>
-                <select
-                  value={f.dlType}
-                  onChange={(e) => setOp("dlType", e.target.value)}
-                  className={OP_INPUT}
-                >
-                  {OP_DL_TYPES.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {field("Licence valid until", "dlValidUpto", { type: "date" })}
-              {field("PSV badge number", "psvBadge", {
-                upper: true,
-                placeholder: "Public service vehicle badge",
-                hint: "Required to carry paying passengers.",
-              })}
-              {fileField("dl")}
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-              <div>
-                <label className={OP_LABEL}>Aadhaar number</label>
-                <input
-                  inputMode="numeric"
-                  maxLength={12}
-                  autoComplete="off"
-                  value={f.aadhaar}
-                  onChange={(e) => {
-                    setOp(
-                      "aadhaar",
-                      e.target.value.replace(/\D/g, "").slice(0, 12),
-                    );
-                  }}
-                  className={OP_INPUT}
-                  placeholder="12-digit Aadhaar number"
-                />
-              </div>
-              <p className="text-xs leading-relaxed text-slate-500">
-                Only the last 4 digits are saved. Aadhaar is checked by the
-                admin during operator approval.
-              </p>
-            </div>
+          <div>
+            <label className={OP_LABEL}>Full name</label>
+            <input
+              autoComplete="name"
+              value={authForm.fullName}
+              onChange={(e) =>
+                setAuthForm((p) => ({ ...p, fullName: e.target.value }))
+              }
+              className={OP_INPUT}
+              placeholder="Your full name"
+            />
           </div>
-        )}
-
-        {opStep === 3 && (
-          <div className="space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {field("Registration number", "vehReg", {
-                upper: true,
-                placeholder: "UP 32 CZ 8920",
-              })}
-              <div>
-                <label className={OP_LABEL}>Vehicle type</label>
-                <select
-                  value={f.vehCategory}
-                  onChange={(e) => setOp("vehCategory", e.target.value)}
-                  className={OP_INPUT}
-                >
-                  {OP_VEHICLE_TYPES.map((t) => (
-                    <option key={t.label} value={t.label}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {field("Make and model", "vehModel", {
-                placeholder: "For example, Force Traveller 3700",
-              })}
-              {field("Year of manufacture", "vehYear", {
-                inputMode: "numeric",
-                maxLength: 4,
-                placeholder: "2022",
-              })}
-              {field("Seating capacity on RC", "vehCapacity", {
-                inputMode: "numeric",
-                maxLength: 2,
-                placeholder: "12",
-                hint: "Passengers only, excluding the driver. You cannot publish more seats than this.",
-              })}
-              {field("Registered owner (as on RC)", "rcOwner", {
-                placeholder: "Owner name on the RC",
-              })}
-              {field("Permit number", "permitNo", { upper: true })}
-              {field("Permit valid until", "permitValidUpto", { type: "date" })}
-              {field("Fitness certificate valid until", "fitnessValidUpto", {
-                type: "date",
-              })}
-              {field("Insurance valid until", "insuranceValidUpto", {
-                type: "date",
-              })}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-              {fileField("rc")}
-              {fileField("permit")}
-              {fileField("fitness")}
-              {fileField("insurance")}
-            </div>
+          <div>
+            <label className={OP_LABEL}>Phone number</label>
+            <input
+              type="tel"
+              autoComplete="tel"
+              value={authForm.phone}
+              onChange={(e) =>
+                setAuthForm((p) => ({ ...p, phone: e.target.value }))
+              }
+              className={OP_INPUT}
+              placeholder="+91 98765 43210"
+            />
           </div>
-        )}
-
-        {opStep === 4 && (
-          <div className="space-y-4">
-            {review(
-              "Account",
-              1,
-              <>
-                {row("Business", f.businessName)}
-                {row("Name", authForm.fullName)}
-                {row("Phone", authForm.phone)}
-                {row("Email", authForm.email)}
-              </>,
-            )}
-            {review(
-              "Identity and licence",
-              2,
-              <>
-                {row("Date of birth", f.dob)}
-                {row("Driving licence", normalizeDl(f.dlNumber))}
-                {row("Name on licence", f.dlName)}
-                {row("Class", dlType ? dlType.label : f.dlType)}
-                {row("Issuing RTO", f.dlRto)}
-                {row("Valid until", f.dlValidUpto)}
-                {row("PSV badge", f.psvBadge)}
-                {row("Aadhaar", "XXXX XXXX " + aadhaarDigits.slice(-4))}
-                {row("Licence file", f.docs.dl && f.docs.dl.name)}
-              </>,
-            )}
-            {review(
-              "Vehicle",
-              3,
-              <>
-                {row("Registration", formatReg(f.vehReg))}
-                {row("Type", f.vehCategory)}
-                {row(
-                  "Make and model",
-                  f.vehModel + (f.vehYear ? " (" + f.vehYear + ")" : ""),
-                )}
-                {row("Seats on RC", f.vehCapacity)}
-                {row("Registered owner", f.rcOwner)}
-                {row("Permit", f.permitNo + " until " + f.permitValidUpto)}
-                {row("Fitness valid until", f.fitnessValidUpto)}
-                {row("Insurance valid until", f.insuranceValidUpto)}
-                {row(
-                  "Documents",
-                  ["rc", "permit", "fitness", "insurance"].filter(
-                    (k) => f.docs[k],
-                  ).length + " of 4 uploaded",
-                )}
-              </>,
-            )}
-            <label className="flex items-start gap-3 text-xs text-slate-600 leading-relaxed cursor-pointer">
-              <input
-                type="checkbox"
-                checked={f.consent}
-                onChange={(e) => setOp("consent", e.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-teal-600"
-              />
-              <span>
-                I confirm these details and documents are mine and accurate.
-                Confirm Seats may verify them with the transport authorities, and
-                I understand that false details lead to rejection.
-              </span>
-            </label>
+          <div className="sm:col-span-2">
+            <label className={OP_LABEL}>Email address</label>
+            <input
+              type="email"
+              autoComplete="email"
+              value={authForm.email}
+              onChange={(e) =>
+                setAuthForm((p) => ({ ...p, email: e.target.value }))
+              }
+              className={OP_INPUT}
+              placeholder="you@example.com"
+            />
           </div>
-        )}
+          {passwordField(
+            "Password",
+            "password",
+            showPassword,
+            setShowPassword,
+            "At least 8 characters",
+          )}
+          {passwordField(
+            "Confirm password",
+            "confirmPassword",
+            showConfirmPassword,
+            setShowConfirmPassword,
+            "Re-enter password",
+          )}
+        </div>
+
+        <label className="flex items-start gap-3 text-xs text-slate-600 leading-relaxed cursor-pointer">
+          <input
+            type="checkbox"
+            checked={f.consent}
+            onChange={(e) => setOp("consent", e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-teal-600"
+          />
+          <span>
+            I confirm these details are mine and accurate. I understand an
+            admin will review my account, and that I will add my vehicle
+            and documents after approval.
+          </span>
+        </label>
 
         {authError && (
           <div
@@ -4430,42 +3946,14 @@ const downloadTicketPdf = async () => {
           </div>
         )}
 
-        <div className="flex gap-3">
-          {opStep > 1 && (
-            <button
-              type="button"
-              onClick={() => {
-                setAuthError("");
-                setOpStep(opStep - 1);
-              }}
-              className="rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold py-3.5 px-5 text-sm"
-            >
-              Back
-            </button>
-          )}
-          <button
-            disabled={authBusy}
-            type="submit"
-            className="flex-1 rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm shadow-md"
-          >
-            {authBusy
-              ? "Please wait…"
-              : opStep < 4
-                ? "Continue"
-                : "Submit for admin review"}
-          </button>
-        </div>
-        {opStep === 4 && renderConsentLine()}
-        {scanDoc && (
-          <DocumentScanner
-            docKey={scanDoc}
-            docLabel={OP_DOC_LABELS[scanDoc]}
-            scanIndex={SCAN_DOCS.indexOf(scanDoc) + 1}
-            scanTotal={SCAN_DOCS.length}
-            onScanned={handleScanned}
-            onClose={() => setScanDoc(null)}
-          />
-        )}
+        <button
+          disabled={authBusy}
+          type="submit"
+          className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm shadow-md"
+        >
+          {authBusy ? "Please wait…" : "Submit for admin review"}
+        </button>
+        {renderConsentLine()}
       </form>
     );
   };
@@ -9514,8 +9002,13 @@ const downloadTicketPdf = async () => {
                     <div className="space-y-4">
                       {pending.map((u) => {
                         const p = u.operatorProfile;
+                        // Older applications carry identity/licence/vehicle;
+                        // new account-only ones have none of those keys.
+                        const hasFullProfile = Boolean(
+                          p && p.licence && p.identity && p.vehicle,
+                        );
                         const dl = OP_DL_TYPES.find(
-                          (t) => t.id === (p && p.licence.type),
+                          (t) => t.id === (p && p.licence && p.licence.type),
                         );
                         return (
                           <div
@@ -9535,7 +9028,7 @@ const downloadTicketPdf = async () => {
                                 PENDING REVIEW
                               </span>
                             </div>
-                            {p ? (
+                            {hasFullProfile ? (
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                                 <div className="space-y-1.5">
                                   <div className="font-extrabold text-brand-navy text-xs">
@@ -9600,12 +9093,33 @@ const downloadTicketPdf = async () => {
                                   {Object.keys(OP_DOC_LABELS).map((k) =>
                                     kv(
                                       OP_DOC_LABELS[k],
-                                      p.documents[k]
+                                      p.documents && p.documents[k]
                                         ? p.documents[k].name
                                         : "Missing",
                                     ),
                                   )}
                                 </div>
+                              </div>
+                            ) : p ? (
+                              <div className="space-y-1.5 text-xs">
+                                {kv("Business", p.businessName)}
+                                {kv("Name", u.fullName)}
+                                {kv("Email", u.email)}
+                                {kv("Phone", u.phone)}
+                                {kv(
+                                  "Submitted",
+                                  p.submittedAt
+                                    ? new Date(p.submittedAt).toLocaleString()
+                                    : "",
+                                )}
+                                <p className="text-slate-500 pt-1">
+                                  Account-only application: identity and
+                                  vehicle details were not collected at
+                                  signup. The operator adds their vehicle
+                                  (with documents) from the operator portal
+                                  after approval, and the vehicle goes
+                                  through its own approval.
+                                </p>
                               </div>
                             ) : (
                               <p className="text-xs text-amber-700">

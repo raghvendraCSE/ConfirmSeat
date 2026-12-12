@@ -41,13 +41,10 @@ export const OP_DOC_LABELS = {
       fitness: 'Fitness certificate',
       insurance: 'Insurance policy'
     };
+// Operator signup collects only the account section; identity/vehicle
+// details are added later from the operator portal after approval.
 export const EMPTY_OP_FORM = {
-      businessName: '', dob: '',
-      dlNumber: '', dlName: '', dlType: 'LMV-TR', dlRto: '', dlValidUpto: '', psvBadge: '',
-      aadhaar: '',
-      vehReg: '', vehCategory: 'AC Seater Coach (2x2)', vehModel: '', vehYear: '', vehCapacity: '',
-      rcOwner: '', permitNo: '', permitValidUpto: '', fitnessValidUpto: '', insuranceValidUpto: '',
-      docs: { dl: null, rc: null, permit: null, fitness: null, insurance: null },
+      businessName: '',
       consent: false
     };
 
