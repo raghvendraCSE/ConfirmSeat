@@ -427,6 +427,26 @@ function shortStopName(name) {
   return (name || "").split("(")[0].trim();
 }
 
+// Quick date chips for the passenger search card (ixigo-style): today + next 4 days.
+// Dates are IST (UTC+5:30), matching DEMO_DATE, so the chips never show "tomorrow"
+// during 00:00–05:30 IST. Returns [{ value: "YYYY-MM-DD", day: "11", weekday: "Fri", isToday: true }].
+const QUICK_DATE_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function getQuickDateChips() {
+  const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+  const baseYear = istNow.getUTCFullYear();
+  const baseMonth = istNow.getUTCMonth();
+  const baseDay = istNow.getUTCDate();
+  return [0, 1, 2, 3, 4].map((offset) => {
+    const d = new Date(Date.UTC(baseYear, baseMonth, baseDay + offset));
+    return {
+      value: d.toISOString().slice(0, 10),
+      day: String(d.getUTCDate()),
+      weekday: QUICK_DATE_WEEKDAYS[d.getUTCDay()],
+      isToday: offset === 0,
+    };
+  });
+}
+
 function App() {
   // Role Switcher: 'PASSENGER' | 'OPERATOR' | 'ADMIN'
   const [currentRole, setCurrentRole] = useState("PASSENGER");
@@ -5169,6 +5189,41 @@ const downloadTicketPdf = async () => {
                     </motion.button>
                   </div>
                 </div>
+              </div>
+
+              {/* Quick date chips (ixigo-style) — passenger search only */}
+              <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+                {getQuickDateChips().map((chip) => {
+                  const selected = searchQuery.date === chip.value;
+                  return (
+                    <button
+                      key={chip.value}
+                      type="button"
+                      onClick={() =>
+                        setSearchQuery((prev) => ({
+                          ...prev,
+                          date: chip.value,
+                        }))
+                      }
+                      className={
+                        "w-16 shrink-0 rounded-xl border px-2 py-2 text-center transition-colors " +
+                        (selected
+                          ? "bg-blue-600 text-white border-blue-600"
+                          : "bg-slate-100 text-brand-navy border-slate-200 hover:bg-slate-200")
+                      }
+                    >
+                      <span className="block text-[11px] font-semibold leading-tight">
+                        {chip.isToday ? t("search.today") : " "}
+                      </span>
+                      <span className="block text-base font-bold leading-tight">
+                        {chip.day}
+                      </span>
+                      <span className="block text-[11px] font-semibold leading-tight">
+                        {chip.weekday}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               {isReverseTrip && (
