@@ -5139,7 +5139,10 @@ const downloadTicketPdf = async () => {
 
               <div className="flex justify-center mt-4">
                 <motion.button
-                  onClick={() => setCurrentView("SEARCH")}
+                  onClick={() => {
+                    setCurrentView("SEARCH");
+                    setTimeout(() => document.getElementById("available-vehicles")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+                  }}
                   whileHover={{ scale: 1.03 }}
                   whileTap={{ scale: 0.97 }}
                   transition={{ type: "spring", stiffness: 400, damping: 20 }}
@@ -5185,7 +5188,7 @@ const downloadTicketPdf = async () => {
             </motion.div>
 
             {/* TRIP RESULTS LIST */}
-            <div className="space-y-4">
+            <div id="available-vehicles" className="space-y-4 scroll-mt-24">
               <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2">
                 <div>
                   <h3 className="text-lg sm:text-xl font-black text-brand-navy">
