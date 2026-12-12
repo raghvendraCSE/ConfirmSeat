@@ -5091,171 +5091,105 @@ const downloadTicketPdf = async () => {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1fr_1fr_1.15fr] gap-4 items-end">
-                {/* Origin Stop */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    {t("search.from")}
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={searchQuery.fromStopId}
-                      onChange={(e) =>
-                        setSearchQuery((prev) => ({
-                          ...prev,
-                          fromStopId: e.target.value,
-                        }))
-                      }
-                      className="w-full h-11 bg-slate-50 border border-slate-300 rounded-xl px-3 text-sm font-semibold text-brand-navy focus:ring-2 focus:ring-brand-teal focus:outline-none"
-                    >
-                      {AUTHORIZED_STOPS.map((stop) => (
-                        <option key={"from-" + stop.id} value={stop.id}>
-                          {shortStopName(stop.name)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+              {/* MakeMyTrip-style segmented search bar */}
+              <div className="relative grid grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1fr] border border-slate-300 rounded-2xl">
+                <div className="relative px-4 py-3 border-b lg:border-b-0 border-r border-slate-200 hover:bg-slate-50 rounded-tl-2xl lg:rounded-bl-2xl">
+                  <label className="block text-xs text-slate-500">{t("search.from")}</label>
+                  <select
+                    value={searchQuery.fromStopId}
+                    onChange={(e) => setSearchQuery((prev) => ({ ...prev, fromStopId: e.target.value }))}
+                    className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
+                  >
+                    {AUTHORIZED_STOPS.map((stop) => (
+                      <option key={"from-" + stop.id} value={stop.id}>{shortStopName(stop.name)}</option>
+                    ))}
+                  </select>
+                  <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                 </div>
-
-                {/* Destination Stop */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    {t("search.to")}
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={searchQuery.toStopId}
-                      onChange={(e) =>
-                        setSearchQuery((prev) => ({
-                          ...prev,
-                          toStopId: e.target.value,
-                        }))
-                      }
-                      className="w-full h-11 bg-slate-50 border border-slate-300 rounded-xl px-3 text-sm font-semibold text-brand-navy focus:ring-2 focus:ring-brand-teal focus:outline-none"
-                    >
-                      {AUTHORIZED_STOPS.map((stop) => (
-                        <option key={"to-" + stop.id} value={stop.id}>
-                          {shortStopName(stop.name)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <button
+                  type="button"
+                  aria-label="Swap from and to"
+                  onClick={() => setSearchQuery((prev) => ({ ...prev, fromStopId: prev.toStopId, toStopId: prev.fromStopId }))}
+                  className="absolute z-10 left-1/2 lg:left-[27%] top-[52px] lg:top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white border border-slate-300 shadow text-brand-teal hover:rotate-180 transition-transform duration-300"
+                >
+                  <i className="fa-solid fa-arrow-right-arrow-left text-sm"></i>
+                </button>
+                <div className="relative px-4 py-3 lg:pl-8 border-b lg:border-b-0 lg:border-r border-slate-200 hover:bg-slate-50 rounded-tr-2xl lg:rounded-tr-none">
+                  <label className="block text-xs text-slate-500">{t("search.to")}</label>
+                  <select
+                    value={searchQuery.toStopId}
+                    onChange={(e) => setSearchQuery((prev) => ({ ...prev, toStopId: e.target.value }))}
+                    className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
+                  >
+                    {AUTHORIZED_STOPS.map((stop) => (
+                      <option key={"to-" + stop.id} value={stop.id}>{shortStopName(stop.name)}</option>
+                    ))}
+                  </select>
+                  <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                 </div>
-
-                {/* Group Size Selector */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    {t("search.passengers")}
-                  </label>
-                  <div className="flex items-stretch gap-2">
-                    <div className="relative flex-1">
-                      <select
-                        value={searchQuery.passengersCount}
-                        onChange={(e) =>
-                          setSearchQuery((prev) => ({
-                            ...prev,
-                            passengersCount: parseInt(e.target.value),
-                          }))
-                        }
-                        className="w-full h-11 bg-slate-50 border border-slate-300 rounded-xl px-3 text-sm font-semibold text-brand-navy focus:ring-2 focus:ring-brand-teal focus:outline-none"
-                      >
-                        {[1, 2, 3, 4, 5, 6, 8, 10, 12].map((num) => (
-                          <option key={num} value={num}>
-                            {num}{" "}
-                            {num === 1
-                              ? t("search.solo")
-                              : t("search.group")}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <motion.button
-                      onClick={() => setCurrentView("SEARCH")}
-                      whileHover={{ scale: 1.04 }}
-                      whileTap={{ scale: 0.95 }}
-                      transition={{ type: "spring", stiffness: 400, damping: 20 }}
-                      className="btn-glow btn-sheen text-white font-bold h-11 w-14 shrink-0 rounded-xl shadow-lg shadow-blue-500/40 transition-colors flex items-center justify-center"
-                    >
-                      <i className="fa-solid fa-arrow-right"></i>
-                    </motion.button>
+                <div className="relative px-4 py-3 border-r border-slate-200 hover:bg-slate-50 rounded-bl-2xl lg:rounded-bl-none">
+                  <label className="block text-xs text-slate-500">{t("search.date")} <i className="fa-solid fa-chevron-down text-[10px] text-brand-teal"></i></label>
+                  <div className="text-brand-navy leading-tight">
+                    <span className="text-2xl sm:text-3xl font-extrabold">{Number((searchQuery.date || "").split("-")[2] || 0)}</span>
+                    <span className="text-base font-bold ml-1">{QUICK_DATE_MONTHS[Number((searchQuery.date || "").split("-")[1]) - 1] || ""}'{String((searchQuery.date || "").slice(2, 4))}</span>
+                    <span className="block text-xs text-slate-500">{searchQuery.date ? new Date(searchQuery.date + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long" }) : ""}</span>
                   </div>
+                  <input
+                    type="date"
+                    min={new Date().toLocaleDateString("en-CA")}
+                    value={searchQuery.date}
+                    onChange={(e) => e.target.value && setSearchQuery((prev) => ({ ...prev, date: e.target.value }))}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    aria-label={t("search.date")}
+                  />
+                </div>
+                <div className="relative px-4 py-3 hover:bg-slate-50 rounded-br-2xl">
+                  <label className="block text-xs text-slate-500">{t("search.passengers")} <i className="fa-solid fa-chevron-down text-[10px] text-brand-teal"></i></label>
+                  <div className="flex items-center gap-2 text-brand-navy">
+                    <i className="fa-solid fa-user text-lg"></i>
+                    <span className="text-2xl sm:text-3xl font-extrabold">{searchQuery.passengersCount}</span>
+                    <span className="text-sm font-semibold">{searchQuery.passengersCount === 1 ? t("search.solo") : t("search.group")}</span>
+                  </div>
+                  <select
+                    value={searchQuery.passengersCount}
+                    onChange={(e) => setSearchQuery((prev) => ({ ...prev, passengersCount: parseInt(e.target.value) }))}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    aria-label={t("search.passengers")}
+                  >
+                    {[1, 2, 3, 4, 5, 6, 8, 10, 12].map((num) => (
+                      <option key={num} value={num}>{num} {num === 1 ? t("search.solo") : t("search.group")}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
-              {/* Journey Date — quick chips + calendar (ixigo-style), passenger search only */}
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-2 mt-5">
-                {t("search.date")}
-              </label>
-              <div className="flex gap-2 overflow-x-auto lg:overflow-visible pb-1">
+              {/* Quick date chips */}
+              <div className="flex gap-2 overflow-x-auto pb-1 mt-3">
                 {getQuickDateChips().map((chip) => {
                   const selected = searchQuery.date === chip.value;
                   return (
                     <button
                       key={chip.value}
                       type="button"
-                      onClick={() =>
-                        setSearchQuery((prev) => ({
-                          ...prev,
-                          date: chip.value,
-                        }))
-                      }
-                      className={
-                        "w-16 lg:w-auto lg:flex-1 h-[68px] shrink-0 lg:shrink rounded-xl border px-2 flex flex-col items-center justify-center text-center transition-colors " +
-                        (selected
-                          ? "bg-blue-600 text-white border-blue-600"
-                          : "bg-slate-100 text-brand-navy border-slate-200 hover:bg-slate-200")
-                      }
+                      onClick={() => setSearchQuery((prev) => ({ ...prev, date: chip.value }))}
+                      className={"px-3 py-1.5 rounded-full border text-xs font-semibold whitespace-nowrap transition-colors " + (selected ? "bg-blue-600 text-white border-blue-600" : "bg-slate-100 text-brand-navy border-slate-200 hover:bg-slate-200")}
                     >
-                      <span className="block text-[11px] font-semibold leading-tight">
-                        {chip.isToday ? t("search.today") : " "}
-                      </span>
-                      <span className="block text-base font-bold leading-tight">
-                        {chip.day}
-                      </span>
-                      <span className="block text-[11px] font-semibold leading-tight">
-                        {chip.weekday}
-                      </span>
+                      {chip.isToday ? t("search.today") + " · " : ""}{chip.day} {chip.weekday}
                     </button>
                   );
                 })}
-                {/* Calendar — pick any other date.
-                    The real <input type="date"> sits invisibly ON TOP of the
-                    styled tile: a tap on the tile taps the input itself, so
-                    the native picker opens on every phone. (showPicker() on
-                    a 1px hidden input does not work on iOS/Android.)
-                    Keyboard users tab to the input and open the picker
-                    with Enter. */}
-                <div className="relative w-16 lg:w-auto lg:flex-1 h-[68px] shrink-0 lg:shrink rounded-xl focus-within:ring-2 focus-within:ring-brand-teal">
-                  <div
-                    aria-hidden="true"
-                    className="h-full rounded-xl border px-2 flex flex-col items-center justify-center text-center bg-slate-100 text-brand-navy border-slate-200"
-                  >
-                    <span className="block text-[11px] font-semibold leading-tight">
-                      {isQuickChipDate(searchQuery.date)
-                        ? " "
-                        : formatShortDate(searchQuery.date)}
-                    </span>
-                    <span className="block text-base leading-tight">
-                      <i className="fa-solid fa-calendar-days"></i>
-                    </span>
-                    <span className="block text-[11px] font-semibold leading-tight">
-                      {" "}
-                    </span>
-                  </div>
-                  <input
-                    type="date"
-                    min={new Date().toLocaleDateString("en-CA")}
-                    value={searchQuery.date}
-                    onChange={(e) =>
-                      setSearchQuery((prev) => ({
-                        ...prev,
-                        date: e.target.value,
-                      }))
-                    }
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                    aria-label={t("search.date")}
-                  />
-                </div>
+              </div>
+
+              <div className="flex justify-center mt-4">
+                <motion.button
+                  onClick={() => setCurrentView("SEARCH")}
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  transition={{ type: "spring", stiffness: 400, damping: 20 }}
+                  className="btn-glow btn-sheen text-white font-bold text-base px-14 py-3 rounded-full shadow-lg shadow-blue-500/40"
+                >
+                  {t("search.title").split(" ")[0]} <i className="fa-solid fa-arrow-right ml-1"></i>
+                </motion.button>
               </div>
 
               {isReverseTrip && (
