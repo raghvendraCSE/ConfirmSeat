@@ -424,10 +424,7 @@ function tripCompletedMillis(trip) {
 // Short stop label for narrow screens: "Lucknow (Transport Nagar / Chander Nagar)"
 // -> "Lucknow". Cities are unique on this corridor, so the city part is enough.
 function shortStopName(name) {
-  return (name || "")
-    .split("(")[0]
-    .replace(/\s+(Bypass Junction|Interchange|Toll Plaza|Link Connector|District Link|Terminal|\/ Inhauna Cut Waypoint|Cut)$/i, "")
-    .trim();
+  return (name || "").split("(")[0].trim();
 }
 
 // Dates are IST (UTC+5:30), matching DEMO_DATE, so the chips never show "tomorrow"
@@ -5074,7 +5071,7 @@ const downloadTicketPdf = async () => {
                   <select
                     value={searchQuery.fromStopId}
                     onChange={(e) => setSearchQuery((prev) => ({ ...prev, fromStopId: e.target.value }))}
-                    className="w-full bg-transparent text-lg sm:text-xl xl:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6 truncate"
+                    className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
                   >
                     {AUTHORIZED_STOPS.map((stop) => (
                       <option key={"from-" + stop.id} value={stop.id}>{shortStopName(stop.name)}</option>
@@ -5095,7 +5092,7 @@ const downloadTicketPdf = async () => {
                   <select
                     value={searchQuery.toStopId}
                     onChange={(e) => setSearchQuery((prev) => ({ ...prev, toStopId: e.target.value }))}
-                    className="w-full bg-transparent text-lg sm:text-xl xl:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6 truncate"
+                    className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
                   >
                     {AUTHORIZED_STOPS.map((stop) => (
                       <option key={"to-" + stop.id} value={stop.id}>{shortStopName(stop.name)}</option>
@@ -5159,10 +5156,15 @@ const downloadTicketPdf = async () => {
                 <div className="mt-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center space-x-2">
                   <i className="fa-solid fa-triangle-exclamation text-rose-600 text-sm"></i>
                   <span>
-                    Destination sequence ({toStop.sequence}) must come after
-                    Boarding sequence ({fromStop.sequence}) on this scheduled
-                    Eastbound corridor. Please select valid sequential stops.
+                    {shortStopName(fromStop.name)} se {shortStopName(toStop.name)} is route par nahi padta — vehicles Lucknow se Ghazipur ki taraf chalte hain. From/To ulta karke dekho.
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery((prev) => ({ ...prev, fromStopId: prev.toStopId, toStopId: prev.fromStopId }))}
+                    className="ml-auto shrink-0 font-bold underline"
+                  >
+                    Swap karo
+                  </button>
                 </div>
               )}
 
