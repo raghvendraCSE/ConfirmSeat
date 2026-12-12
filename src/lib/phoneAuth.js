@@ -19,6 +19,7 @@
 
 import {
   RecaptchaVerifier,
+  linkWithPhoneNumber,
   signInWithPhoneNumber,
 } from "firebase/auth";
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
@@ -72,6 +73,16 @@ export async function startPhoneLogin(phoneInput, containerId) {
   }
   const appVerifier = ensureRecaptcha(containerId);
   return signInWithPhoneNumber(auth, phoneNumber, appVerifier);
+}
+
+// Links a phone number to the currently signed-in account, so phone OTP
+// sign-in later opens THIS account instead of creating a new one.
+export async function startPhoneLink(phoneInput, containerId) {
+  const phoneNumber = normalizePhoneNumber(phoneInput);
+  if (!phoneNumber) throw new Error("PHONE_INVALID");
+  if (!auth.currentUser) throw new Error("auth/no-current-user");
+  const appVerifier = ensureRecaptcha(containerId);
+  return linkWithPhoneNumber(auth.currentUser, phoneNumber, appVerifier);
 }
 
 // Verifies the 6-digit code. Returns the UserCredential. After a successful
@@ -145,21 +156,16 @@ export function friendlyPhoneAuthError(error) {
       return "Verification check failed. Please try again.";
     case "auth/operation-not-allowed":
       return "Phone sign-in is not enabled yet. Please use email login for now.";
+    case "auth/credential-already-in-use":
+      return "This phone number is already linked to another account. Sign in with that account, or use a different number.";
+    case "auth/provider-already-linked":
+      return "A phone number is already linked to this account.";
     case "auth/user-disabled":
       return "This account is disabled. Please contact support.";
     case "auth/network-request-failed":
       return "No internet connection. Please check and try again.";
     case "auth/invalid-app-credential":
-    case "auth/missing-app-credential":
-    case "auth/app-not-authorized":
       return "Phone sign-in is not set up correctly. Please use email login for now.";
-    case "auth/unauthorized-domain":
-      // Admin fix: Firebase Console -> Authentication -> Settings ->
-      // Authorized domains -> add this site's domain (confirmseats.in).
-      return "Phone sign-in is not enabled for this website yet. Please use email login for now.";
-    case "auth/billing-not-enabled":
-      // Admin fix: phone SMS needs the Blaze (pay-as-you-go) plan.
-      return "Phone sign-in is not enabled yet. Please use email login for now.";
     default:
       return "Something went wrong. Please try again.";
   }

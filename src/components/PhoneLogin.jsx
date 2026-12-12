@@ -21,13 +21,14 @@ import {
   ensurePhoneUserProfile,
   friendlyPhoneAuthError,
   normalizePhoneNumber,
+  startPhoneLink,
   startPhoneLogin,
   verifyOtp,
 } from "../lib/phoneAuth.js";
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
-export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "" }) {
+export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", linkMode = false }) {
   const [step, setStep] = useState("phone"); // "phone" | "otp" | "done"
   const [phone, setPhone] = useState(initialPhone);
   const [otp, setOtp] = useState("");
@@ -68,7 +69,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "" })
     }
     setBusy(true);
     try {
-      confirmationRef.current = await startPhoneLogin(phone);
+      confirmationRef.current = linkMode ? await startPhoneLink(phone) : await startPhoneLogin(phone);
       setStep("otp");
       setOtp("");
       startCooldown();
@@ -212,7 +213,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "" })
             disabled={busy || otp.replace(/\D/g, "").length !== 6}
             className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm"
           >
-            {busy ? "Verifying…" : "Verify & sign in"}
+            {busy ? "Verifying…" : linkMode ? "Verify & link phone" : "Verify & sign in"}
           </button>
 
           <button
