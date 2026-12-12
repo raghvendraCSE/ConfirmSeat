@@ -13,7 +13,6 @@ import {
   sendPasswordResetEmail,
   sendEmailVerification,
   signOut,
-  deleteUser,
   updateProfile,
   GoogleAuthProvider,
   signInWithPopup,
@@ -444,11 +443,7 @@ function App() {
   // footer open one of the four legal documents instead.
   const [legalTab, setLegalTab] = useState("regulations");
   // Phase 4 (Dec 2026): phone OTP login form open in the AUTH view.
-  const [phoneLoginOpen, setPhoneLoginOpen] = useState(true);
-  const [linkPhoneOpen, setLinkPhoneOpen] = useState(false);
-  const [signupPhoneLinkPending, setSignupPhoneLinkPending] = useState(false);
-  const [deleteAccountConfirm, setDeleteAccountConfirm] = useState(false);
-  const [deleteAccountBusy, setDeleteAccountBusy] = useState(false);
+  const [phoneLoginOpen, setPhoneLoginOpen] = useState(false);
   // Phase 4 (Dec 2026): booking being rescheduled, reschedule checkout
   // meta (carries rescheduledFrom into the new booking), and the
   // cancel-confirm step (booking id + computed refund amount).
@@ -1910,7 +1905,24 @@ function App() {
           displayName: authForm.fullName.trim(),
         });
         setPendingVerificationEmail(email);
-        setSignupPhoneLinkPending(true);
+        setEmailVerificationPending(true);
+
+        try {
+          await sendEmailVerification(credential.user);
+          setAuthError("");
+          showToast(
+            "Verification email sent. Open the link in your inbox, then return here and select Check verification.",
+            "success",
+          );
+        } catch (verificationError) {
+          console.error(
+            "Could not send verification email:",
+            verificationError,
+          );
+          setAuthError(
+            "Your account was created, but the verification email could not be sent. Use Resend verification below.",
+          );
+        }
         return;
       } else {
         // Mobile networks can leave Firebase sign-in pending for a long time.
@@ -1981,35 +1993,6 @@ function App() {
       else setAuthError(err.message || "Unable to complete authentication.");
     } finally {
       setAuthBusy(false);
-    }
-  };
-
-  const finishSignupPhoneLink = async () => {
-    setSignupPhoneLinkPending(false);
-    setEmailVerificationPending(true);
-    try {
-      if (auth.currentUser) await sendEmailVerification(auth.currentUser);
-      showToast("Verification email sent. Open the link in your inbox, then return here and select Check verification.", "success");
-    } catch {
-      setAuthError("Your account was created, but the verification email could not be sent. Use Resend verification below.");
-    }
-  };
-
-  const handleDeleteAccount = async () => {
-    if (!auth.currentUser || deleteAccountBusy) return;
-    setDeleteAccountBusy(true);
-    try {
-      await deleteUser(auth.currentUser);
-      setCurrentUser(null);
-      setProfilePhoto("");
-      setCurrentRole("PASSENGER");
-      setDeleteAccountConfirm(false);
-      setCurrentView("HOME");
-      showToast("Your account has been deleted.", "success");
-    } catch (err) {
-      showToast(err.code === "auth/requires-recent-login" ? "For security, sign in again and then delete your account." : "Could not delete your account. Please try again.", "error");
-    } finally {
-      setDeleteAccountBusy(false);
     }
   };
 
@@ -4594,14 +4577,7 @@ const downloadTicketPdf = async () => {
                 </div>
               </div>
               <div className="p-3.5 sm:p-5">
-                {signupPhoneLinkPending ? (
-                  <section className="space-y-4" aria-live="polite">
-                    <h2 className="text-xl font-extrabold text-center text-brand-navy">Link your phone number</h2>
-                    <p className="text-sm text-slate-600 text-center">Verify {authForm.phone} with an OTP so phone sign-in opens this same account.</p>
-                    <PhoneLogin linkMode initialPhone={authForm.phone} onSuccess={finishSignupPhoneLink} />
-                    <button type="button" onClick={finishSignupPhoneLink} className="w-full text-xs font-bold text-slate-500 hover:text-brand-teal">Skip for now</button>
-                  </section>
-                ) : emailVerificationPending ? (
+                {emailVerificationPending ? (
                   <section className="space-y-4" aria-live="polite">
                     <div className="w-14 h-14 rounded-2xl bg-teal-50 text-brand-teal flex items-center justify-center mx-auto">
                       <i className="fa-solid fa-envelope-circle-check text-3xl"></i>
@@ -4686,7 +4662,6 @@ const downloadTicketPdf = async () => {
                           type="button"
                           onClick={() => {
                             setAuthMode("login");
-                            setPhoneLoginOpen(true);
                             setAuthError("");
                           }}
                           className={`py-1.5 rounded-full text-sm font-bold ${authMode === "login" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
@@ -4697,7 +4672,6 @@ const downloadTicketPdf = async () => {
                           type="button"
                           onClick={() => {
                             setAuthMode("signup");
-                            setPhoneLoginOpen(false);
                             setAuthError("");
                           }}
                           className={`py-1.5 rounded-full text-sm font-bold ${authMode === "signup" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
@@ -6716,8 +6690,8 @@ const downloadTicketPdf = async () => {
         )}
 
         {currentView === "PROFILE" && currentUser && (
-          <div className="max-w-3xl mx-auto space-y-3">
-            <div className="rounded-3xl bg-[#008CFF] text-white p-4 sm:p-8 shadow-lg">
+          <div className="max-w-3xl mx-auto space-y-6">
+            <div className="rounded-3xl bg-[#008CFF] text-white p-6 sm:p-8 shadow-lg">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-4 min-w-0">
                   <div className="relative w-20 h-20 shrink-0 group">
@@ -6776,7 +6750,7 @@ const downloadTicketPdf = async () => {
               </div>
             </div>
             {showProfileSettings && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-7 shadow-sm space-y-3">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-sm space-y-5">
                 <div>
                   <h2 className="text-lg font-extrabold flex items-center gap-2">
                     <i className="fa-solid fa-gear text-brand-teal"></i>{" "}
@@ -6787,7 +6761,7 @@ const downloadTicketPdf = async () => {
                   </p>
                 </div>
                 <div className="divide-y divide-slate-100">
-                  <label className="flex items-center justify-between gap-4 py-2 cursor-pointer">
+                  <label className="flex items-center justify-between gap-4 py-4 cursor-pointer">
                     <span>
                       <span className="block font-bold text-slate-800">
                         Booking updates
@@ -6805,7 +6779,7 @@ const downloadTicketPdf = async () => {
                       className="w-5 h-5 accent-teal-600 shrink-0"
                     />
                   </label>
-                  <label className="flex items-center justify-between gap-4 py-2 cursor-pointer">
+                  <label className="flex items-center justify-between gap-4 py-4 cursor-pointer">
                     <span>
                       <span className="block font-bold text-slate-800">
                         Product announcements
@@ -6826,31 +6800,6 @@ const downloadTicketPdf = async () => {
                       className="w-5 h-5 accent-teal-600 shrink-0"
                     />
                   </label>
-                </div>
-                <div className="border-t border-slate-100 pt-4">
-                  <h3 className="font-bold text-slate-800">Phone sign-in</h3>
-                  {auth.currentUser?.phoneNumber ? (
-                    <p className="text-sm text-slate-500 mt-1"><i className="fa-solid fa-circle-check text-teal-600 mr-1.5"></i>{auth.currentUser.phoneNumber} is linked to this account. Phone OTP sign-in will open this same account.</p>
-                  ) : linkPhoneOpen ? (
-                    <div className="mt-3"><PhoneLogin linkMode initialPhone={currentUser.phone || ""} onSuccess={() => { setLinkPhoneOpen(false); showToast("Phone number linked. Phone OTP sign-in will now open this account.", "success"); }} /></div>
-                  ) : (
-                    <>
-                      <p className="text-sm text-slate-500 mt-1">Link your phone number so phone OTP sign-in opens this same account instead of creating a new one.</p>
-                      <button type="button" onClick={() => setLinkPhoneOpen(true)} className="mt-3 rounded-xl border border-slate-300 px-4 py-2.5 font-bold hover:bg-slate-50"><i className="fa-solid fa-phone mr-2"></i>Link phone number</button>
-                    </>
-                  )}
-                </div>
-                <div className="border-t border-slate-100 pt-4">
-                  <h3 className="font-bold text-rose-600">Delete account</h3>
-                  <p className="text-sm text-slate-500 mt-1">Permanently delete this account. This cannot be undone.</p>
-                  {deleteAccountConfirm ? (
-                    <div className="flex flex-wrap gap-2 mt-3">
-                      <button type="button" disabled={deleteAccountBusy} onClick={handleDeleteAccount} className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white px-4 py-2.5 font-bold">{deleteAccountBusy ? "Deleting…" : "Yes, delete my account"}</button>
-                      <button type="button" onClick={() => setDeleteAccountConfirm(false)} className="rounded-xl border border-slate-300 px-4 py-2.5 font-bold hover:bg-slate-50">Cancel</button>
-                    </div>
-                  ) : (
-                    <button type="button" onClick={() => setDeleteAccountConfirm(true)} className="mt-3 rounded-xl border border-rose-300 text-rose-600 px-4 py-2.5 font-bold hover:bg-rose-50"><i className="fa-solid fa-trash mr-2"></i>Delete my account</button>
-                  )}
                 </div>
                 <div className="border-t border-slate-100 pt-4">
                   <h3 className="font-bold text-slate-800">
@@ -6913,7 +6862,7 @@ const downloadTicketPdf = async () => {
                 </p>
               </div>
             )}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-7 shadow-sm space-y-3">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-sm space-y-5">
               <div>
                 <h2 className="text-lg font-extrabold">Personal information</h2>
                 <p className="text-sm text-slate-500">
@@ -6933,7 +6882,7 @@ const downloadTicketPdf = async () => {
                         fullName: e.target.value,
                       }))
                     }
-                    className="w-full rounded-xl border border-slate-300 px-4 py-2 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
+                    className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                     autoComplete="name"
                   />
                 </div>
@@ -6946,7 +6895,7 @@ const downloadTicketPdf = async () => {
                     onChange={(e) =>
                       setProfileForm((p) => ({ ...p, phone: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-slate-300 px-4 py-2 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
+                    className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                     inputMode="tel"
                     autoComplete="tel"
                     placeholder="Enter phone number"
@@ -6987,34 +6936,6 @@ const downloadTicketPdf = async () => {
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-white rounded-2xl border border-slate-200 p-5">
-                <p className="text-sm text-slate-500">Account role</p>
-                <p className="text-lg font-extrabold mt-1">
-                  {String(currentUser.role || "PASSENGER").replace("_", " ")}
-                </p>
-              </div>
-              <div className="bg-white rounded-2xl border border-slate-200 p-5">
-                <p className="text-sm text-slate-500">
-                  Bookings in this session&apos;s local data
-                </p>
-                <p className="text-lg font-extrabold mt-1">
-                  {
-                    bookings.filter(
-                      (b) =>
-                        b.passengerEmail?.toLowerCase() ===
-                          currentUser.email?.toLowerCase() ||
-                        (currentUser.phone &&
-                          b.passengerPhone === currentUser.phone),
-                    ).length
-                  }
-                </p>
-              </div>
-            </div>
-            <p className="text-xs text-slate-400">
-              Prototype note: profile changes are currently stored in this
-              browser only. They are not yet synchronized to Firestore.
-            </p>
           </div>
         )}
 
@@ -10236,6 +10157,7 @@ const downloadTicketPdf = async () => {
         />
       )}
 
+      {currentView !== "PROFILE" && (
       <AppFooter
         onNavigate={(v) => {
           if (v === "POLICIES") setLegalTab("regulations");
@@ -10243,6 +10165,7 @@ const downloadTicketPdf = async () => {
         }}
         onLegal={openLegal}
       />
+      )}
     </div>
   );
 }
