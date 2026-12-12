@@ -8510,7 +8510,7 @@ const downloadTicketPdf = async () => {
                               : items;
                           const hiddenCount = items.length - visibleItems.length;
                           return (
-                          <section key={key} className="space-y-2">
+                          <section key={key} id={key === "Upcoming" ? "upcoming-trips" : undefined} className="space-y-2 scroll-mt-24">
                             <h4 className="text-sm font-bold text-slate-700">
                               {title} ({items.length})
                             </h4>
@@ -9970,7 +9970,14 @@ const downloadTicketPdf = async () => {
           <span>Home</span>
         </button>
         <button
-          onClick={() => setCurrentView("OPERATOR_DASH")}
+          onClick={() => {
+            setCurrentView("OPERATOR_DASH");
+            setTimeout(() => {
+              document
+                .getElementById("upcoming-trips")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }, 350);
+          }}
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "OPERATOR_DASH" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-bus text-base mb-0.5"></i>
