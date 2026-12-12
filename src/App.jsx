@@ -430,7 +430,6 @@ function shortStopName(name) {
 // Quick date chips for the passenger search card (ixigo-style): today + next 4 days.
 // Dates are IST (UTC+5:30), matching DEMO_DATE, so the chips never show "tomorrow"
 // during 00:00–05:30 IST. Returns [{ value: "YYYY-MM-DD", day: "11", weekday: "Fri", isToday: true }].
-const QUICK_DATE_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const QUICK_DATE_MONTHS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
