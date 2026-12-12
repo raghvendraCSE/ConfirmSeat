@@ -4845,7 +4845,7 @@ const downloadTicketPdf = async () => {
                     )}
                     {/* Phase 4: phone OTP login — passenger login only
                         (operator login stays email-based). */}
-                    {(authMode === "login" || authMode === "signup") && authPurpose === "PASSENGER" && !phoneLoginOpen && (
+                    {(authMode === "login" || authMode === "signup") && !phoneLoginOpen && (
                       <>
                         <div className="flex items-center gap-3 mt-3">
                           <span className="flex-1 h-px bg-slate-200" />
@@ -4875,7 +4875,7 @@ const downloadTicketPdf = async () => {
                         )}
                       </>
                     )}
-                    {authMode === "login" && authPurpose === "PASSENGER" && phoneLoginOpen && (
+                    {authMode === "login" && phoneLoginOpen && (
                       <div className="mt-4">
                         <PhoneLogin
                           onSuccess={handlePhoneLoginSuccess}
