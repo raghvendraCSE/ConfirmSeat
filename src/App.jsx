@@ -5153,23 +5153,6 @@ const downloadTicketPdf = async () => {
                 </div>
               </div>
 
-              {/* Quick date chips */}
-              <div className="flex gap-2 overflow-x-auto pb-1 mt-3">
-                {getQuickDateChips().map((chip) => {
-                  const selected = searchQuery.date === chip.value;
-                  return (
-                    <button
-                      key={chip.value}
-                      type="button"
-                      onClick={() => setSearchQuery((prev) => ({ ...prev, date: chip.value }))}
-                      className={"px-3 py-1.5 rounded-full border text-xs font-semibold whitespace-nowrap transition-colors " + (selected ? "bg-blue-600 text-white border-blue-600" : "bg-slate-100 text-brand-navy border-slate-200 hover:bg-slate-200")}
-                    >
-                      {chip.isToday ? t("search.today") + " · " : ""}{chip.day} {chip.weekday}
-                    </button>
-                  );
-                })}
-              </div>
-
               <div className="flex justify-center mt-4">
                 <motion.button
                   onClick={() => setCurrentView("SEARCH")}
