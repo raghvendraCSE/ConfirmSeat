@@ -7149,6 +7149,14 @@ const downloadTicketPdf = async () => {
                           </div>
                         </div>
 
+                        {(trip?.operatorMessage || trip?.delayMinutes || trip?.driverName || trip?.status === "CANCELLED") && (
+                          <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-3 text-xs space-y-1">
+                            {trip.status === "CANCELLED" && <div className="font-bold">Trip cancelled{trip.cancelReason ? `: ${trip.cancelReason}` : ""}. Refund will be processed.</div>}
+                            {trip.delayMinutes > 0 && <div className="font-bold">Bus is running {trip.delayMinutes} minutes late.</div>}
+                            {trip.operatorMessage && <div>{trip.operatorMessage}</div>}
+                            {trip.driverName && <div>Driver: {trip.driverName}{trip.driverPhone ? ` · ${trip.driverPhone}` : ""}</div>}
+                          </div>
+                        )}
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                           <div>
                             <div className="text-slate-400">{t("bookings.route")}</div>
@@ -8705,6 +8713,12 @@ const downloadTicketPdf = async () => {
                                               try { await updateDoc(doc(db, "trips", trip.id), { departureTime: time, baseFare: Number(fare) || trip.baseFare }); showToast("Trip updated.", "success"); }
                                               catch { showToast("Could not update trip.", "error"); }
                                             }}>Edit time / fare</button>
+                                            <button type="button" className="text-xs font-bold text-[#008CFF] hover:underline" onClick={async () => {
+                                              const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || "");
+                                              if (msg === null) return;
+                                              try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); }
+                                              catch { showToast("Could not send message.", "error"); }
+                                            }}>Message passengers</button>
                                             <button type="button" className="text-xs font-bold text-rose-600 hover:underline" onClick={async () => {
                                               const reason = window.prompt("Reason for cancelling this trip (passengers will see it)");
                                               if (!reason) return;
