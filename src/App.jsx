@@ -17,6 +17,8 @@ import {
   updateProfile,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
 } from "firebase/auth";
 
 import { auth, db, authReady } from "./lib/firebase.js";
@@ -1850,12 +1852,71 @@ function App() {
   // Google sign-in (passenger): Firebase popup shows the verified
   // ConfirmSeats branding on Google's consent screen. Google accounts are
   // email-verified, so the shared post-login setup runs directly.
+  //
+  // Popups are blocked in in-app browsers (WhatsApp / Instagram) and can
+  // get stuck in an installed iOS app, so phones and in-app browsers use
+  // a full-page redirect instead — the page reloads and the auth-state
+  // listener signs the user in on return. Desktop keeps the popup.
+  const shouldUseGoogleRedirect = () => {
+    if (typeof window === "undefined") return false;
+    const ua = window.navigator.userAgent || "";
+    const standalone =
+      window.matchMedia?.("(display-mode: standalone)")?.matches ||
+      window.navigator.standalone === true;
+    const inAppBrowser = /FBAN|FBAV|Instagram|WhatsApp|Line|; wv\)/i.test(ua);
+    const mobile = /Mobi|Android|iPhone|iPad|iPod/i.test(ua);
+    return standalone || inAppBrowser || mobile;
+  };
+
+  // One error mapping for both Google paths (popup + redirect): redirect
+  // errors surface through getRedirectResult, not the auth listener.
+  const googleSignInErrorMessage = (err) => {
+    if (
+      err.code === "auth/popup-closed-by-user" ||
+      err.code === "auth/cancelled-popup-request"
+    ) {
+      return "Google sign-in was cancelled. Please try again.";
+    }
+    if (err.code === "auth/popup-blocked") {
+      return "Your browser blocked the Google sign-in popup. Allow popups for this site and try again.";
+    }
+    if (err.code === "auth/operation-not-allowed") {
+      return "Google sign-in is not enabled yet. Please use email or phone OTP login.";
+    }
+    if (err.code === "auth/unauthorized-domain") {
+      return "This domain is not authorized for Google sign-in yet. Please use email or phone OTP login.";
+    }
+    if (err.code === "auth/account-exists-with-different-credential") {
+      return "An account with this email already exists with a different sign-in method. Please log in with email and password.";
+    }
+    return err.message || "Could not sign in with Google.";
+  };
+
+  // Surface Google redirect sign-in errors after a redirect return.
+  // Success needs no handling here: the auth-state listener signs the
+  // user in when the session is restored on page load.
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth).catch((err) => {
+      if (!active) return;
+      console.error("Google redirect sign-in failed:", err);
+      setAuthError(googleSignInErrorMessage(err));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleGoogleSignIn = async () => {
     setAuthError("");
     setAuthBusy(true);
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
+      if (shouldUseGoogleRedirect()) {
+        await signInWithRedirect(auth, provider);
+        return;
+      }
       const credential = await signInWithPopup(auth, provider);
       await completeSignIn(
         credential.user,
@@ -1863,30 +1924,7 @@ function App() {
       );
     } catch (err) {
       console.error("Google sign-in failed:", err);
-      if (
-        err.code === "auth/popup-closed-by-user" ||
-        err.code === "auth/cancelled-popup-request"
-      ) {
-        setAuthError("Google sign-in was cancelled. Please try again.");
-      } else if (err.code === "auth/popup-blocked") {
-        setAuthError(
-          "Your browser blocked the Google sign-in popup. Allow popups for this site and try again.",
-        );
-      } else if (err.code === "auth/operation-not-allowed") {
-        setAuthError(
-          "Google sign-in is not enabled yet. Please use email or phone OTP login.",
-        );
-      } else if (err.code === "auth/unauthorized-domain") {
-        setAuthError(
-          "This domain is not authorized for Google sign-in yet. Please use email or phone OTP login.",
-        );
-      } else if (err.code === "auth/account-exists-with-different-credential") {
-        setAuthError(
-          "An account with this email already exists with a different sign-in method. Please log in with email and password.",
-        );
-      } else {
-        setAuthError(err.message || "Could not sign in with Google.");
-      }
+      setAuthError(googleSignInErrorMessage(err));
     } finally {
       setAuthBusy(false);
     }
@@ -2153,6 +2191,12 @@ function App() {
 // PNG). Renders the #print-ticket card with html2pdf.js (lazy-loaded so
 // the main bundle stays small); falls back to window.print() if the
 // library fails to load or render.
+//
+// 13 Dec 2026: the PDF is built as a blob first. On iOS the blob is
+// opened in a new tab instead of downloaded — iOS Safari and installed
+// PWAs cannot reliably download blobs, and window.print() can fail
+// silently there, so the browser's own PDF viewer (with its Share/Save
+// options) is the way the passenger actually keeps the ticket.
 const downloadTicketPdf = async () => {
   if (!latestBooking || downloadingTicket) return;
   const el = document.getElementById("print-ticket");
@@ -2162,23 +2206,46 @@ const downloadTicketPdf = async () => {
   }
   setDownloadingTicket(true);
   showToast(t("success.downloadingTicket"), "info");
+  let blobUrl = null;
   try {
     const html2pdf = (await import("html2pdf.js")).default;
-    await html2pdf()
+    const filename = `${latestBooking.id}-ticket.pdf`;
+    const blob = await html2pdf()
       .set({
         margin: 8,
-        filename: `${latestBooking.id}-ticket.pdf`,
+        filename,
         image: { type: "jpeg", quality: 0.95 },
         html2canvas: { scale: 2, useCORS: true },
         jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
       })
       .from(el)
-      .save();
-    showToast(t("success.ticketDownloaded"), "success");
+      .output("blob");
+    blobUrl = URL.createObjectURL(blob);
+    const isIOS = /iPhone|iPad|iPod/i.test(
+      window.navigator.userAgent || "",
+    );
+    if (isIOS) {
+      const opened = window.open(blobUrl, "_blank");
+      if (opened) {
+        showToast(t("success.ticketOpened"), "success");
+      } else {
+        // Popup blocked: fall back to the in-page print path.
+        window.print();
+      }
+    } else {
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast(t("success.ticketDownloaded"), "success");
+    }
   } catch {
     showToast(t("success.ticketDownloadFailed"), "warning");
     window.print();
   } finally {
+    if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
     setDownloadingTicket(false);
   }
 };
@@ -4112,7 +4179,8 @@ const downloadTicketPdf = async () => {
             <label className={OP_LABEL}>Phone number</label>
             <input
               type="tel"
-              autoComplete="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
               value={authForm.phone}
               onChange={(e) =>
                 setAuthForm((p) => ({ ...p, phone: e.target.value }))
@@ -4980,7 +5048,8 @@ const downloadTicketPdf = async () => {
                               <input
                                 required
                                 type="tel"
-                                autoComplete="tel"
+                                inputMode="numeric"
+                                autoComplete="tel-national"
                                 value={authForm.phone}
                                 onChange={(e) =>
                                   setAuthForm((p) => ({
@@ -5957,7 +6026,9 @@ const downloadTicketPdf = async () => {
                         {t("seats.phone")}
                       </label>
                       <input
-                        type="text"
+                        type="tel"
+                        inputMode="numeric"
+                        autoComplete="tel-national"
                         value={passengerDetails.phone}
                         onChange={(e) =>
                           setPassengerDetails((prev) => ({
@@ -7270,13 +7341,14 @@ const downloadTicketPdf = async () => {
                     Phone number
                   </label>
                   <input
+                    type="tel"
                     value={profileForm.phone}
                     onChange={(e) =>
                       setProfileForm((p) => ({ ...p, phone: e.target.value }))
                     }
                     className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
-                    inputMode="tel"
-                    autoComplete="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
                     placeholder="Enter phone number"
                   />
                 </div>
@@ -10734,14 +10806,23 @@ const downloadTicketPdf = async () => {
           <span>My Bookings</span>
         </button>
         <button
-          onClick={() => {
-            if (!currentUser) openAuth("login");
-            else setCurrentView("SUPPORT");
-          }}
-          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SUPPORT" ? "text-[#008CFF]" : "text-slate-500"}`}
+          onClick={() => setCurrentView("SOS")}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SOS" ? "text-rose-600" : "text-rose-500"}`}
+          aria-label="SOS emergency help"
         >
-          <i className="fa-solid fa-headset text-base mb-0.5"></i>
-          <span>Help &amp; Support</span>
+          <span className="-mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-rose-600 text-white shadow-lg shadow-rose-900/30 ring-4 ring-white">
+            <i className="fa-solid fa-triangle-exclamation text-xl"></i>
+          </span>
+          <span className="mt-0.5">{t("nav.sos")}</span>
+        </button>
+        {/* Track lives here for one-tap access during a trip; Help &
+            Support stays in the menu. */}
+        <button
+          onClick={() => setCurrentView("TRACK")}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "TRACK" ? "text-[#008CFF]" : "text-slate-500"}`}
+        >
+          <i className="fa-solid fa-location-dot text-base mb-0.5"></i>
+          <span>{t("nav.trackBus")}</span>
         </button>
         <button
           onClick={() => {
