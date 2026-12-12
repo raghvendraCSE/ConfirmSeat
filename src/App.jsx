@@ -13,7 +13,6 @@ import {
   sendPasswordResetEmail,
   sendEmailVerification,
   signOut,
-  deleteUser,
   updateProfile,
   GoogleAuthProvider,
   signInWithPopup,
@@ -444,11 +443,7 @@ function App() {
   // footer open one of the four legal documents instead.
   const [legalTab, setLegalTab] = useState("regulations");
   // Phase 4 (Dec 2026): phone OTP login form open in the AUTH view.
-  const [phoneLoginOpen, setPhoneLoginOpen] = useState(true);
-  const [linkPhoneOpen, setLinkPhoneOpen] = useState(false);
-  const [signupPhoneLinkPending, setSignupPhoneLinkPending] = useState(false);
-  const [deleteAccountConfirm, setDeleteAccountConfirm] = useState(false);
-  const [deleteAccountBusy, setDeleteAccountBusy] = useState(false);
+  const [phoneLoginOpen, setPhoneLoginOpen] = useState(false);
   // Phase 4 (Dec 2026): booking being rescheduled, reschedule checkout
   // meta (carries rescheduledFrom into the new booking), and the
   // cancel-confirm step (booking id + computed refund amount).
@@ -1910,7 +1905,24 @@ function App() {
           displayName: authForm.fullName.trim(),
         });
         setPendingVerificationEmail(email);
-        setSignupPhoneLinkPending(true);
+        setEmailVerificationPending(true);
+
+        try {
+          await sendEmailVerification(credential.user);
+          setAuthError("");
+          showToast(
+            "Verification email sent. Open the link in your inbox, then return here and select Check verification.",
+            "success",
+          );
+        } catch (verificationError) {
+          console.error(
+            "Could not send verification email:",
+            verificationError,
+          );
+          setAuthError(
+            "Your account was created, but the verification email could not be sent. Use Resend verification below.",
+          );
+        }
         return;
       } else {
         // Mobile networks can leave Firebase sign-in pending for a long time.
@@ -1981,35 +1993,6 @@ function App() {
       else setAuthError(err.message || "Unable to complete authentication.");
     } finally {
       setAuthBusy(false);
-    }
-  };
-
-  const finishSignupPhoneLink = async () => {
-    setSignupPhoneLinkPending(false);
-    setEmailVerificationPending(true);
-    try {
-      if (auth.currentUser) await sendEmailVerification(auth.currentUser);
-      showToast("Verification email sent. Open the link in your inbox, then return here and select Check verification.", "success");
-    } catch {
-      setAuthError("Your account was created, but the verification email could not be sent. Use Resend verification below.");
-    }
-  };
-
-  const handleDeleteAccount = async () => {
-    if (!auth.currentUser || deleteAccountBusy) return;
-    setDeleteAccountBusy(true);
-    try {
-      await deleteUser(auth.currentUser);
-      setCurrentUser(null);
-      setProfilePhoto("");
-      setCurrentRole("PASSENGER");
-      setDeleteAccountConfirm(false);
-      setCurrentView("HOME");
-      showToast("Your account has been deleted.", "success");
-    } catch (err) {
-      showToast(err.code === "auth/requires-recent-login" ? "For security, sign in again and then delete your account." : "Could not delete your account. Please try again.", "error");
-    } finally {
-      setDeleteAccountBusy(false);
     }
   };
 
@@ -4594,14 +4577,7 @@ const downloadTicketPdf = async () => {
                 </div>
               </div>
               <div className="p-3.5 sm:p-5">
-                {signupPhoneLinkPending ? (
-                  <section className="space-y-4" aria-live="polite">
-                    <h2 className="text-xl font-extrabold text-center text-brand-navy">Link your phone number</h2>
-                    <p className="text-sm text-slate-600 text-center">Verify {authForm.phone} with an OTP so phone sign-in opens this same account.</p>
-                    <PhoneLogin linkMode initialPhone={authForm.phone} onSuccess={finishSignupPhoneLink} />
-                    <button type="button" onClick={finishSignupPhoneLink} className="w-full text-xs font-bold text-slate-500 hover:text-brand-teal">Skip for now</button>
-                  </section>
-                ) : emailVerificationPending ? (
+                {emailVerificationPending ? (
                   <section className="space-y-4" aria-live="polite">
                     <div className="w-14 h-14 rounded-2xl bg-teal-50 text-brand-teal flex items-center justify-center mx-auto">
                       <i className="fa-solid fa-envelope-circle-check text-3xl"></i>
@@ -4686,7 +4662,6 @@ const downloadTicketPdf = async () => {
                           type="button"
                           onClick={() => {
                             setAuthMode("login");
-                            setPhoneLoginOpen(true);
                             setAuthError("");
                           }}
                           className={`py-1.5 rounded-full text-sm font-bold ${authMode === "login" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
@@ -4697,7 +4672,6 @@ const downloadTicketPdf = async () => {
                           type="button"
                           onClick={() => {
                             setAuthMode("signup");
-                            setPhoneLoginOpen(false);
                             setAuthError("");
                           }}
                           className={`py-1.5 rounded-full text-sm font-bold ${authMode === "signup" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
@@ -6961,23 +6935,6 @@ const downloadTicketPdf = async () => {
                   Log out
                 </button>
               </div>
-              <div className="border-t border-slate-100 pt-4 space-y-3">
-                {auth.currentUser?.phoneNumber ? (
-                  <p className="text-sm text-slate-500"><i className="fa-solid fa-circle-check text-teal-600 mr-1.5"></i>{auth.currentUser.phoneNumber} is linked to this account.</p>
-                ) : linkPhoneOpen ? (
-                  <PhoneLogin linkMode initialPhone={currentUser.phone || ""} onSuccess={() => { setLinkPhoneOpen(false); showToast("Phone number linked. Phone OTP sign-in will now open this account.", "success"); }} />
-                ) : (
-                  <button type="button" onClick={() => setLinkPhoneOpen(true)} className="rounded-xl border border-slate-300 px-4 py-2.5 font-bold hover:bg-slate-50"><i className="fa-solid fa-phone mr-2"></i>Link phone number</button>
-                )}
-                {deleteAccountConfirm ? (
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" disabled={deleteAccountBusy} onClick={handleDeleteAccount} className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white px-4 py-2.5 font-bold">{deleteAccountBusy ? "Deleting…" : "Yes, delete my account"}</button>
-                    <button type="button" onClick={() => setDeleteAccountConfirm(false)} className="rounded-xl border border-slate-300 px-4 py-2.5 font-bold hover:bg-slate-50">Cancel</button>
-                  </div>
-                ) : (
-                  <button type="button" onClick={() => setDeleteAccountConfirm(true)} className="block rounded-xl border border-rose-300 text-rose-600 px-4 py-2.5 font-bold hover:bg-rose-50"><i className="fa-solid fa-trash mr-2"></i>Delete my account</button>
-                )}
-              </div>
             </div>
           </div>
         )}
@@ -8471,7 +8428,7 @@ const downloadTicketPdf = async () => {
                         </div>
                       </form>
                     )}
-                    <div className="border-t border-slate-100 pt-3 space-y-4">
+                    <div id="operator-trips" className="border-t border-slate-100 pt-3 space-y-4 scroll-mt-24">
                       {(() => {
                         const operatorTrips = trips.filter(
                           (trip) => trip.operatorId === currentUser?.id,
@@ -9970,7 +9927,14 @@ const downloadTicketPdf = async () => {
           <span>Home</span>
         </button>
         <button
-          onClick={() => setCurrentView("OPERATOR_DASH")}
+          onClick={() => {
+            setCurrentView("OPERATOR_DASH");
+            setTimeout(() => {
+              document
+                .getElementById("operator-trips")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }, 350);
+          }}
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "OPERATOR_DASH" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-bus text-base mb-0.5"></i>
