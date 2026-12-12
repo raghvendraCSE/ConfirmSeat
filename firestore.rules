@@ -592,7 +592,7 @@ service cloud.firestore {
           // Operator trip tools: delay update, seat blocking, driver assign.
           (resource.data.status in ['SCHEDULED', 'IN_PROGRESS']
             && request.resource.data.status == resource.data.status
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['delayMinutes', 'blockedSeats', 'driverName', 'driverPhone', 'departureTime', 'estimatedArrivalTime', 'farePerKm', 'baseFare'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['delayMinutes', 'blockedSeats', 'driverName', 'driverPhone', 'operatorMessage', 'departureTime', 'estimatedArrivalTime', 'farePerKm', 'baseFare'])
             && (!('delayMinutes' in request.resource.data) || (request.resource.data.delayMinutes is number && request.resource.data.delayMinutes >= 0 && request.resource.data.delayMinutes <= 720))
             && (!('blockedSeats' in request.resource.data) || request.resource.data.blockedSeats is list)
             && (!('driverName' in request.resource.data) || request.resource.data.driverName is string)
