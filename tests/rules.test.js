@@ -440,7 +440,7 @@ describe("phone OTP users + reschedule (Phase 4)", () => {
     const db = testEnv.authenticatedContext(PHONE_USER.sub, PHONE_USER).firestore();
     await assertFails(
       setDoc(doc(db, "operatorApplications", "phone1"), {
-        uid: "phone1",
+        sub: "phone1",
         fullName: "Phone User",
         email: "phone@example.com",
         phone: "+919876543210",
