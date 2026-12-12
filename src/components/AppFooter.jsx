@@ -1,24 +1,81 @@
 import React from 'react';
 
+const LEGAL_LINKS = [
+  { label: 'Terms of Use', doc: 'terms-use' },
+  { label: 'Terms of Service', doc: 'terms-service' },
+  { label: 'Privacy Policy', doc: 'privacy' },
+  { label: 'Disclaimer', doc: 'disclaimer' },
+];
+
 export default function AppFooter({ onNavigate, onLegal }) {
   return (
-          <footer className="bg-white text-slate-500 text-xs py-8 border-t border-slate-200">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row justify-between items-center gap-4">
-              <div className="flex items-center space-x-2">
-                <span className="font-extrabold text-[#0F172A] text-base">Confirm Seats</span>
-                <span>— Your Journey. Your Seat. Confirmed.</span>
-              </div>
-              <div className="text-xs text-slate-500 text-center">
-                Purvanchal Expressway Passenger Transit Network • Uttar Pradesh • India
-              </div>
-              <div className="flex flex-wrap justify-center gap-x-4 gap-y-1">
-                <button onClick={() => onNavigate('POLICIES')} className="hover:text-[#008CFF]">Safety Policy</button>
-                <button onClick={() => onLegal && onLegal('terms-use')} className="hover:text-[#008CFF]">Terms of Use</button>
-                <button onClick={() => onLegal && onLegal('terms-service')} className="hover:text-[#008CFF]">Terms of Service</button>
-                <button onClick={() => onLegal && onLegal('privacy')} className="hover:text-[#008CFF]">Privacy Policy</button>
-                <button onClick={() => onLegal && onLegal('disclaimer')} className="hover:text-[#008CFF]">Disclaimer</button>
-              </div>
+    <footer className="relative bg-gradient-to-b from-white to-[#F4F9FF] text-slate-500 text-xs border-t border-slate-200">
+      <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#008CFF] via-[#5CB3FF] to-[#F59E0B]" />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 grid gap-3 md:grid-cols-2 md:items-center">
+        {/* Left side: brand + network */}
+        <div className="flex flex-col items-center md:items-start gap-2">
+          <div className="flex items-center gap-2">
+            <img
+              src="/confirmseats-logo.svg"
+              alt="ConfirmSeats logo"
+              className="w-8 h-8 rounded-lg shadow-sm"
+            />
+            <div className="leading-tight">
+              <span className="font-extrabold text-[#0F172A] text-sm tracking-tight">
+                Confirm<span className="text-[#008CFF]">Seats</span>
+              </span>
+              <span className="block text-[11px]">
+                Your Journey. Your Seat. Confirmed.
+              </span>
             </div>
-          </footer>
+          </div>
+          <div className="flex flex-wrap justify-center md:justify-start gap-1.5">
+            <span className="rounded-full bg-white border border-[#BFE0FF] text-[#0066CC] font-semibold px-2.5 py-0.5 shadow-sm">
+              <i className="fa-solid fa-route mr-1"></i>Purvanchal Expressway • 341 km • 10 stops
+            </span>
+            <span className="rounded-full bg-white border border-[#BFE0FF] text-[#0066CC] font-semibold px-2.5 py-0.5 shadow-sm">
+              <i className="fa-solid fa-indian-rupee-sign mr-1"></i>₹20 flat advance
+            </span>
+            <span className="rounded-full bg-white border border-[#BFE0FF] text-[#0066CC] font-semibold px-2.5 py-0.5 shadow-sm">
+              <i className="fa-solid fa-circle-check mr-1"></i>Verified operators
+            </span>
+          </div>
+        </div>
+
+        {/* Right side: legal links + copyright */}
+        <div className="flex flex-col items-center md:items-end gap-2">
+          <div className="flex flex-wrap justify-center md:justify-end gap-x-3 gap-y-1">
+            <button
+              onClick={() => onNavigate('POLICIES')}
+              className="font-semibold hover:text-[#008CFF]"
+            >
+              Safety Policy
+            </button>
+            {LEGAL_LINKS.map((link) => (
+              <button
+                key={link.doc}
+                onClick={() => onLegal && onLegal(link.doc)}
+                className="font-semibold hover:text-[#008CFF]"
+              >
+                {link.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-400 text-center md:text-right leading-relaxed">
+            © {new Date().getFullYear()} ConfirmSeats • Uttar Pradesh, India
+            <span className="hidden sm:inline">
+              {' '}• Booking platform connecting passengers with verified
+              independent operators.
+            </span>{' '}
+            <button
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="font-bold text-[#008CFF] hover:underline"
+            >
+              Back to top <i className="fa-solid fa-arrow-up text-[10px]"></i>
+            </button>
+          </p>
+        </div>
+      </div>
+    </footer>
   );
 }

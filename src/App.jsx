@@ -457,8 +457,8 @@ function App() {
   // MakeMyTrip-style consent line (11 Dec 2026): shown under the sign-up /
   // log-in button; the document names open the matching legal tab.
   const renderConsentLine = () => (
-    <div className="mt-4 space-y-2">
-      <p className="text-xs text-slate-500 text-center leading-relaxed">
+    <div className="mt-3 space-y-1.5 rounded-2xl bg-slate-50 border border-slate-200/70 px-3.5 py-2.5">
+      <p className="text-[11px] text-slate-500 text-center leading-relaxed">
         By proceeding, you agree to ConfirmSeats&apos;{" "}
         <button
           type="button"
@@ -485,7 +485,7 @@ function App() {
         </button>
         .
       </p>
-      <p className="text-xs text-slate-400 text-center leading-relaxed">
+      <p className="text-[11px] text-slate-400 text-center leading-relaxed">
         ConfirmSeats is a booking platform connecting passengers with verified
         independent operators. Timings, fares and seat availability are as
         published by the operator.{" "}
@@ -3815,8 +3815,8 @@ const downloadTicketPdf = async () => {
   const renderOperatorSignupForm = () => {
     const f = opForm;
     const OP_INPUT =
-      "w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal";
-    const OP_LABEL = "block text-xs font-bold text-slate-600 mb-1.5";
+      "w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow";
+    const OP_LABEL = "block text-xs font-bold text-slate-600 mb-1";
     const passwordField = (label, key, show, setShow, placeholder) => (
       <div>
         <label className={OP_LABEL}>{label}</label>
@@ -3845,7 +3845,7 @@ const downloadTicketPdf = async () => {
     );
 
     return (
-      <form onSubmit={handleAuthSubmit} className="space-y-5" noValidate>
+      <form onSubmit={handleAuthSubmit} className="space-y-3" noValidate>
         <div>
           <h2 className="text-lg font-extrabold text-brand-navy">
             Your account
@@ -3857,7 +3857,7 @@ const downloadTicketPdf = async () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-2.5">
           <div className="sm:col-span-2">
             <label className={OP_LABEL}>Operator or business name</label>
             <input
@@ -3949,7 +3949,7 @@ const downloadTicketPdf = async () => {
         <button
           disabled={authBusy}
           type="submit"
-          className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm shadow-md"
+          className="w-full rounded-full bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-2.5 text-sm shadow-md"
         >
           {authBusy ? "Please wait…" : "Submit for admin review"}
         </button>
@@ -4450,7 +4450,7 @@ const downloadTicketPdf = async () => {
       )}
 
       {/* MAIN BODY ROUTING */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 ${currentView === "AUTH" ? "py-2" : "py-6"}`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={currentView}
@@ -4461,37 +4461,42 @@ const downloadTicketPdf = async () => {
           >
         {currentView === "AUTH" && (
           <div
-            className={`${authMode === "signup" && authPurpose === "OPERATOR" ? "max-w-2xl" : "max-w-4xl md:grid md:grid-cols-[0.85fr_1.15fr] md:overflow-hidden md:rounded-3xl md:shadow-2xl md:border md:border-slate-200"} mx-auto py-6 sm:py-12`}
+            className={`${authMode === "signup" && authPurpose === "OPERATOR" ? "max-w-2xl" : "max-w-4xl md:grid md:grid-cols-[0.85fr_1.15fr] md:overflow-hidden md:rounded-3xl md:shadow-2xl md:border md:border-slate-200"} mx-auto py-0`}
           >
             {!(authMode === "signup" && authPurpose === "OPERATOR") && (
-              <div className="hidden md:flex flex-col justify-between relative overflow-hidden bg-[#EAF4FF] text-[#0F172A] p-8">
+              <div className="hidden md:flex flex-col justify-center gap-6 relative overflow-hidden bg-[#EAF4FF] text-[#0F172A] p-7">
                 <div className="relative z-10">
-                  <div className="w-14 h-14 rounded-2xl bg-[#008CFF] flex items-center justify-center text-white shadow-lg shadow-blue-500/40 mb-5">
-                    <i className="fa-solid fa-chair text-2xl"></i>
-                  </div>
+                  <img
+                    src="/confirmseats-logo.svg"
+                    alt="ConfirmSeats logo"
+                    className="w-20 h-20 rounded-[1.4rem] shadow-lg shadow-slate-900/20 mb-4"
+                  />
                   <div className="text-3xl font-extrabold tracking-tight leading-tight">
                     Confirm<span className="text-gradient">Seat</span>
                   </div>
-                  <p className="text-slate-600 text-sm mt-2 leading-relaxed">
-                    Your Journey. Your Seat. Confirmed. Reserve legitimate
-                    seats on Purvanchal Express buses &amp; vans.
+                  <p className="font-extrabold text-lg mt-2 leading-snug">
+                    Your Journey. Your Seat. Confirmed.
+                  </p>
+                  <p className="text-slate-600 text-sm mt-1.5 leading-relaxed">
+                    Reserve legitimate seats on Purvanchal Express buses
+                    &amp; vans.
                   </p>
                 </div>
                 <div className="relative z-10 space-y-3 text-sm">
-                  <div className="flex items-center gap-2.5 text-slate-700">
-                    <span className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#008CFF] shadow-sm">
+                  <div className="flex items-center gap-2.5 bg-white rounded-2xl border border-slate-200/70 shadow-sm px-3.5 py-3 font-semibold text-slate-800">
+                    <span className="w-8 h-8 shrink-0 rounded-lg bg-[#EAF4FF] flex items-center justify-center text-[#008CFF]">
                       <i className="fa-solid fa-circle-check"></i>
                     </span>
                     Verified operators only
                   </div>
-                  <div className="flex items-center gap-2.5 text-slate-700">
-                    <span className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#008CFF] shadow-sm">
+                  <div className="flex items-center gap-2.5 bg-white rounded-2xl border border-slate-200/70 shadow-sm px-3.5 py-3 font-semibold text-slate-800">
+                    <span className="w-8 h-8 shrink-0 rounded-lg bg-[#EAF4FF] flex items-center justify-center text-[#008CFF]">
                       <i className="fa-solid fa-indian-rupee-sign"></i>
                     </span>
                     Just ₹20 flat advance
                   </div>
-                  <div className="flex items-center gap-2.5 text-slate-700">
-                    <span className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#008CFF] shadow-sm">
+                  <div className="flex items-center gap-2.5 bg-white rounded-2xl border border-slate-200/70 shadow-sm px-3.5 py-3 font-semibold text-slate-800">
+                    <span className="w-8 h-8 shrink-0 rounded-lg bg-[#EAF4FF] flex items-center justify-center text-[#008CFF]">
                       <i className="fa-solid fa-route"></i>
                     </span>
                     341 km • 10 authorized stops
@@ -4505,11 +4510,14 @@ const downloadTicketPdf = async () => {
               transition={{ type: "spring", stiffness: 260, damping: 24 }}
               className={`bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden ${authMode === "signup" && authPurpose === "OPERATOR" ? "" : "md:rounded-l-none md:border-l-0 md:shadow-none"}`}
             >
-              <div className="bg-[#008CFF] text-white p-7">
-                <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center mb-4">
-                  <i className="fa-solid fa-chair text-2xl"></i>
-                </div>
-                <h1 className="text-2xl font-extrabold">
+              <div className="bg-[#008CFF] text-white px-4 py-3 sm:px-6 flex items-center gap-3.5">
+                <img
+                  src="/confirmseats-logo.svg"
+                  alt="ConfirmSeats logo"
+                  className="w-10 h-10 shrink-0 rounded-xl shadow-md"
+                />
+                <div>
+                <h1 className="text-xl sm:text-2xl font-extrabold leading-tight">
                   {authMode === "forgot"
                     ? "Reset your password"
                     : authMode === "signup"
@@ -4520,7 +4528,7 @@ const downloadTicketPdf = async () => {
                         ? "Operator Login"
                         : "Passenger Login"}
                 </h1>
-                <p className="text-sm text-blue-100 mt-1">
+                <p className="text-xs sm:text-sm text-blue-100 mt-0.5">
                   {authMode === "forgot"
                     ? "Enter your registered email and we’ll send you a secure password-reset link."
                     : authMode === "signup"
@@ -4531,8 +4539,9 @@ const downloadTicketPdf = async () => {
                         ? "Sign in with an approved operator account to manage trips and bookings."
                         : "Log in to search trips and manage your bookings."}
                 </p>
+                </div>
               </div>
-              <div className="p-6 sm:p-7">
+              <div className="p-3.5 sm:p-5">
                 {emailVerificationPending ? (
                   <section className="space-y-4" aria-live="polite">
                     <div className="w-14 h-14 rounded-2xl bg-teal-50 text-brand-teal flex items-center justify-center mx-auto">
@@ -4590,14 +4599,14 @@ const downloadTicketPdf = async () => {
                   </section>
                 ) : (
                   <>
-                    <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl mb-4">
+                    <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-full mb-2">
                       <button
                         type="button"
                         onClick={() => {
                           setAuthPurpose("PASSENGER");
                           setAuthError("");
                         }}
-                        className={`py-2.5 rounded-lg text-sm font-bold ${authPurpose === "PASSENGER" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
+                        className={`py-1.5 rounded-full text-sm font-bold ${authPurpose === "PASSENGER" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
                       >
                         Passenger
                       </button>
@@ -4607,20 +4616,20 @@ const downloadTicketPdf = async () => {
                           setAuthPurpose("OPERATOR");
                           setAuthError("");
                         }}
-                        className={`py-2.5 rounded-lg text-sm font-bold ${authPurpose === "OPERATOR" ? "bg-white text-brand-teal shadow-sm" : "text-slate-500"}`}
+                        className={`py-1.5 rounded-full text-sm font-bold ${authPurpose === "OPERATOR" ? "bg-white text-brand-teal shadow-sm" : "text-slate-500"}`}
                       >
                         Operator
                       </button>
                     </div>
                     {authMode !== "forgot" && (
-                      <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl mb-6">
+                      <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-full mb-3">
                         <button
                           type="button"
                           onClick={() => {
                             setAuthMode("login");
                             setAuthError("");
                           }}
-                          className={`py-2.5 rounded-lg text-sm font-bold ${authMode === "login" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
+                          className={`py-1.5 rounded-full text-sm font-bold ${authMode === "login" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
                         >
                           Log in
                         </button>
@@ -4630,7 +4639,7 @@ const downloadTicketPdf = async () => {
                             setAuthMode("signup");
                             setAuthError("");
                           }}
-                          className={`py-2.5 rounded-lg text-sm font-bold ${authMode === "signup" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
+                          className={`py-1.5 rounded-full text-sm font-bold ${authMode === "signup" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
                         >
                           Sign up
                         </button>
@@ -4639,11 +4648,11 @@ const downloadTicketPdf = async () => {
                     {authMode === "signup" && authPurpose === "OPERATOR" ? (
                       renderOperatorSignupForm()
                     ) : (
-                      <form onSubmit={handleAuthSubmit} className="space-y-4">
+                      <form onSubmit={handleAuthSubmit} className="space-y-2.5">
                         {authMode === "signup" && (
-                          <>
+                          <div className="grid grid-cols-2 gap-2.5">
                             <div>
-                              <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                              <label className="block text-xs font-bold text-slate-600 mb-1">
                                 Full name
                               </label>
                               <input
@@ -4656,12 +4665,12 @@ const downloadTicketPdf = async () => {
                                     fullName: e.target.value,
                                   }))
                                 }
-                                className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                                className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                                 placeholder="Your full name"
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                              <label className="block text-xs font-bold text-slate-600 mb-1">
                                 Phone number
                               </label>
                               <input
@@ -4675,14 +4684,14 @@ const downloadTicketPdf = async () => {
                                     phone: e.target.value,
                                   }))
                                 }
-                                className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                                className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                                 placeholder="+91 98765 43210"
                               />
                             </div>
-                          </>
+                          </div>
                         )}
                         <div>
-                          <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                          <label className="block text-xs font-bold text-slate-600 mb-1">
                             Email address
                           </label>
                           <input
@@ -4696,13 +4705,14 @@ const downloadTicketPdf = async () => {
                                 email: e.target.value,
                               }))
                             }
-                            className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                            className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                             placeholder="you@example.com"
                           />
                         </div>
+                        <div className={authMode === "signup" ? "grid grid-cols-2 gap-2.5" : ""}>
                         {authMode !== "forgot" && (
                           <div>
-                            <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                            <label className="block text-xs font-bold text-slate-600 mb-1">
                               Password
                             </label>
                             <div className="relative">
@@ -4722,7 +4732,7 @@ const downloadTicketPdf = async () => {
                                   password: e.target.value,
                                 }))
                               }
-                              className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal pr-10"
+                              className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow pr-10"
                               placeholder="At least 8 characters"
                             />
                               <button
@@ -4739,7 +4749,7 @@ const downloadTicketPdf = async () => {
                         )}
                         {authMode === "signup" && (
                           <div>
-                            <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                            <label className="block text-xs font-bold text-slate-600 mb-1">
                               Confirm password
                             </label>
                             <div className="relative">
@@ -4755,8 +4765,8 @@ const downloadTicketPdf = async () => {
                                   confirmPassword: e.target.value,
                                 }))
                               }
-                              className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal pr-10"
-                              placeholder="Re-enter password"
+                              className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow pr-10"
+                              placeholder="Re-enter"
                             />
                               <button
                                 type="button"
@@ -4770,6 +4780,7 @@ const downloadTicketPdf = async () => {
                             </div>
                           </div>
                         )}
+                        </div>
                         {authError && (
                           <div
                             role="alert"
@@ -4782,7 +4793,7 @@ const downloadTicketPdf = async () => {
                         <button
                           disabled={authBusy}
                           type="submit"
-                          className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm shadow-md"
+                          className="w-full rounded-full bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-2.5 text-sm shadow-md"
                         >
                           {authBusy
                             ? "Please wait…"
@@ -4801,7 +4812,7 @@ const downloadTicketPdf = async () => {
                         (operator login stays email-based). */}
                     {authMode === "login" && authPurpose === "PASSENGER" && !phoneLoginOpen && (
                       <>
-                        <div className="flex items-center gap-3 mt-4">
+                        <div className="flex items-center gap-3 mt-3">
                           <span className="flex-1 h-px bg-slate-200" />
                           <span className="text-xs font-bold text-slate-400">or</span>
                           <span className="flex-1 h-px bg-slate-200" />
@@ -4812,7 +4823,7 @@ const downloadTicketPdf = async () => {
                             setPhoneLoginOpen(true);
                             setAuthError("");
                           }}
-                          className="w-full mt-4 rounded-xl border border-slate-300 bg-white hover:border-brand-teal text-slate-700 font-extrabold py-3.5 text-sm"
+                          className="w-full mt-3 rounded-full border border-slate-300 bg-white hover:border-brand-teal text-slate-700 font-extrabold py-2.5 text-sm"
                         >
                           Continue with phone OTP
                         </button>
@@ -4826,6 +4837,7 @@ const downloadTicketPdf = async () => {
                         />
                       </div>
                     )}
+                    <div className="mt-3 flex items-center justify-between gap-3">
                     {authMode === "login" && (
                       <button
                         type="button"
@@ -4839,7 +4851,7 @@ const downloadTicketPdf = async () => {
                             confirmPassword: "",
                           }));
                         }}
-                        className="w-full mt-3 text-xs font-bold text-brand-teal hover:underline"
+                        className="text-xs font-bold text-brand-teal hover:underline"
                       >
                         Forgot password?
                       </button>
@@ -4857,17 +4869,19 @@ const downloadTicketPdf = async () => {
                             confirmPassword: "",
                           }));
                         }}
-                        className="w-full mt-3 text-xs font-bold text-slate-500 hover:text-brand-teal"
+                        className="text-xs font-bold text-slate-500 hover:text-brand-teal"
                       >
                         Back to login
                       </button>
                     )}
+                    {authMode === "signup" && <span />}
                     <button
                       onClick={() => setCurrentView("HOME")}
-                      className="w-full mt-4 text-xs font-bold text-slate-500 hover:text-brand-teal"
+                      className="text-xs font-bold text-slate-500 hover:text-brand-teal"
                     >
-                      Continue browsing trips
+                      Continue browsing trips <i className="fa-solid fa-arrow-right text-[10px]"></i>
                     </button>
+                    </div>
                   </>
                 )}
               </div>
@@ -5157,7 +5171,7 @@ const downloadTicketPdf = async () => {
                   <select
                     value={resultSort}
                     onChange={(e) => setResultSort(e.target.value)}
-                    className="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-semibold text-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                    className="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-semibold text-brand-navy focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                   >
                     <option value="RECOMMENDED">{t("filter.recommended")}</option>
                     <option value="FARE_ASC">{t("filter.fareLow")}</option>
@@ -5615,7 +5629,7 @@ const downloadTicketPdf = async () => {
                           fullName: e.target.value,
                         }))
                       }
-                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-brand-navy focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                       placeholder="e.g. Ramesh Kumar"
                     />
                   </div>
@@ -5634,7 +5648,7 @@ const downloadTicketPdf = async () => {
                             phone: e.target.value,
                           }))
                         }
-                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-brand-navy focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                         placeholder="+91 98390..."
                       />
                     </div>
@@ -5651,7 +5665,7 @@ const downloadTicketPdf = async () => {
                             email: e.target.value,
                           }))
                         }
-                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-brand-navy focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                         placeholder="user@mail.com"
                       />
                     </div>
@@ -5878,7 +5892,7 @@ const downloadTicketPdf = async () => {
                         onChange={(e) => setUtrInput(e.target.value)}
                         placeholder={t("checkout.utrPlaceholder")}
                         maxLength={64}
-                        className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                       />
                     </div>
                   </div>
@@ -6778,7 +6792,7 @@ const downloadTicketPdf = async () => {
                           placeholder={t("operator.upiIdPlaceholder")}
                           inputMode="text"
                           autoComplete="off"
-                          className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 font-mono focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                          className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 font-mono focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                         />
                         <button
                           type="button"
@@ -6822,7 +6836,7 @@ const downloadTicketPdf = async () => {
                         fullName: e.target.value,
                       }))
                     }
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                    className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                     autoComplete="name"
                   />
                 </div>
@@ -6835,7 +6849,7 @@ const downloadTicketPdf = async () => {
                     onChange={(e) =>
                       setProfileForm((p) => ({ ...p, phone: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                    className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                     inputMode="tel"
                     autoComplete="tel"
                     placeholder="Enter phone number"
@@ -7478,7 +7492,7 @@ const downloadTicketPdf = async () => {
                                 onChange={(e) => setActReqUtr(e.target.value)}
                                 placeholder={t("activation.manualUtrPlaceholder")}
                                 maxLength={64}
-                                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                               />
                             </div>
                           </div>
@@ -7498,7 +7512,7 @@ const downloadTicketPdf = async () => {
                               onChange={(e) => setActReqNote(e.target.value)}
                               placeholder={t("activation.manualNotePlaceholder")}
                               maxLength={200}
-                              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                             />
                           </div>
                         )}
@@ -9173,7 +9187,7 @@ const downloadTicketPdf = async () => {
                       value={adminUpiIdInput}
                       onChange={(e) => setAdminUpiIdInput(e.target.value)}
                       placeholder={t("operator.upiIdPlaceholder")}
-                      className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-brand-teal"
+                      className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                     />
                     <button
                       onClick={handleSaveAdminUpiId}
@@ -9885,11 +9899,11 @@ const downloadTicketPdf = async () => {
       </main>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 py-2 px-3 flex justify-around items-center shadow-lg">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 py-2 px-3 flex items-stretch shadow-lg">
         {!isOperatorAccount && (
         <button
           onClick={() => setCurrentView("HOME")}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "HOME" || currentView === "SEARCH" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "HOME" || currentView === "SEARCH" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-compass text-base mb-0.5"></i>
           <span>{t("nav.trips")}</span>
@@ -9902,7 +9916,7 @@ const downloadTicketPdf = async () => {
             if (!currentUser) openAuth("login");
             else setCurrentView("MY_BOOKINGS");
           }}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "MY_BOOKINGS" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "MY_BOOKINGS" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-ticket text-base mb-0.5"></i>
           <span>{t("nav.myBookings")}</span>
@@ -9911,7 +9925,7 @@ const downloadTicketPdf = async () => {
 
         <button
           onClick={() => setCurrentView("SOS")}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "SOS" ? "bg-rose-100 text-rose-600 rounded-full px-2 py-1" : "text-rose-500"}`}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SOS" ? "bg-rose-100 text-rose-600 rounded-full px-2 py-1" : "text-rose-500"}`}
         >
           <i className="fa-solid fa-triangle-exclamation text-base mb-0.5"></i>
           <span>{t("nav.sos")}</span>
@@ -9929,7 +9943,7 @@ const downloadTicketPdf = async () => {
                 setCurrentView("PROFILE");
               }
             }}
-            className={`flex flex-col items-center text-xs font-bold ${currentView === "PROFILE" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
+            className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "PROFILE" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
           >
             <i className="fa-solid fa-user text-base mb-0.5"></i>
             <span>{t("nav.profile")}</span>
@@ -9941,7 +9955,7 @@ const downloadTicketPdf = async () => {
             if (!currentUser) openAuth("login");
             else setCurrentView("SUPPORT");
           }}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "SUPPORT" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SUPPORT" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-headset text-base mb-0.5"></i>
           <span>{t("nav.help")}</span>
@@ -9956,7 +9970,7 @@ const downloadTicketPdf = async () => {
               setCurrentView("POLICIES");
             }
           }}
-          className={`flex flex-col items-center text-xs font-bold ${currentView === "OPERATOR_DASH" || currentView === "ADMIN_DASH" || currentView === "POLICIES" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "OPERATOR_DASH" || currentView === "ADMIN_DASH" || currentView === "POLICIES" ? "bg-teal-100 text-teal-700 rounded-full px-2 py-1" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-sliders text-base mb-0.5"></i>
           <span>{currentRole === "OPERATOR" || currentRole === "ADMIN" ? t("nav.portal") : t("nav.policy")}</span>
