@@ -274,7 +274,9 @@ describe("trips (operators)", () => {
 
   it("approved operator can create a trip on their APPROVED vehicle", async () => {
     const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
-    await assertSucceeds(setDoc(doc(db, "trips", "TRIP2"), newTrip()));
+    // NOTE: TRIP2 is already seeded (operatorId op2), so a setDoc there is
+    // evaluated as an UPDATE, not a create — use a fresh id for the create.
+    await assertSucceeds(setDoc(doc(db, "trips", "TRIP3"), newTrip({ id: "TRIP3" })));
   });
 
   it("operator without an APPROVED application cannot create a trip", async () => {
@@ -307,17 +309,17 @@ describe("admin-only rules", () => {
 
   it("admin can approve an operator application", async () => {
     const db = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
-    await assertSucceeds(updateDoc(doc(db, "operatorApplications", "op2"), { status: "APPROVED" }));
+    await assertSucceeds(updateDoc(doc(db, "operatorApplications", "op2"), { status: "APPROVED", reviewedBy: "admin1" }));
   });
 
   it("non-admin cannot write config/payment", async () => {
     const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
-    await assertFails(setDoc(doc(db, "config", "payment"), { upiId: "x@okhdfc" }));
+    await assertFails(setDoc(doc(db, "config", "payment"), { adminUpiId: "x@okhdfc" }));
   });
 
   it("admin can write config/payment", async () => {
     const db = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
-    await assertSucceeds(setDoc(doc(db, "config", "payment"), { upiId: "x@okhdfc" }));
+    await assertSucceeds(setDoc(doc(db, "config", "payment"), { adminUpiId: "x@okhdfc" }));
   });
 
   it("non-admin cannot create an admins doc", async () => {
