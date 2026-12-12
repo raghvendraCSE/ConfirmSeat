@@ -452,16 +452,6 @@ const QUICK_DATE_MONTHS = [
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 // Short label like "20 Dec" for a "YYYY-MM-DD" date, or "" when invalid.
-function formatShortDate(value) {
-  const parts = (value || "").split("-");
-  if (parts.length !== 3) return "";
-  const month = QUICK_DATE_MONTHS[Number(parts[1]) - 1];
-  if (!month) return "";
-  return Number(parts[2]) + " " + month;
-}
-function isQuickChipDate(value) {
-  return getQuickDateChips().some((chip) => chip.value === value);
-}
 
 function App() {
   // Role Switcher: 'PASSENGER' | 'OPERATOR' | 'ADMIN'
@@ -5131,7 +5121,7 @@ const downloadTicketPdf = async () => {
                   <label className="block text-xs text-slate-500">{t("search.date")} <i className="fa-solid fa-chevron-down text-[10px] text-brand-teal"></i></label>
                   <div className="text-brand-navy leading-tight">
                     <span className="text-2xl sm:text-3xl font-extrabold">{Number((searchQuery.date || "").split("-")[2] || 0)}</span>
-                    <span className="text-base font-bold ml-1">{QUICK_DATE_MONTHS[Number((searchQuery.date || "").split("-")[1]) - 1] || ""}'{String((searchQuery.date || "").slice(2, 4))}</span>
+                    <span className="text-base font-bold ml-1">{QUICK_DATE_MONTHS[Number((searchQuery.date || "").split("-")[1]) - 1] || ""}&apos;{String((searchQuery.date || "").slice(2, 4))}</span>
                     <span className="block text-xs text-slate-500">{searchQuery.date ? new Date(searchQuery.date + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long" }) : ""}</span>
                   </div>
                   <input
