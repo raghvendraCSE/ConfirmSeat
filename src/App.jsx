@@ -4294,15 +4294,9 @@ const downloadTicketPdf = async () => {
               <>
                 <button
                   onClick={() => openAuth("login", "PASSENGER")}
-                  className="text-xs font-bold text-slate-700 px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
-                >
-                  Sign in
-                </button>
-                <button
-                  onClick={() => openAuth("signup", "PASSENGER")}
                   className="btn-glow text-xs font-bold text-white rounded-full px-4 py-2"
                 >
-                  Sign up
+                  Sign in / Sign up
                 </button>
               </>
             )}
