@@ -29,11 +29,12 @@ jobs:
 
       # The Firestore emulator needs Java; it cannot run on the dev VM
       # (no Java there), so rules tests run here in CI.
-      - name: Set up Java 17 (Firestore emulator)
+      # firebase-tools requires Java 21+; use Java 25.
+      - name: Set up Java 25 (Firestore emulator)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Firestore rules tests
         run: npm run test:rules
