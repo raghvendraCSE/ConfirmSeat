@@ -4708,7 +4708,7 @@ const downloadTicketPdf = async () => {
                     )}
                     {authMode === "signup" && authPurpose === "OPERATOR" ? (
                       renderOperatorSignupForm()
-                    ) : (
+                    ) : authMode === "login" && phoneLoginOpen ? null : (
                       <form onSubmit={handleAuthSubmit} className="space-y-2.5">
                         {authMode === "signup" && (
                           <div className="grid grid-cols-2 gap-2.5">
@@ -4871,7 +4871,10 @@ const downloadTicketPdf = async () => {
                     )}
                     {/* Phase 4: phone OTP login — passenger login only
                         (operator login stays email-based). */}
-                    {(authMode === "login" || authMode === "signup") && !phoneLoginOpen && (
+                    {authMode === "login" && phoneLoginOpen && (
+                      <PhoneLogin onSuccess={handlePhoneLoginSuccess} />
+                    )}
+                    {(authMode === "login" || authMode === "signup") && (
                       <>
                         <div className="flex items-center gap-3 mt-3">
                           <span className="flex-1 h-px bg-slate-200" />
@@ -4891,23 +4894,15 @@ const downloadTicketPdf = async () => {
                           <button
                             type="button"
                             onClick={() => {
-                              setPhoneLoginOpen(true);
+                              setPhoneLoginOpen(!phoneLoginOpen);
                               setAuthError("");
                             }}
                             className="w-full mt-3 rounded-xl border border-slate-300 bg-white hover:border-brand-teal text-slate-700 font-extrabold py-3.5 text-sm"
                           >
-                            Continue with phone OTP
+                            {phoneLoginOpen ? "Continue with email" : "Continue with phone OTP"}
                           </button>
                         )}
                       </>
-                    )}
-                    {authMode === "login" && phoneLoginOpen && (
-                      <div className="mt-4">
-                        <PhoneLogin
-                          onSuccess={handlePhoneLoginSuccess}
-                          onUseEmail={() => setPhoneLoginOpen(false)}
-                        />
-                      </div>
                     )}
                     <div className="mt-3 flex items-center justify-between gap-3">
                     {authMode === "login" && (
