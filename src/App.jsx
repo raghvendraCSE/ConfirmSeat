@@ -424,7 +424,10 @@ function tripCompletedMillis(trip) {
 // Short stop label for narrow screens: "Lucknow (Transport Nagar / Chander Nagar)"
 // -> "Lucknow". Cities are unique on this corridor, so the city part is enough.
 function shortStopName(name) {
-  return (name || "").split("(")[0].trim();
+  return (name || "")
+    .split("(")[0]
+    .replace(/\s+(Bypass Junction|Interchange|Toll Plaza|Link Connector|District Link|Terminal|\/ Inhauna Cut Waypoint|Cut)$/i, "")
+    .trim();
 }
 
 // Dates are IST (UTC+5:30), matching DEMO_DATE, so the chips never show "tomorrow"
@@ -5071,7 +5074,7 @@ const downloadTicketPdf = async () => {
                   <select
                     value={searchQuery.fromStopId}
                     onChange={(e) => setSearchQuery((prev) => ({ ...prev, fromStopId: e.target.value }))}
-                    className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
+                    className="w-full bg-transparent text-lg sm:text-xl xl:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6 truncate"
                   >
                     {AUTHORIZED_STOPS.map((stop) => (
                       <option key={"from-" + stop.id} value={stop.id}>{shortStopName(stop.name)}</option>
@@ -5092,7 +5095,7 @@ const downloadTicketPdf = async () => {
                   <select
                     value={searchQuery.toStopId}
                     onChange={(e) => setSearchQuery((prev) => ({ ...prev, toStopId: e.target.value }))}
-                    className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
+                    className="w-full bg-transparent text-lg sm:text-xl xl:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6 truncate"
                   >
                     {AUTHORIZED_STOPS.map((stop) => (
                       <option key={"to-" + stop.id} value={stop.id}>{shortStopName(stop.name)}</option>
