@@ -631,11 +631,15 @@ export async function migrateLegacyBrowserData(user) {
 export async function saveCloudRecords(name, records, user) {
   const result = { saved: 0, failed: 0, skipped: 0 };
 
-  if (!user?.id || !Array.isArray(records)) {
+  if (!Array.isArray(records)) {
+    return result;
+  }
+  // Guests may only create support tickets (userId 'guest'); rules enforce it.
+  if (!user?.id && name !== "supportTickets") {
     return result;
   }
 
-  const isAdmin = user.role === "ADMIN";
+  const isAdmin = user?.role === "ADMIN";
 
   for (const item of records) {
     if (!item?.id) {
@@ -659,7 +663,7 @@ export async function saveCloudRecords(name, records, user) {
         name === "supportTickets" ||
         name === "sosIncidents"
       ) {
-        if (item.userId !== user.id) {
+        if (item.userId !== (user?.id || "guest")) {
           continue;
         }
       } else if (
