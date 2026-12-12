@@ -30,15 +30,15 @@ import {
 const RULES = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
 const PROJECT_ID = "confirmseat-rules-test";
 
-const PASSENGER = { uid: "passenger1", email: "passenger@example.com", email_verified: true };
-const PASSENGER2 = { uid: "passenger2", email: "passenger2@example.com", email_verified: true };
-const OPERATOR = { uid: "op1", email: "op@example.com", email_verified: true };
-const OPERATOR_PENDING = { uid: "op2", email: "op2@example.com", email_verified: true };
-const ADMIN = { uid: "admin1", email: "admin@example.com", email_verified: true };
+const PASSENGER = { sub: "passenger1", email: "passenger@example.com", email_verified: true };
+const PASSENGER2 = { sub: "passenger2", email: "passenger2@example.com", email_verified: true };
+const OPERATOR = { sub: "op1", email: "op@example.com", email_verified: true };
+const OPERATOR_PENDING = { sub: "op2", email: "op2@example.com", email_verified: true };
+const ADMIN = { sub: "admin1", email: "admin@example.com", email_verified: true };
 // Phase 4 (Dec 2026): a phone-OTP user has no email; the emulator token
 // carries sign_in_provider 'phone' instead of email_verified.
 const PHONE_USER = {
-  uid: "phone1",
+  sub: "phone1",
   phone_number: "+919876543210",
   firebase: { sign_in_provider: "phone" },
 };
@@ -224,27 +224,27 @@ describe("guests (signed out)", () => {
 
 describe("bookings (verified passenger)", () => {
   it("can create a valid RAZORPAY booking with its seat claims", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER.uid, PASSENGER).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertSucceeds(createBookingTx(db, validBooking()));
   });
 
   it("rejects a booking with the wrong advancePaid (must be 20 x seats)", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER.uid, PASSENGER).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertFails(createBookingTx(db, validBooking({ advancePaid: 10, balanceDue: 590 })));
   });
 
   it("rejects a RAZORPAY booking whose status is not CONFIRMED", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER.uid, PASSENGER).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertFails(createBookingTx(db, validBooking({ status: "PENDING" })));
   });
 
   it("rejects a RAZORPAY booking with a fake payment id", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER.uid, PASSENGER).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertFails(createBookingTx(db, validBooking({ razorpayPaymentId: "not-a-pay-id" })));
   });
 
   it("rejects a booking whose balanceDue does not equal totalFare - advancePaid", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER.uid, PASSENGER).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertFails(createBookingTx(db, validBooking({ balanceDue: 100 })));
   });
 });
@@ -273,26 +273,28 @@ describe("trips (operators)", () => {
   }
 
   it("approved operator can create a trip on their APPROVED vehicle", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR.uid, OPERATOR).firestore();
-    await assertSucceeds(setDoc(doc(db, "trips", "TRIP2"), newTrip()));
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    // NOTE: TRIP2 is already seeded (operatorId op2), so a setDoc there is
+    // evaluated as an UPDATE, not a create — use a fresh id for the create.
+    await assertSucceeds(setDoc(doc(db, "trips", "TRIP3"), newTrip({ id: "TRIP3" })));
   });
 
   it("operator without an APPROVED application cannot create a trip", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR_PENDING.uid, OPERATOR_PENDING).firestore();
+    const db = testEnv.authenticatedContext(OPERATOR_PENDING.sub, OPERATOR_PENDING).firestore();
     await assertFails(
       setDoc(doc(db, "trips", "TRIP2"), newTrip({ operatorId: "op2" })),
     );
   });
 
   it("approved operator cannot create a trip on a PENDING (unapproved) vehicle", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR.uid, OPERATOR).firestore();
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertFails(
       setDoc(doc(db, "trips", "TRIP2"), newTrip({ vehicleId: "VEH2", regNo: "UP32AA1111" })),
     );
   });
 
   it("operator cannot create a trip for another operator", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR.uid, OPERATOR).firestore();
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertFails(
       setDoc(doc(db, "trips", "TRIP2"), newTrip({ operatorId: "op2" })),
     );
@@ -301,27 +303,27 @@ describe("trips (operators)", () => {
 
 describe("admin-only rules", () => {
   it("non-admin cannot approve an operator application", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR.uid, OPERATOR).firestore();
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertFails(updateDoc(doc(db, "operatorApplications", "op2"), { status: "APPROVED" }));
   });
 
   it("admin can approve an operator application", async () => {
-    const db = testEnv.authenticatedContext(ADMIN.uid, ADMIN).firestore();
-    await assertSucceeds(updateDoc(doc(db, "operatorApplications", "op2"), { status: "APPROVED" }));
+    const db = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(updateDoc(doc(db, "operatorApplications", "op2"), { status: "APPROVED", reviewedBy: "admin1" }));
   });
 
   it("non-admin cannot write config/payment", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR.uid, OPERATOR).firestore();
-    await assertFails(setDoc(doc(db, "config", "payment"), { upiId: "x@okhdfc" }));
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertFails(setDoc(doc(db, "config", "payment"), { adminUpiId: "x@okhdfc" }));
   });
 
   it("admin can write config/payment", async () => {
-    const db = testEnv.authenticatedContext(ADMIN.uid, ADMIN).firestore();
-    await assertSucceeds(setDoc(doc(db, "config", "payment"), { upiId: "x@okhdfc" }));
+    const db = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(setDoc(doc(db, "config", "payment"), { adminUpiId: "x@okhdfc" }));
   });
 
   it("non-admin cannot create an admins doc", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR.uid, OPERATOR).firestore();
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertFails(setDoc(doc(db, "admins", "op1"), { enabled: true }));
   });
 });
@@ -343,29 +345,29 @@ describe("livePositions — real GPS (Phase 5)", () => {
   }
 
   it("operator can write their own trip's live position", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR.uid, OPERATOR).firestore();
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertSucceeds(setDoc(doc(db, "livePositions", "TRIP1"), livePosition()));
   });
 
   it("operator cannot write a live position for another operator's trip", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR.uid, OPERATOR).firestore();
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertFails(
       setDoc(doc(db, "livePositions", "TRIP2"), livePosition({ tripId: "TRIP2" })),
     );
   });
 
   it("passenger with a booking on the trip can read its live position", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER.uid, PASSENGER).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertSucceeds(getDoc(doc(db, "livePositions", "TRIP1")));
   });
 
   it("passenger without a booking on the trip cannot read its live position", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER2.uid, PASSENGER2).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER2.sub, PASSENGER2).firestore();
     await assertFails(getDoc(doc(db, "livePositions", "TRIP1")));
   });
 
   it("passenger cannot write a live position", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER.uid, PASSENGER).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertFails(setDoc(doc(db, "livePositions", "TRIP1"), livePosition()));
   });
 
@@ -375,7 +377,7 @@ describe("livePositions — real GPS (Phase 5)", () => {
   });
 
   it("operator cannot write a live position with an out-of-range latitude", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR.uid, OPERATOR).firestore();
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertFails(setDoc(doc(db, "livePositions", "TRIP1"), livePosition({ lat: 120 })));
   });
 });
@@ -391,17 +393,17 @@ describe("QR boarding check-in (Phase 5)", () => {
   }
 
   it("operator can mark their own CONFIRMED booking checked-in", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR.uid, OPERATOR).firestore();
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertSucceeds(updateDoc(doc(db, "bookings", "CS-SEED"), checkInUpdate()));
   });
 
   it("passenger cannot mark a booking checked-in", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER.uid, PASSENGER).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertFails(updateDoc(doc(db, "bookings", "CS-SEED"), checkInUpdate()));
   });
 
   it("operator cannot change anything else through the check-in update", async () => {
-    const db = testEnv.authenticatedContext(OPERATOR.uid, OPERATOR).firestore();
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertFails(
       updateDoc(doc(db, "bookings", "CS-SEED"), checkInUpdate({ totalFare: 1 })),
     );
@@ -410,7 +412,7 @@ describe("QR boarding check-in (Phase 5)", () => {
 
 describe("phone OTP users + reschedule (Phase 4)", () => {
   it("phone user can create their users profile", async () => {
-    const db = testEnv.authenticatedContext(PHONE_USER.uid, PHONE_USER).firestore();
+    const db = testEnv.authenticatedContext(PHONE_USER.sub, PHONE_USER).firestore();
     await assertSucceeds(
       setDoc(doc(db, "users", "phone1"), {
         phone: "+919876543210",
@@ -421,7 +423,7 @@ describe("phone OTP users + reschedule (Phase 4)", () => {
   });
 
   it("phone user can create a valid booking", async () => {
-    const db = testEnv.authenticatedContext(PHONE_USER.uid, PHONE_USER).firestore();
+    const db = testEnv.authenticatedContext(PHONE_USER.sub, PHONE_USER).firestore();
     await assertSucceeds(
       createBookingTx(
         db,
@@ -435,7 +437,7 @@ describe("phone OTP users + reschedule (Phase 4)", () => {
   });
 
   it("phone user cannot create an operator application", async () => {
-    const db = testEnv.authenticatedContext(PHONE_USER.uid, PHONE_USER).firestore();
+    const db = testEnv.authenticatedContext(PHONE_USER.sub, PHONE_USER).firestore();
     await assertFails(
       setDoc(doc(db, "operatorApplications", "phone1"), {
         uid: "phone1",
@@ -452,7 +454,7 @@ describe("phone OTP users + reschedule (Phase 4)", () => {
   });
 
   it("passenger cancel with rescheduledTo succeeds", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER.uid, PASSENGER).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertSucceeds(
       updateDoc(doc(db, "bookings", "CS-SEED"), {
         status: "CANCELLED",
@@ -465,7 +467,7 @@ describe("phone OTP users + reschedule (Phase 4)", () => {
   });
 
   it("passenger cancel with any other extra field still fails", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER.uid, PASSENGER).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertFails(
       updateDoc(doc(db, "bookings", "CS-SEED"), {
         status: "CANCELLED",
@@ -479,7 +481,7 @@ describe("phone OTP users + reschedule (Phase 4)", () => {
   });
 
   it("passenger can link an already-cancelled booking to its replacement", async () => {
-    const db = testEnv.authenticatedContext(PASSENGER.uid, PASSENGER).firestore();
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertSucceeds(
       updateDoc(doc(db, "bookings", "CS-SEED"), {
         status: "CANCELLED",
