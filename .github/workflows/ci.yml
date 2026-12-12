@@ -1,39 +1,36 @@
 name: CI
 
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
 
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Set up Node 20
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-
       - name: Install dependencies
         run: npm ci
-
       - name: Lint
         run: npm run lint
-
       - name: Build
         run: npm run build
-
       # The Firestore emulator needs Java; it cannot run on the dev VM
       # (no Java there), so rules tests run here in CI.
-      - name: Set up Java 17 (Firestore emulator)
+      # firebase-tools requires Java 21+; use Java 25.
+      - name: Set up Java 25 (Firestore emulator)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
-
+          java-version: 25
       - name: Firestore rules tests
         run: npm run test:rules
