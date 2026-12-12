@@ -30,15 +30,15 @@ import {
 const RULES = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
 const PROJECT_ID = "confirmseat-rules-test";
 
-const PASSENGER = { uid: "passenger1", email: "passenger@example.com", email_verified: true };
-const PASSENGER2 = { uid: "passenger2", email: "passenger2@example.com", email_verified: true };
-const OPERATOR = { uid: "op1", email: "op@example.com", email_verified: true };
-const OPERATOR_PENDING = { uid: "op2", email: "op2@example.com", email_verified: true };
-const ADMIN = { uid: "admin1", email: "admin@example.com", email_verified: true };
+const PASSENGER = { sub: "passenger1", email: "passenger@example.com", email_verified: true };
+const PASSENGER2 = { sub: "passenger2", email: "passenger2@example.com", email_verified: true };
+const OPERATOR = { sub: "op1", email: "op@example.com", email_verified: true };
+const OPERATOR_PENDING = { sub: "op2", email: "op2@example.com", email_verified: true };
+const ADMIN = { sub: "admin1", email: "admin@example.com", email_verified: true };
 // Phase 4 (Dec 2026): a phone-OTP user has no email; the emulator token
 // carries sign_in_provider 'phone' instead of email_verified.
 const PHONE_USER = {
-  uid: "phone1",
+  sub: "phone1",
   phone_number: "+919876543210",
   firebase: { sign_in_provider: "phone" },
 };
@@ -438,7 +438,7 @@ describe("phone OTP users + reschedule (Phase 4)", () => {
     const db = testEnv.authenticatedContext(PHONE_USER.uid, PHONE_USER).firestore();
     await assertFails(
       setDoc(doc(db, "operatorApplications", "phone1"), {
-        uid: "phone1",
+        sub: "phone1",
         fullName: "Phone User",
         email: "phone@example.com",
         phone: "+919876543210",

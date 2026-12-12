@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint src",
-    "test:rules": "npx -y firebase-tools@13.35.1 emulators:exec --only firestore 'node --test tests/rules.test.js 2>&1 | tee /tmp/rules-out.txt; grep -E \"not ok|error:|pass [0-9]|fail [0-9]\" /tmp/rules-out.txt | head -40 | while read -r l; do echo \"::error::$l\"; done; grep -q \"# fail 0\" /tmp/rules-out.txt'"
+    "test:rules": "npx -y firebase-tools@13.35.1 emulators:exec --only firestore 'node --test tests/rules.test.js'"
   },
   "dependencies": {
     "firebase": "^10.14.1",
