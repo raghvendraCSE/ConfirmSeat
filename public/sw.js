@@ -15,7 +15,15 @@ const SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()),
+    caches
+      .open(CACHE)
+      // Cache each shell asset on its own: one slow or missing file
+      // must never reject the whole install (cache.addAll does) and
+      // leave nothing cached for the first offline visit.
+      .then((cache) =>
+        Promise.allSettled(SHELL.map((asset) => cache.add(asset))),
+      )
+      .then(() => self.skipWaiting()),
   );
 });
 
@@ -35,16 +43,30 @@ self.addEventListener('fetch', (event) => {
   // traffic goes straight to the network untouched.
   if (url.origin !== self.location.origin) return;
 
-  // Navigations: network first, fall back to cached shell offline.
+  // Navigations: network first, fall back to the cached shell offline.
+  // Only the real app shell ("/" or "/index.html") is stored under the
+  // "/index.html" key — other pages (e.g. /privacy-policy) are cached
+  // under their own URL, so opening one can never overwrite the shell
+  // and make every offline navigation show that page instead.
   if (request.mode === 'navigate') {
+    const isShell = url.pathname === '/' || url.pathname === '/index.html';
     event.respondWith(
       fetch(request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('/index.html', copy));
+          if (res.ok) {
+            const copy = res.clone();
+            caches
+              .open(CACHE)
+              .then((c) => c.put(isShell ? '/index.html' : url.pathname, copy));
+          }
           return res;
         })
-        .catch(() => caches.match('/index.html')),
+        .catch(() =>
+          caches
+            .match(request, { ignoreSearch: true })
+            .then((hit) => hit || caches.match('/index.html'))
+            .then((hit) => hit || offlineResponse()),
+        ),
     );
     return;
   }
@@ -63,3 +85,13 @@ self.addEventListener('fetch', (event) => {
     }),
   );
 });
+
+// Last-resort offline page: shown only when the shell has not been
+// cached yet (e.g. the net dropped on the very first visit), so the
+// user sees an explanation instead of a blank browser error page.
+function offlineResponse() {
+  return new Response(
+    '<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>ConfirmSeats — Offline</title></head><body style="margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Inter,system-ui,sans-serif;color:#0F172A;text-align:center;padding:24px"><div style="font-size:22px;font-weight:800">You are offline</div><div style="margin-top:8px;font-size:14px;color:#64748B">ConfirmSeats needs the internet the first time it opens.<br>Please reconnect and try again.</div></body></html>',
+    { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+  );
+}

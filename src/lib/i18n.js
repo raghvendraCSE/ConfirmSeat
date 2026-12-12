@@ -242,6 +242,10 @@ export const STRINGS = {
     "track.mapLoading": "Loading map…",
     "track.mapFailed": "Map could not load. Check your connection and try again.",
     "track.mapRetry": "Retry map",
+    "track.mapScrollHint": "Tip: swipe outside the map to scroll this page.",
+    "update.title": "A new version is available — reload for the latest features.",
+    "update.reload": "Reload",
+    "update.dismiss": "Dismiss",
     "why.title": "Why travellers choose",
     "why.sub":
       "Every seat is legal, verified and locked for you — no surprises at the boarding point.",
@@ -595,6 +599,10 @@ export const STRINGS = {
     "track.mapLoading": "मानचित्र लोड हो रहा है…",
     "track.mapFailed": "मैप लोड नहीं हो पाया। अपना कनेक्शन जांचें और दोबारा कोशिश करें।",
     "track.mapRetry": "मैप दोबारा लोड करें",
+    "track.mapScrollHint": "पेज scroll करने के लिए मैप के बाहर से swipe करें।",
+    "update.title": "नया वर्ज़न आ गया है — ताज़ा सुविधाओं के लिए reload करें।",
+    "update.reload": "Reload करें",
+    "update.dismiss": "बंद करें",
     "why.title": "यात्री क्यों चुनते हैं",
     "why.sub":
       "हर सीट कानूनी, सत्यापित और आपके लिए लॉक है — चढ़ने के स्थान पर कोई हैरानी नहीं।",

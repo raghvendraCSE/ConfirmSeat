@@ -167,3 +167,12 @@
 .cs-splash-name { animation: cs-fade-up 0.7s ease 0.75s both; }
 .cs-splash-tag { animation: cs-fade-up 0.7s ease 1.05s both; }
 .cs-splash-shine { animation: cs-shine 1.15s ease 0.85s both; }
+
+/* Track Bus map (13 Dec 2026, phone LOW fixes): 38vh fallback first —
+   old iOS (before 15.4) does not understand dvh and would collapse the
+   map to zero height. Shorter than the old 50dvh so the page still has
+   room to scroll when the finger is on the map. */
+.track-map {
+  height: 38vh;
+  height: 38dvh;
+}

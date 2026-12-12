@@ -5348,7 +5348,16 @@ const downloadTicketPdf = async () => {
                     onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* native tap fallback */ } }}
                     min={new Date().toLocaleDateString("en-CA")}
                     value={searchQuery.date}
-                    onChange={(e) => e.target.value && setSearchQuery((prev) => ({ ...prev, date: e.target.value }))}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (!v) return;
+                      // Code-side backstop for old iOS (13 Dec 2026): the
+                      // native min= above is not enforced there, so a
+                      // past date could be picked and the search would
+                      // silently show no trips — clamp it to today.
+                      const today = new Date().toLocaleDateString("en-CA");
+                      setSearchQuery((prev) => ({ ...prev, date: v < today ? today : v }));
+                    }}
                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                     aria-label={t("search.date")}
                   />
