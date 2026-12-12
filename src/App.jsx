@@ -5091,7 +5091,7 @@ const downloadTicketPdf = async () => {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1fr_1fr_1.15fr] gap-4 items-end">
                 {/* Origin Stop */}
                 <div>
                   <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
@@ -5106,7 +5106,7 @@ const downloadTicketPdf = async () => {
                           fromStopId: e.target.value,
                         }))
                       }
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold text-brand-navy focus:ring-2 focus:ring-brand-teal focus:outline-none"
+                      className="w-full h-11 bg-slate-50 border border-slate-300 rounded-xl px-3 text-sm font-semibold text-brand-navy focus:ring-2 focus:ring-brand-teal focus:outline-none"
                     >
                       {AUTHORIZED_STOPS.map((stop) => (
                         <option key={"from-" + stop.id} value={stop.id}>
@@ -5131,7 +5131,7 @@ const downloadTicketPdf = async () => {
                           toStopId: e.target.value,
                         }))
                       }
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold text-brand-navy focus:ring-2 focus:ring-brand-teal focus:outline-none"
+                      className="w-full h-11 bg-slate-50 border border-slate-300 rounded-xl px-3 text-sm font-semibold text-brand-navy focus:ring-2 focus:ring-brand-teal focus:outline-none"
                     >
                       {AUTHORIZED_STOPS.map((stop) => (
                         <option key={"to-" + stop.id} value={stop.id}>
@@ -5147,7 +5147,7 @@ const downloadTicketPdf = async () => {
                   <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
                     {t("search.passengers")}
                   </label>
-                  <div className="flex items-center space-x-2">
+                  <div className="flex items-stretch gap-2">
                     <div className="relative flex-1">
                       <select
                         value={searchQuery.passengersCount}
@@ -5157,7 +5157,7 @@ const downloadTicketPdf = async () => {
                             passengersCount: parseInt(e.target.value),
                           }))
                         }
-                        className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold text-brand-navy focus:ring-2 focus:ring-brand-teal focus:outline-none"
+                        className="w-full h-11 bg-slate-50 border border-slate-300 rounded-xl px-3 text-sm font-semibold text-brand-navy focus:ring-2 focus:ring-brand-teal focus:outline-none"
                       >
                         {[1, 2, 3, 4, 5, 6, 8, 10, 12].map((num) => (
                           <option key={num} value={num}>
@@ -5174,7 +5174,7 @@ const downloadTicketPdf = async () => {
                       whileHover={{ scale: 1.04 }}
                       whileTap={{ scale: 0.95 }}
                       transition={{ type: "spring", stiffness: 400, damping: 20 }}
-                      className="btn-glow btn-sheen text-white font-bold px-6 py-2.5 rounded-xl shadow-lg shadow-blue-500/40 transition-colors flex items-center justify-center"
+                      className="btn-glow btn-sheen text-white font-bold h-11 w-14 shrink-0 rounded-xl shadow-lg shadow-blue-500/40 transition-colors flex items-center justify-center"
                     >
                       <i className="fa-solid fa-arrow-right"></i>
                     </motion.button>
@@ -5183,7 +5183,7 @@ const downloadTicketPdf = async () => {
               </div>
 
               {/* Journey Date — quick chips + calendar (ixigo-style), passenger search only */}
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1 mt-4">
+              <label className="block text-xs font-bold text-slate-600 uppercase mb-2 mt-5">
                 {t("search.date")}
               </label>
               <div className="flex gap-2 overflow-x-auto pb-1">
@@ -5200,7 +5200,7 @@ const downloadTicketPdf = async () => {
                         }))
                       }
                       className={
-                        "w-16 shrink-0 rounded-xl border px-2 py-2 text-center transition-colors " +
+                        "w-16 h-[68px] shrink-0 rounded-xl border px-2 flex flex-col items-center justify-center text-center transition-colors " +
                         (selected
                           ? "bg-blue-600 text-white border-blue-600"
                           : "bg-slate-100 text-brand-navy border-slate-200 hover:bg-slate-200")
@@ -5225,10 +5225,10 @@ const downloadTicketPdf = async () => {
                     a 1px hidden input does not work on iOS/Android.)
                     Keyboard users tab to the input and open the picker
                     with Enter. */}
-                <div className="relative w-16 shrink-0 rounded-xl focus-within:ring-2 focus-within:ring-brand-teal">
+                <div className="relative w-16 h-[68px] shrink-0 rounded-xl focus-within:ring-2 focus-within:ring-brand-teal">
                   <div
                     aria-hidden="true"
-                    className="rounded-xl border px-2 py-2 text-center bg-slate-100 text-brand-navy border-slate-200"
+                    className="h-full rounded-xl border px-2 flex flex-col items-center justify-center text-center bg-slate-100 text-brand-navy border-slate-200"
                   >
                     <span className="block text-[11px] font-semibold leading-tight">
                       {isQuickChipDate(searchQuery.date)
