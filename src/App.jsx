@@ -9885,7 +9885,7 @@ const downloadTicketPdf = async () => {
                           {L("Bookings:")} {confirmed.length} {L("confirmed ·")} {manifestBookings.filter((b) => b.status === "CANCELLED").length} {L("cancelled")}
                         </span>
                         <span className="bg-slate-100 text-slate-700 font-semibold px-2.5 py-1 rounded-full">
-                          {L("Cash pending: ₹")}{confirmed.filter((b) => b.paymentMode === "CASH" && !b.cashCollected).reduce((a, b) => a + (Number(b.balanceDue) || 0), 0)}
+                          {L("Cash pending: ₹")}{confirmed.filter((b) => b.paymentMode === "CASH" && !b.cashCollected && !b.operatorReportedCollected).reduce((a, b) => a + (Number(b.totalFare) || (Number(b.advancePaid) || 0) + (Number(b.balanceDue) || 0)), 0)}
                         </span>
                         {vehicles.filter((v) => v.operatorId === currentUser?.id).flatMap((v) =>
                           [[L("Permit"), v.permitValidUpto], [L("Fitness"), v.fitnessValidUpto], [L("Insurance"), v.insuranceValidUpto]]
@@ -9948,7 +9948,7 @@ const downloadTicketPdf = async () => {
                         onClick={past ? () => togglePastTrip(bkg) : undefined}
                       >
                         {h.statusLabel}: {h.tr ? `${h.tr.originId} → ${h.tr.destinationId} · ${h.tr.date} · ${h.tr.departureTime}${h.tr.regNo ? ` · ${h.tr.regNo}` : ""}` : bkg.tripId}
-                        <span className="block font-semibold text-blue-200">{L("{0} passenger(s) on this trip", h.count)}</span>
+                        <span className="block font-semibold text-blue-200">{L("{0} passenger(s) on this trip", h.count)}{past && !isPastTripOpen(bkg) ? L(" — tap to view") : ""}{past ? (isPastTripOpen(bkg) ? " ▴" : " ▾") : ""}</span>
                       </div>
                     ); })()}
                     {(!isPastTripBooking(bkg) || isPastTripOpen(bkg)) && (
@@ -10008,7 +10008,7 @@ const downloadTicketPdf = async () => {
                           </span>
                         ) : (
                           <span className="bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded">
-                            {L("Pending ₹")}{bkg.balanceDue}
+                            {L("Pending ₹")}{bkg.paymentMode === "CASH" && !bkg.cashCollected ? (Number(bkg.totalFare) || (Number(bkg.advancePaid) || 0) + (Number(bkg.balanceDue) || 0)) : bkg.balanceDue}
                           </span>
                         )}
                       </div>
@@ -10203,7 +10203,7 @@ const downloadTicketPdf = async () => {
                               </span>
                             ) : (
                               <span className="bg-amber-100 text-amber-800 text-xs font-bold px-2 py-0.5 rounded">
-                                {L("Pending ₹")}{bkg.balanceDue}
+                                {L("Pending ₹")}{bkg.paymentMode === "CASH" && !bkg.cashCollected ? (Number(bkg.totalFare) || (Number(bkg.advancePaid) || 0) + (Number(bkg.balanceDue) || 0)) : bkg.balanceDue}
                               </span>
                             )}
                           </td>
