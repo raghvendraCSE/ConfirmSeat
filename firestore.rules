@@ -248,7 +248,7 @@ service cloud.firestore {
             && b.utr.matches('[A-Z0-9]{6,64}')
             && existsAfter(/databases/$(database)/documents/utrClaims/$(b.operatorId + '_' + b.utr)))
         )
-        && trip.status == 'SCHEDULED'
+        && trip.status in ['SCHEDULED', 'IN_PROGRESS']
         && trip.get('operatorId', '') == b.operatorId
         && trip.get('vehicleId', '') == b.vehicleId
         && operatorIsActive(b.operatorId)
@@ -617,7 +617,8 @@ service cloud.firestore {
           // changed — the banner reads it, the function also writes it.
           (resource.data.status in ['SCHEDULED', 'IN_PROGRESS']
             && request.resource.data.status == resource.data.status
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['delayMinutes', 'blockedSeats', 'driverId', 'driverName', 'driverPhone', 'operatorMessage', 'couponCode', 'couponDiscount', 'waitlistCount', 'departureTime', 'estimatedArrivalTime', 'farePerKm', 'baseFare', 'lastChange'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentStopId', 'delayMinutes', 'blockedSeats', 'driverId', 'driverName', 'driverPhone', 'operatorMessage', 'couponCode', 'couponDiscount', 'waitlistCount', 'departureTime', 'estimatedArrivalTime', 'farePerKm', 'baseFare', 'lastChange'])
+            && (!('currentStopId' in request.resource.data) || request.resource.data.currentStopId is string)
             && (!('delayMinutes' in request.resource.data) || (request.resource.data.delayMinutes is number && request.resource.data.delayMinutes >= 0 && request.resource.data.delayMinutes <= 720))
             && (!('blockedSeats' in request.resource.data) || request.resource.data.blockedSeats is list)
             && (!('driverId' in request.resource.data) || request.resource.data.driverId is string)
