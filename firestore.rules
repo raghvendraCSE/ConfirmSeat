@@ -198,8 +198,9 @@ service cloud.firestore {
       let firstKey = string(b.seats[0]) + '_' + string(b.originSeq);
       let lastKey = string(b.seats[b.seats.size() - 1]) + '_' + string(b.destSeq - 1);
       return b.keys().hasAll(bookingFields())
-        && b.keys().hasOnly(bookingFields().concat(['id', 'updatedAt', 'luggage', 'pickupLat', 'pickupLng']))
+        && b.keys().hasOnly(bookingFields().concat(['id', 'updatedAt', 'luggage', 'pickupLat', 'pickupLng', 'passengerGender']))
         && (!('luggage' in b) || b.luggage is string)
+        && (!('passengerGender' in b) || b.passengerGender is string)
         && (!('pickupLat' in b) || b.pickupLat == null || b.pickupLat is number)
         && (!('pickupLng' in b) || b.pickupLng == null || b.pickupLng is number)
         && (!('id' in b) || b.id == bookingId)
@@ -801,7 +802,18 @@ service cloud.firestore {
     // NOTE: no balanceStatus value constraint on the operator update — the
     // repo's own emulator test reports "PAID", the app writes "COLLECTED".
     match /bookings/{bookingId} {
-      allow get, list: if verifiedUser() && (
+      // get on a NON-EXISTENT booking must be allowed: the booking-create
+      // transaction reads the new booking id first to check it is unused,
+      // and resource.data on a missing doc errors, which denied every
+      // non-admin booking with permission-denied (14 Dec 2026). A missing
+      // doc reveals nothing.
+      allow get: if verifiedUser() && (
+        resource == null
+        || resource.data.passengerId == request.auth.uid
+        || resource.data.operatorId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if verifiedUser() && (
         resource.data.passengerId == request.auth.uid
         || resource.data.operatorId == request.auth.uid
         || isAdmin()
