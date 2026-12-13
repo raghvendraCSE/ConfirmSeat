@@ -389,9 +389,15 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
 
           <div
             ref={mapElRef}
-            className="w-full rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
-            style={{ height: "50dvh", background: "#EAF4FF", zIndex: 0 }}
+            className="track-map w-full rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
+            style={{ background: "#EAF4FF", zIndex: 0 }}
           />
+          {/* Scroll hint (13 Dec 2026): the map captures touch, so a
+              finger on the map cannot scroll the page — the shorter map
+              leaves room to grab, and this line tells the user how. */}
+          <p className="text-xs text-slate-400 text-center">
+            {t ? t("track.mapScrollHint") : "Tip: swipe outside the map to scroll this page."}
+          </p>
           {!mapReady && !mapFailed && (
             <p className="text-xs text-slate-400 text-center -mt-2">
               {t ? t("track.mapLoading") : "Loading map…"}
