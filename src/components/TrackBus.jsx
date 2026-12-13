@@ -41,7 +41,7 @@ function ensureLeaflet() {
   document.head.appendChild(js);
 }
 
-export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStopId }) {
+export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStopId, L = (s) => s }) {
   const mapElRef = useRef(null);
   const mapRef = useRef(null);
   const busMarkerRef = useRef(null);
@@ -78,18 +78,18 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
         else setMapFailed(true);
         return;
       }
-      const L = window.L;
+      const Leaflet = window.L;
       const polyline = routePolyline(
         selectedTrip.originId,
         selectedTrip.destinationId,
       );
-      const map = L.map(mapElRef.current).setView(polyline[0], 8);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      const map = Leaflet.map(mapElRef.current).setView(polyline[0], 8);
+      Leaflet.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 18,
         attribution:
           '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(map);
-      L.polyline(polyline, { color: "#008CFF", weight: 4 }).addTo(map);
+      Leaflet.polyline(polyline, { color: "#008CFF", weight: 4 }).addTo(map);
       const origin = AUTHORIZED_STOPS.find((s) => s.id === selectedTrip.originId);
       const dest = AUTHORIZED_STOPS.find((s) => s.id === selectedTrip.destinationId);
       AUTHORIZED_STOPS.filter((s) => {
@@ -99,7 +99,7 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
           s.sequence <= Math.max(origin.sequence, dest.sequence)
         );
       }).forEach((s) => {
-        L.circleMarker(coordsForStop(s.id), {
+        Leaflet.circleMarker(coordsForStop(s.id), {
           radius: 6,
           color: "#0F172A",
           weight: 2,
@@ -107,16 +107,16 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
           fillOpacity: 1,
         })
           .addTo(map)
-          .bindTooltip(`${s.sequence}. ${stopShortName(s)} (${s.km} km)`);
+          .bindTooltip(`${s.sequence}. ${L(stopShortName(s))} (${s.km} ${L("km")})`);
       });
-      const busIcon = L.divIcon({
+      const busIcon = Leaflet.divIcon({
         className: "track-bus-icon",
         html: '<div style="background:#008CFF;color:#fff;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.35);font-size:15px;"><i class="fa-solid fa-bus"></i></div>',
         iconSize: [34, 34],
         iconAnchor: [17, 17],
       });
-      busMarkerRef.current = L.marker(polyline[0], { icon: busIcon }).addTo(map);
-      map.fitBounds(L.latLngBounds(polyline).pad(0.15));
+      busMarkerRef.current = Leaflet.marker(polyline[0], { icon: busIcon }).addTo(map);
+      map.fitBounds(Leaflet.latLngBounds(polyline).pad(0.15));
       mapRef.current = map;
       setMapReady(true);
     };
@@ -217,26 +217,24 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
           className="text-xs font-bold text-slate-600 hover:text-brand-navy flex items-center"
         >
           <i className="fa-solid fa-chevron-left mr-1"></i>
-          {t ? t("seats.back").replace("Back to Trip Results", "Back") : "Back"}
+          {L("Back")}
         </button>
         <span
-          className={`text-xs font-bold px-2.5 py-1 rounded-full border ${
-            liveGps
+          className={`text-xs font-bold px-2.5 py-1 rounded-full border ${liveGps
               ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-              : "bg-amber-50 text-amber-800 border-amber-200"
-          }`}
+              : "bg-amber-50 text-amber-800 border-amber-200"}`}
         >
           <i
             className={`fa-solid mr-1 ${liveGps ? "fa-satellite-dish" : "fa-flask"}`}
           ></i>
-          {liveGps ? "LIVE GPS" : "DEMO — live GPS pending"}
+          {liveGps ? L("LIVE GPS") : L("DEMO — live GPS pending")}
         </span>
       </div>
 
       <div>
         <h2 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] flex items-center gap-2">
           <i className="fa-solid fa-location-dot text-[#008CFF]"></i>
-          {t ? t("track.title") : "Track Your Bus — Live"}
+          {t ? t("track.title") : L("Track Your Bus — Live")}
         </h2>
         <p className="text-xs text-slate-500 mt-1 max-w-2xl">
           {t ? t("track.demo") : ""}
@@ -246,11 +244,11 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
       {!selectedTrip ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-6">
           <h3 className="font-bold text-brand-navy mb-3">
-            {t ? t("track.pickTrip") : "Choose a trip to track"}
+            {t ? t("track.pickTrip") : L("Choose a trip to track")}
           </h3>
           {upcomingTrips.length === 0 ? (
             <p className="text-sm text-slate-500">
-              {t ? t("track.noTrips") : "No scheduled trips to track right now."}
+              {t ? t("track.noTrips") : L("No scheduled trips to track right now.")}
             </p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -294,7 +292,7 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
                 onClick={() => setSelectedTrip(null)}
                 className="text-xs font-bold text-[#008CFF] border border-[#008CFF]/40 rounded-lg px-3 py-2 hover:bg-[#EAF4FF]"
               >
-                {t ? t("track.pickTrip") : "Choose a trip to track"}
+                {t ? t("track.pickTrip") : L("Choose a trip to track")}
               </button>
             </div>
 
@@ -302,15 +300,15 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
               <div className="mt-4">
                 <div className="flex justify-between text-xs font-bold text-slate-600 mb-1.5">
                   <span>
-                    {selectedTrip.departureTime} {t ? t("track.departed") : "Departed"}
+                    {selectedTrip.departureTime} {t ? t("track.departed") : L("Departed")}
                   </span>
                   <span className="text-[#008CFF]">
                     {Math.round(position.progress * 100)}% •{" "}
-                    {t ? t("track.progress") : "Journey progress"}
+                    {t ? t("track.progress") : L("Journey progress")}
                   </span>
                   <span>
                     {selectedTrip.estimatedArrivalTime}{" "}
-                    {t ? t("track.arrival") : "Arrival"}
+                    {t ? t("track.arrival") : L("Arrival")}
                   </span>
                 </div>
                 <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
@@ -322,12 +320,12 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
                 <div className="flex flex-wrap gap-x-6 gap-y-1 mt-3 text-sm">
                   <span className="text-slate-600">
                     <strong className="text-[#0F172A]">
-                      {t ? t("track.nextStop") : "Next stop:"}
+                      {t ? t("track.nextStop") : L("Next stop:")}
                     </strong>{" "}
                     {position.status === "ARRIVED"
                       ? t
                         ? t("track.arrived")
-                        : "Arrived at destination"
+                        : L("Arrived at destination")
                       : stopShortName(position.nextStop)}
                   </span>
                   <span className="text-slate-600">
@@ -339,13 +337,13 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
                       : position.status === "NOT_STARTED"
                         ? t
                           ? t("track.notStarted")
-                          : "Bus has not departed yet"
-                        : `${position.etaMinutes} min`}
+                          : L("Bus has not departed yet")
+                        : L("{0} min", position.etaMinutes)}
                   </span>
                   {liveGps && position.speedKmph != null && (
                     <span className="text-slate-600">
-                      <strong className="text-[#0F172A]">Speed:</strong>{" "}
-                      {Math.round(position.speedKmph)} km/h
+                      <strong className="text-[#0F172A]">{L("Speed:")}</strong>{" "}
+                      {Math.round(position.speedKmph)} {L("km/h")}
                     </span>
                   )}
                   {liveGps &&
@@ -363,7 +361,7 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
                       );
                       return (
                         <span className="text-emerald-700 font-semibold">
-                          Bus ~{mins} min from your boarding stop
+                          {L("Bus ~")}{mins} {L("min from your boarding stop")}
                           {stop ? ` (${stopShortName(stop)})` : ""}
                         </span>
                       );
@@ -396,11 +394,11 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
               finger on the map cannot scroll the page — the shorter map
               leaves room to grab, and this line tells the user how. */}
           <p className="text-xs text-slate-400 text-center">
-            {t ? t("track.mapScrollHint") : "Tip: swipe outside the map to scroll this page."}
+            {t ? t("track.mapScrollHint") : L("Tip: swipe outside the map to scroll this page.")}
           </p>
           {!mapReady && !mapFailed && (
             <p className="text-xs text-slate-400 text-center -mt-2">
-              {t ? t("track.mapLoading") : "Loading map…"}
+              {t ? t("track.mapLoading") : L("Loading map…")}
             </p>
           )}
           {mapFailed && (
@@ -408,7 +406,7 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
               <p className="text-xs text-rose-600 font-semibold">
                 {t
                   ? t("track.mapFailed")
-                  : "Map could not load. Check your connection and try again."}
+                  : L("Map could not load. Check your connection and try again.")}
               </p>
               <button
                 onClick={() => {
@@ -417,7 +415,7 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
                 }}
                 className="text-xs font-bold text-white bg-[#008CFF] hover:bg-[#0072E6] px-4 py-2 rounded-lg"
               >
-                {t ? t("track.mapRetry") : "Retry map"}
+                {t ? t("track.mapRetry") : L("Retry map")}
               </button>
             </div>
           )}

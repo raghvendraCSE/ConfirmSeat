@@ -13,7 +13,7 @@ function t(key) {
     (typeof localStorage !== 'undefined' &&
       localStorage.getItem('confirmseat_language')) ||
     'EN';
-  return STRINGS[lang]?.[key] ?? STRINGS.en[key] ?? key;
+  return STRINGS[lang.toLowerCase()]?.[key] ?? STRINGS.en[key] ?? key;
 }
 
 export default function UpdateBanner() {

@@ -100,7 +100,7 @@ import {
   stopLiveSharing,
   setLiveSharingPassengers,
 } from "./lib/liveLocation.js";
-import { STRINGS } from "./lib/i18n.js";
+import { STRINGS, translateText } from "./lib/i18n.js";
 import {
   subscribeRemoteSeatLocks,
   subscribeRemoteSeatClaims,
@@ -288,11 +288,9 @@ function RateTripModal({ target, onSubmit, onClose, onNeedHelp, t }) {
                   type="button"
                   disabled={phase === "submitting"}
                   onClick={() => setFeltSafe(true)}
-                  className={`${pill} border-emerald-700 ${
-                    feltSafe === true
+                  className={`${pill} border-emerald-700 ${feltSafe === true
                       ? "bg-emerald-700 text-white"
-                      : "bg-white text-emerald-800 hover:bg-emerald-50"
-                  }`}
+                      : "bg-white text-emerald-800 hover:bg-emerald-50"}`}
                 >
                   {t("rating.safeYes")}
                 </button>
@@ -300,11 +298,9 @@ function RateTripModal({ target, onSubmit, onClose, onNeedHelp, t }) {
                   type="button"
                   disabled={phase === "submitting"}
                   onClick={() => setFeltSafe(false)}
-                  className={`${pill} border-red-800 ${
-                    feltSafe === false
+                  className={`${pill} border-red-800 ${feltSafe === false
                       ? "bg-red-800 text-white"
-                      : "bg-white text-red-800 hover:bg-red-50"
-                  }`}
+                      : "bg-white text-red-800 hover:bg-red-50"}`}
                 >
                   {t("rating.safeNo")}
                 </button>
@@ -361,11 +357,9 @@ function RateTripModal({ target, onSubmit, onClose, onNeedHelp, t }) {
                 type="button"
                 onClick={submit}
                 disabled={stars < 1 || phase === "submitting"}
-                className={`mt-4 w-full rounded-full py-3.5 text-base font-bold transition-colors ${
-                  stars < 1 || phase === "submitting"
+                className={`mt-4 w-full rounded-full py-3.5 text-base font-bold transition-colors ${stars < 1 || phase === "submitting"
                     ? "bg-slate-100 text-slate-400 cursor-not-allowed"
-                    : "bg-[#008CFF] hover:bg-[#0072E6] text-white shadow-md shadow-blue-500/30"
-                }`}
+                    : "bg-[#008CFF] hover:bg-[#0072E6] text-white shadow-md shadow-blue-500/30"}`}
               >
                 {phase === "submitting" ? t("rating.submitting") : t("rating.done")}
               </button>
@@ -447,6 +441,10 @@ const QUICK_DATE_MONTHS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
+const QUICK_DATE_MONTHS_HI = [
+  "जन", "फ़र", "मार", "अप्र", "मई", "जून",
+  "जुल", "अग", "सित", "अक्ट", "नव", "दिस",
+];
 // Short label like "20 Dec" for a "YYYY-MM-DD" date, or "" when invalid.
 
 function App() {
@@ -499,13 +497,13 @@ function App() {
   const renderConsentLine = () => (
     <div className="mt-3 space-y-1.5 rounded-2xl bg-slate-50 border border-slate-200/70 px-3.5 py-2.5">
       <p className="text-[11px] text-slate-500 text-center leading-relaxed">
-        By proceeding, you agree to ConfirmSeats&apos;{" "}
+        {L("By proceeding, you agree to ConfirmSeats'")}{" "}
         <button
           type="button"
           onClick={() => openLegal("terms-use")}
           className="font-bold text-[#008CFF] hover:underline"
         >
-          Terms of Use
+          {L("Terms of Use")}
         </button>
         {", "}
         <button
@@ -513,28 +511,26 @@ function App() {
           onClick={() => openLegal("terms-service")}
           className="font-bold text-[#008CFF] hover:underline"
         >
-          Terms of Service
+          {L("Terms of Service")}
         </button>{" "}
-        and{" "}
+        {L("and")}{" "}
         <button
           type="button"
           onClick={() => openLegal("privacy")}
           className="font-bold text-[#008CFF] hover:underline"
         >
-          Privacy Policy
+          {L("Privacy Policy")}
         </button>
         .
       </p>
       <p className="text-[11px] text-slate-400 text-center leading-relaxed">
-        ConfirmSeats is a booking platform connecting passengers with verified
-        independent operators. Timings, fares and seat availability are as
-        published by the operator.{" "}
+        {L("ConfirmSeats is a booking platform connecting passengers with verified independent operators. Timings, fares and seat availability are as published by the operator.")}{" "}
         <button
           type="button"
           onClick={() => openLegal("disclaimer")}
           className="font-bold text-[#008CFF] hover:underline"
         >
-          Read our Disclaimer
+          {L("Read our Disclaimer")}
         </button>
       </p>
     </div>
@@ -621,17 +617,24 @@ function App() {
   const ratingAutoShownRef = useRef(false); // at most one auto popup per "visit"
   const [seatLocks, setSeatLocks] = useState([]); // [{ tripId, seats: [], originSeq, destSeq, expiresAt, lockId }]
   const [auditLogs, setAuditLogs] = useState([]);
-  // Language (EN / HI) — passenger screens; admin/operator stay English.
+  // Language (EN / HI) — every screen follows it (language-purity rule).
   const [language, setLanguage] = useState(
     () => localStorage.getItem("confirmseat_language") || "EN",
   );
   const t = (key) => STRINGS[language.toLowerCase()]?.[key] ?? STRINGS.en[key] ?? key;
+  // L("English text", ...vars) — Hindi mode looks the text up in HI_TEXT.
+  const L = (text, ...vars) => translateText(language, text, vars);
   useEffect(() => {
     try {
       localStorage.setItem("confirmseat_language", language);
     } catch {
       // storage unavailable — language just resets next visit
     }
+    document.documentElement.lang = language === "HI" ? "hi" : "en";
+    document.title =
+      language === "HI"
+        ? "ConfirmSeats — लखनऊ से गाज़ीपुर गाड़ी बुकिंग | पूर्वांचल एक्सप्रेसवे"
+        : "ConfirmSeats — Lucknow to Ghazipur Bus Booking | Purvanchal Expressway";
   }, [language]);
   // Trip-result filters (MMT style).
   const [resultSort, setResultSort] = useState("RECOMMENDED");
@@ -662,14 +665,14 @@ function App() {
   const [operatorStaffList, setOperatorStaffList] = useState([]);
   useEffect(() => { if (currentUser?.id) getOperatorStaff(currentUser.id).then(setOperatorStaffList).catch(() => {}); }, [currentUser?.id]);
   const operatorTools = [
-                      ["Add staff", async () => { const name = window.prompt("Staff name"); if (!name) return; const phone = window.prompt("Staff phone") || ""; const role = window.prompt("Role (Manager / Conductor / Driver)", "Conductor") || "Staff"; try { await addOperatorStaff(currentUser.id, { name, phone, role }); showToast(`Staff added: ${name}`, "success"); } catch { showToast("Could not save staff.", "error"); } }],
-                      ["View staff", async () => { const list = await getOperatorStaff(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.name} · ${x.role} · ${x.phone}`).join("\n") : "No staff added yet."); }],
-                      ["Add expense", async () => { const label = window.prompt("Expense (Diesel / Toll / Driver)"); if (!label) return; const amount = Number(window.prompt("Amount (₹)") || 0); if (!amount) return; try { await addOperatorExpense(currentUser.id, { label, amount, date: new Date().toISOString().slice(0,10) }); showToast(`Expense saved: ${label} ₹${amount}`, "success"); } catch { showToast("Could not save expense.", "error"); } }],
-                      ["View expenses", async () => { const list = await getOperatorExpenses(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.date} · ${x.label} · ₹${x.amount}`).join("\n") : "No expenses yet."); }],
-                      ["Coupon", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date} (Waitlist: ${t.waitlistCount || 0})`).join("\n") + "\n\nEnter trip number"); const trip = mine[Number(pick) - 1]; if (!trip) return; const code = window.prompt("Coupon code", trip.couponCode || "REGULAR50"); if (code === null) return; const off = window.prompt("Discount amount (₹)", String(trip.couponDiscount || 50)); if (off === null) return; try { await updateDoc(doc(db, "trips", trip.id), { couponCode: code.toUpperCase(), couponDiscount: Number(off) || 0 }); showToast("Coupon saved.", "success"); } catch { showToast("Could not save coupon.", "error"); } }],
-                      ["Payout statement", async () => { const mine = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED"); const expenses = await getOperatorExpenses(currentUser.id).catch(() => []); const totalExp = expenses.reduce((a, x) => a + x.amount, 0); const earned = mine.reduce((a, b) => a + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0); const rows = [["Payout statement"],["Operator", currentUser?.businessName || currentUser?.fullName || ""],["Date", new Date().toISOString().slice(0,10)],[""],["Booking","Advance","Balance","Collected"], ...mine.map((b) => [b.id, b.advancePaid || 0, b.balanceDue || 0, b.operatorReportedCollected || b.cashCollected ? "Yes" : "No"]), [""],["Total earnings", earned],["Total expenses", totalExp],["Net", earned - totalExp]]; const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payout-statement.csv"; a.click(); URL.revokeObjectURL(a.href); }],
-                      ["Message passengers", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date}`).join("\n") + "\n\nEnter trip number"); const trip = mine[Number(pick) - 1]; if (!trip) return; const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || ""); if (msg === null) return; try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); } catch { showToast("Could not send message.", "error"); } }],
-                      ["Earnings & Manifest", () => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); }],
+                      [L("Add staff"), async () => { const name = window.prompt(L("Staff name")); if (!name) return; const phone = window.prompt(L("Staff phone")) || ""; const role = window.prompt(L("Role (Manager / Conductor / Driver)"), "Conductor") || "Staff"; try { await addOperatorStaff(currentUser.id, { name, phone, role }); showToast(L("Staff added: {0}", name), "success"); } catch { showToast(L("Could not save staff."), "error"); } }],
+                      [L("View staff"), async () => { const list = await getOperatorStaff(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.name} · ${x.role} · ${x.phone}`).join("\n") : L("No staff added yet.")); }],
+                      [L("Add expense"), async () => { const label = window.prompt(L("Expense (Diesel / Toll / Driver)")); if (!label) return; const amount = Number(window.prompt(L("Amount (₹)")) || 0); if (!amount) return; try { await addOperatorExpense(currentUser.id, { label, amount, date: new Date().toISOString().slice(0,10) }); showToast(L("Expense saved: {0} ₹{1}", label, amount), "success"); } catch { showToast(L("Could not save expense."), "error"); } }],
+                      [L("View expenses"), async () => { const list = await getOperatorExpenses(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.date} · ${x.label} · ₹${x.amount}`).join("\n") : L("No expenses yet.")); }],
+                      [L("Coupon"), async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert(L("No scheduled trips.")); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date} (${L("Waitlist")}: ${t.waitlistCount || 0})`).join("\n") + "\n\n" + L("Enter trip number")); const trip = mine[Number(pick) - 1]; if (!trip) return; const code = window.prompt(L("Coupon code"), trip.couponCode || "REGULAR50"); if (code === null) return; const off = window.prompt(L("Discount amount (₹)"), String(trip.couponDiscount || 50)); if (off === null) return; try { await updateDoc(doc(db, "trips", trip.id), { couponCode: code.toUpperCase(), couponDiscount: Number(off) || 0 }); showToast(L("Coupon saved."), "success"); } catch { showToast(L("Could not save coupon."), "error"); } }],
+                      [L("Payout statement"), async () => { const mine = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED"); const expenses = await getOperatorExpenses(currentUser.id).catch(() => []); const totalExp = expenses.reduce((a, x) => a + x.amount, 0); const earned = mine.reduce((a, b) => a + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0); const rows = [[L("Payout statement")],[L("Operator"), currentUser?.businessName || currentUser?.fullName || ""],[L("Date"), new Date().toISOString().slice(0,10)],[""],[L("Booking"),L("Advance"),L("Balance"),L("Collected")], ...mine.map((b) => [b.id, b.advancePaid || 0, b.balanceDue || 0, b.operatorReportedCollected || b.cashCollected ? L("Yes") : L("No")]), [""],[L("Total earnings"), earned],[L("Total expenses"), totalExp],[L("Net"), earned - totalExp]]; const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payout-statement.csv"; a.click(); URL.revokeObjectURL(a.href); }],
+                      [L("Message passengers"), async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert(L("No scheduled trips.")); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date}`).join("\n") + "\n\n" + L("Enter trip number")); const trip = mine[Number(pick) - 1]; if (!trip) return; const msg = window.prompt(L("Message for all passengers on this trip"), trip.operatorMessage || ""); if (msg === null) return; try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast(L("Message sent to passengers."), "success"); } catch { showToast(L("Could not send message."), "error"); } }],
+                      [L("Earnings & Manifest"), () => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); }],
                     ];
   const [vehiclesOpen, setVehiclesOpen] = useState(false);
   const [addTripOpen, setAddTripOpen] = useState(false);
@@ -774,7 +777,7 @@ function App() {
       (error) => {
         console.error("Firestore trips loading failed:", error);
         setTrips([]);
-        setFirestoreDataError("Unable to load published trips.");
+        setFirestoreDataError(L("Unable to load published trips."));
         setFirestoreDataLoading(false);
       },
     );
@@ -795,7 +798,7 @@ function App() {
       (error) => {
         console.error("Firestore vehicles loading failed:", error);
         setVehicles([]);
-        setFirestoreDataError("Unable to load approved vehicles.");
+        setFirestoreDataError(L("Unable to load approved vehicles."));
         setFirestoreDataLoading(false);
       },
     );
@@ -938,7 +941,7 @@ function App() {
         }
       } catch (error) {
         console.error("ConfirmSeats legacy migration failed:", error);
-        if (active) setFirestoreDataError("Cloud migration failed. Check Firestore rules and your connection; local backups are preserved.");
+        if (active) setFirestoreDataError(L("Cloud migration failed. Check Firestore rules and your connection; local backups are preserved."));
       }
     })();
     return () => {
@@ -974,12 +977,12 @@ function App() {
       // The submit toast fires on the local add, before this write — if the
       // cloud save fails the user must know, or the report is silently lost.
       showToast(
-        "Your SOS report could not be saved to the cloud. Please try again — or call 112 now if anyone is in immediate danger.",
+        L("Your SOS report could not be saved to the cloud. Please try again — or call 112 now if anyone is in immediate danger."),
         "error",
       );
       setSosStatus({
         type: "error",
-        text: "Could not save your report to the cloud. Please try again — or call 112 now if anyone is in immediate danger.",
+        text: L("Could not save your report to the cloud. Please try again — or call 112 now if anyone is in immediate danger."),
       });
     });
   }, [sosIncidents, currentUser?.id, currentUser?.role]);
@@ -1116,7 +1119,7 @@ function App() {
             operatorRejection:
               application.status === "REJECTED"
                 ? {
-                    reason: application.rejectionReason || "Not approved",
+                    reason: application.rejectionReason || L("Not approved"),
                     at: application.reviewedAt || null,
                   }
                 : undefined,
@@ -1191,13 +1194,13 @@ function App() {
     if (!file) return;
 
     if (!currentUser?.id) {
-      showToast("Please sign in before changing your profile photo.", "error");
+      showToast(L("Please sign in before changing your profile photo."), "error");
       input.value = "";
       return;
     }
 
     try {
-      showToast("Uploading profile photo...", "info");
+      showToast(L("Uploading profile photo..."), "info");
       // Upload the image to Firebase Storage, then save its URL to Firestore.
       const photoURL = await uploadProfilePhoto(file, currentUser.id);
       const savedProfile = await saveUserProfile(currentUser.id, {
@@ -1214,11 +1217,11 @@ function App() {
       };
       setCurrentUser(updatedUser);
       setProfilePhoto(photoURL);
-      showToast("Profile photo uploaded and saved successfully.", "success");
+      showToast(L("Profile photo uploaded and saved successfully."), "success");
     } catch (error) {
       console.error("Profile photo upload failed:", error);
       showToast(
-        error?.message || "Could not upload your profile photo.",
+        L(error?.message) || L("Could not upload your profile photo."),
         "error",
       );
     } finally {
@@ -1235,20 +1238,20 @@ function App() {
     if (currentUser?.id) {
       try {
         await setDoc(doc(db, "userSettings", currentUser.id), { ...next, uid: currentUser.id }, { merge: true });
-        showToast("Setting saved on this browser.", "success");
+        showToast(L("Setting saved on this browser."), "success");
       } catch (error) {
         console.error("Cloud settings save failed:", error);
-        showToast("Could not save this setting to your account. Please retry.", "error");
+        showToast(L("Could not save this setting to your account. Please retry."), "error");
       }
     } else {
-      showToast("Please sign in to save account settings.", "warning");
+      showToast(L("Please sign in to save account settings."), "warning");
     }
   };
   const sendPasswordResetFromProfile = async () => {
     const email = (currentUser?.email || "").trim();
     if (!email) {
       showToast(
-        "No email address is linked to this profile. Please sign in again.",
+        L("No email address is linked to this profile. Please sign in again."),
         "error",
       );
       return;
@@ -1259,25 +1262,23 @@ function App() {
       // Firebase Authentication sends the secure password-reset link to this email.
       await sendPasswordResetEmail(auth, email);
       showToast(
-        "Password reset email sent to " +
-          email +
-          ". Check your inbox and spam folder.",
+        L("Password reset email sent to {0}. Check your inbox and spam folder.", email),
         "success",
       );
     } catch (err) {
       if (err.code === "auth/invalid-email") {
         showToast(
-          "The email address on this profile is invalid. Please update your account email.",
+          L("The email address on this profile is invalid. Please update your account email."),
           "error",
         );
       } else if (err.code === "auth/user-not-found") {
         showToast(
-          "No Firebase account was found for this email. Sign in with the registered account.",
+          L("No Firebase account was found for this email. Sign in with the registered account."),
           "error",
         );
       } else if (err.code === "auth/too-many-requests") {
         showToast(
-          "Too many reset requests. Please wait a while and try again.",
+          L("Too many reset requests. Please wait a while and try again."),
           "error",
         );
       } else if (
@@ -1285,13 +1286,13 @@ function App() {
         err.code === "auth/invalid-continue-uri"
       ) {
         showToast(
-          "Firebase is blocking the reset link domain. Add this site domain in Firebase Authentication settings.",
+          L("Firebase is blocking the reset link domain. Add this site domain in Firebase Authentication settings."),
           "error",
         );
       } else {
         console.error("ConfirmSeats password reset email error:", err);
         showToast(
-          "Could not send reset email. Check your internet connection and Firebase Authentication settings.",
+          L("Could not send reset email. Check your internet connection and Firebase Authentication settings."),
           "error",
         );
       }
@@ -1344,7 +1345,7 @@ function App() {
               setCurrentRole("PASSENGER");
               setAuthMode("login");
               setAuthError(
-                "Please verify your email address using the link sent to your inbox, then log in.",
+                L("Please verify your email address using the link sent to your inbox, then log in."),
               );
               setCurrentView("AUTH");
               await signOut(auth);
@@ -1385,7 +1386,7 @@ function App() {
               setAuthMode("login");
               setAuthPurpose("OPERATOR");
               setAuthError(
-                "Your operator access request is pending admin approval.",
+                L("Your operator access request is pending admin approval."),
               );
               setCurrentView("AUTH");
               return;
@@ -1513,16 +1514,16 @@ function App() {
   // Operator signup validation: account fields + consent only.
   const validateOperatorSignup = () => {
     if (!opForm.businessName.trim())
-      return "Enter your operator or business name.";
-    if (!authForm.fullName.trim()) return "Enter your full name.";
+      return L("Enter your operator or business name.");
+    if (!authForm.fullName.trim()) return L("Enter your full name.");
     if (!/^\+?[0-9\s-]{10,15}$/.test(authForm.phone.trim()))
-      return "Enter a valid phone number.";
+      return L("Enter a valid phone number.");
     if (authForm.password.length < 8)
-      return "Password must contain at least 8 characters.";
+      return L("Password must contain at least 8 characters.");
     if (authForm.password !== authForm.confirmPassword)
-      return "Passwords do not match.";
+      return L("Passwords do not match.");
     if (!opForm.consent)
-      return "Confirm that the details are accurate to submit your request.";
+      return L("Confirm that the details are accurate to submit your request.");
     return "";
   };
 
@@ -1613,7 +1614,7 @@ function App() {
           confirmPassword: "",
         });
         setAuthError(
-          "Your Firebase account was created, but the operator application could not be submitted to the shared database. Check Firestore rules, then log in with Operator Login to retry submission.",
+          L("Your Firebase account was created, but the operator application could not be submitted to the shared database. Check Firestore rules, then log in with Operator Login to retry submission."),
         );
         return;
       }
@@ -1629,7 +1630,7 @@ function App() {
       setAuthMode("login");
       setAuthPurpose("OPERATOR");
       showToast(
-        "Operator account submitted for admin review. Once approved, log in to the operator portal to add your vehicle and documents.",
+        L("Operator account submitted for admin review. Once approved, log in to the operator portal to add your vehicle and documents."),
         "info",
       );
       return;
@@ -1663,7 +1664,7 @@ function App() {
       confirmPassword: "",
     });
     setCurrentView("HOME");
-    showToast("Account created. You are now signed in.", "success");
+    showToast(L("Account created. You are now signed in."), "success");
   };
 
   const handleCheckEmailVerification = async () => {
@@ -1681,7 +1682,7 @@ function App() {
       await firebaseUser.reload();
       if (!firebaseUser.emailVerified) {
         setAuthError(
-          "Your email is not verified yet. Open the verification link in your inbox, then check again.",
+          L("Your email is not verified yet. Open the verification link in your inbox, then check again."),
         );
         return;
       }
@@ -1693,8 +1694,8 @@ function App() {
     } catch (error) {
       console.error("Email verification check failed:", error);
       setAuthError(
-        error?.message ||
-          "Could not confirm email verification. Please try again.",
+        L(error?.message) ||
+          L("Could not confirm email verification. Please try again."),
       );
     } finally {
       setAuthBusy(false);
@@ -1713,15 +1714,15 @@ function App() {
       }
       await sendEmailVerification(auth.currentUser);
       showToast(
-        "A new verification email has been sent. Check your inbox and spam folder.",
+        L("A new verification email has been sent. Check your inbox and spam folder."),
         "success",
       );
     } catch (error) {
       console.error("Resending verification email failed:", error);
       setAuthError(
         error?.code === "auth/too-many-requests"
-          ? "Too many verification emails were requested. Please wait before trying again."
-          : error?.message || "Could not resend the verification email.",
+          ? L("Too many verification emails were requested. Please wait before trying again.")
+          : L(error?.message) || L("Could not resend the verification email."),
       );
     } finally {
       setAuthBusy(false);
@@ -1762,7 +1763,7 @@ function App() {
       await signOut(auth);
 
       setAuthError(
-        "Unable to verify your account permissions. Please check your connection and try again.",
+        L("Unable to verify your account permissions. Please check your connection and try again."),
       );
 
       return;
@@ -1778,12 +1779,14 @@ function App() {
       await signOut(auth);
       setAuthError(
         role === "OPERATOR_PENDING"
-          ? "Your operator access request is pending admin approval."
+          ? L("Your operator access request is pending admin approval.")
           : operatorApplication?.status === "REJECTED"
-            ? "Your operator request was not approved: " +
-              (operatorApplication.rejectionReason ||
-                "Please contact support to apply again.")
-            : "This account is not approved for operator access. Use Passenger Login or request operator access.",
+            ? L(
+                "Your operator request was not approved: {0}",
+                operatorApplication.rejectionReason ||
+                  L("Please contact support to apply again."),
+              )
+            : L("This account is not approved for operator access. Use Passenger Login or request operator access."),
       );
       return;
     }
@@ -1791,10 +1794,10 @@ function App() {
       await signOut(auth);
       setAuthError(
         role === "OPERATOR_PENDING"
-          ? "Your account is awaiting operator approval. Choose Operator Login to check access status."
+          ? L("Your account is awaiting operator approval. Choose Operator Login to check access status.")
           : role === "OPERATOR"
-            ? "This is an operator account. Choose Operator Login to sign in."
-            : "Passenger Login is only for passenger accounts.",
+            ? L("This is an operator account. Choose Operator Login to sign in.")
+            : L("Passenger Login is only for passenger accounts."),
       );
       return;
     }
@@ -1855,8 +1858,8 @@ function App() {
     );
     showToast(
       role === "OPERATOR"
-        ? "Welcome to the Operator Portal, " + (session.fullName || "there") + "."
-        : "Welcome back, " + (session.fullName || "there") + ".",
+        ? L("Welcome to the Operator Portal, {0}.", session.fullName || L("there"))
+        : L("Welcome back, {0}.", session.fullName || L("there")),
       "success",
     );
   };
@@ -1870,7 +1873,7 @@ function App() {
       await completeSignIn(credential.user, credential.user.email || "");
     } catch (err) {
       console.error("Phone login session setup failed:", err);
-      setAuthError(err.message || "Could not finish signing you in.");
+      setAuthError(L(err.message) || L("Could not finish signing you in."));
     }
   };
 
@@ -1900,21 +1903,21 @@ function App() {
       err.code === "auth/popup-closed-by-user" ||
       err.code === "auth/cancelled-popup-request"
     ) {
-      return "Google sign-in was cancelled. Please try again.";
+      return L("Google sign-in was cancelled. Please try again.");
     }
     if (err.code === "auth/popup-blocked") {
-      return "Your browser blocked the Google sign-in popup. Allow popups for this site and try again.";
+      return L("Your browser blocked the Google sign-in popup. Allow popups for this site and try again.");
     }
     if (err.code === "auth/operation-not-allowed") {
-      return "Google sign-in is not enabled yet. Please use email or phone OTP login.";
+      return L("Google sign-in is not enabled yet. Please use email or phone OTP login.");
     }
     if (err.code === "auth/unauthorized-domain") {
-      return "This domain is not authorized for Google sign-in yet. Please use email or phone OTP login.";
+      return L("This domain is not authorized for Google sign-in yet. Please use email or phone OTP login.");
     }
     if (err.code === "auth/account-exists-with-different-credential") {
-      return "An account with this email already exists with a different sign-in method. Please log in with email and password.";
+      return L("An account with this email already exists with a different sign-in method. Please log in with email and password.");
     }
-    return err.message || "Could not sign in with Google.";
+    return L(err.message) || L("Could not sign in with Google.");
   };
 
   // Surface Google redirect sign-in errors after a redirect return.
@@ -1961,7 +1964,7 @@ function App() {
     const email = authForm.email.trim().toLowerCase();
     const password = authForm.password;
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setAuthError("Enter a valid email address.");
+      setAuthError(L("Enter a valid email address."));
       return;
     }
     if (authMode === "forgot") {
@@ -1979,18 +1982,18 @@ function App() {
           confirmPassword: "",
         }));
         showToast(
-          "If an account exists for that email, a password-reset link has been sent. Check your inbox and spam folder.",
+          L("If an account exists for that email, a password-reset link has been sent. Check your inbox and spam folder."),
           "success",
         );
       } catch (err) {
         // Avoid exposing whether an email is registered.
         if (err.code === "auth/invalid-email")
-          setAuthError("Enter a valid email address.");
+          setAuthError(L("Enter a valid email address."));
         else if (err.code === "auth/too-many-requests")
-          setAuthError("Too many attempts. Please wait a while and try again.");
+          setAuthError(L("Too many attempts. Please wait a while and try again."));
         else
           setAuthError(
-            "Could not send the reset email. Check your connection and Firebase Authentication settings, then try again.",
+            L("Could not send the reset email. Check your connection and Firebase Authentication settings, then try again."),
           );
       } finally {
         setAuthBusy(false);
@@ -2005,7 +2008,7 @@ function App() {
       }
     }
     if (password.length < 8) {
-      setAuthError("Password must contain at least 8 characters.");
+      setAuthError(L("Password must contain at least 8 characters."));
       return;
     }
 
@@ -2013,15 +2016,15 @@ function App() {
     try {
       if (authMode === "signup") {
         if (!authForm.fullName.trim()) {
-          setAuthError("Enter your full name.");
+          setAuthError(L("Enter your full name."));
           return;
         }
         if (!/^\+?[0-9\s-]{10,15}$/.test(authForm.phone.trim())) {
-          setAuthError("Enter a valid phone number.");
+          setAuthError(L("Enter a valid phone number."));
           return;
         }
         if (password !== authForm.confirmPassword) {
-          setAuthError("Passwords do not match.");
+          setAuthError(L("Passwords do not match."));
           return;
         }
         const credential = await createUserWithEmailAndPassword(
@@ -2068,7 +2071,7 @@ function App() {
         if (!credential.user.emailVerified) {
           await signOut(auth);
           setAuthError(
-            "Please verify your email address using the link sent to your inbox before logging in.",
+            L("Please verify your email address using the link sent to your inbox before logging in."),
           );
           return;
         }
@@ -2079,29 +2082,29 @@ function App() {
     } catch (err) {
       if (err.code === "auth/email-already-in-use") {
         setAuthError(
-          "An account with this email already exists. Please log in.",
+          L("An account with this email already exists. Please log in."),
         );
       } else if (err.code === "auth/weak-password")
-        setAuthError("Choose a stronger password with at least 8 characters.");
+        setAuthError(L("Choose a stronger password with at least 8 characters."));
       else if (
         err.code === "auth/invalid-credential" ||
         err.code === "auth/wrong-password" ||
         err.code === "auth/user-not-found"
       )
-        setAuthError("Incorrect email or password.");
+        setAuthError(L("Incorrect email or password."));
       else if (err.code === "auth/operation-not-allowed")
         setAuthError(
-          "Email/Password sign-in is not enabled in Firebase Authentication.",
+          L("Email/Password sign-in is not enabled in Firebase Authentication."),
         );
       else if (err.message === "LOGIN_REQUEST_TIMED_OUT")
         setAuthError(
-          "Login is taking too long. Check your phone internet connection and try again. If this keeps happening, check Firebase Authentication status and your website domain configuration.",
+          L("Login is taking too long. Check your phone internet connection and try again. If this keeps happening, check Firebase Authentication status and your website domain configuration."),
         );
       else if (!navigator.onLine)
         setAuthError(
-          "You appear to be offline. Connect to the internet and try again.",
+          L("You appear to be offline. Connect to the internet and try again."),
         );
-      else setAuthError(err.message || "Unable to complete authentication.");
+      else setAuthError(L(err.message) || L("Unable to complete authentication."));
     } finally {
       setAuthBusy(false);
     }
@@ -2112,9 +2115,9 @@ function App() {
     setEmailVerificationPending(true);
     try {
       if (auth.currentUser) await sendEmailVerification(auth.currentUser);
-      showToast("Verification email sent. Open the link in your inbox, then return here and select Check verification.", "success");
+      showToast(L("Verification email sent. Open the link in your inbox, then return here and select Check verification."), "success");
     } catch {
-      setAuthError("Your account was created, but the verification email could not be sent. Use Resend verification below.");
+      setAuthError(L("Your account was created, but the verification email could not be sent. Use Resend verification below."));
     }
   };
 
@@ -2128,9 +2131,9 @@ function App() {
       setCurrentRole("PASSENGER");
       setDeleteAccountConfirm(false);
       setCurrentView("HOME");
-      showToast("Your account has been deleted.", "success");
+      showToast(L("Your account has been deleted."), "success");
     } catch (err) {
-      showToast(err.code === "auth/requires-recent-login" ? "For security, sign in again and then delete your account." : "Could not delete your account. Please try again.", "error");
+      showToast(err.code === "auth/requires-recent-login" ? L("For security, sign in again and then delete your account.") : L("Could not delete your account. Please try again."), "error");
     } finally {
       setDeleteAccountBusy(false);
     }
@@ -2150,7 +2153,7 @@ function App() {
     setCurrentView("HOME");
     setAuthMode("login");
     setAuthPurpose("PASSENGER");
-    showToast("You have been logged out.", "success");
+    showToast(L("You have been logged out."), "success");
   };
 
   const saveProfile = async () => {
@@ -2163,12 +2166,12 @@ function App() {
     const phone = profileForm.phone.trim();
 
     if (!fullName) {
-      showToast("Please enter your full name.", "error");
+      showToast(L("Please enter your full name."), "error");
       return;
     }
 
     if (phone && !/^\+?[0-9\s-]{10,15}$/.test(phone)) {
-      showToast("Please enter a valid phone number.", "error");
+      showToast(L("Please enter a valid phone number."), "error");
       return;
     }
 
@@ -2195,11 +2198,11 @@ function App() {
         phone,
       }));
 
-      showToast("Profile saved successfully.", "success");
+      showToast(L("Profile saved successfully."), "success");
     } catch (error) {
       console.error("Profile save failed:", error);
       showToast(
-        error?.message || "Could not save your profile. Please try again.",
+        L(error?.message) || L("Could not save your profile. Please try again."),
         "error",
       );
     }
@@ -2286,7 +2289,7 @@ const downloadTicketPdf = async () => {
       if (seatLocksRef.current.some((l) => l.expiresAt <= now)) {
         setSeatLocks((prev) => prev.filter((l) => l.expiresAt > now));
         showToast(
-          "Temporary seat reservation timeout expired. Seats released back to inventory.",
+          L("Temporary seat reservation timeout expired. Seats released back to inventory."),
           "warning",
         );
       }
@@ -2371,7 +2374,7 @@ const downloadTicketPdf = async () => {
   useEffect(() => {
     if (!currentUser?.id) return undefined;
     return listenForegroundAlerts((payload) => {
-      const title = payload?.notification?.title || "Trip update";
+      const title = payload?.notification?.title || L("Trip update");
       const body = payload?.notification?.body || "";
       showToast(body ? `${title}: ${body}` : title, "info");
     });
@@ -2388,7 +2391,7 @@ const downloadTicketPdf = async () => {
           releaseRemoteSeatLock(ownRemoteLockRef.current);
           ownRemoteLockRef.current = null;
           showToast(
-            "Your 10-minute seat lock has expired. Please select seats again.",
+            L("Your 10-minute seat lock has expired. Please select seats again."),
             "error",
           );
           if (currentView === "CHECKOUT") setCurrentView("SEATS");
@@ -2582,13 +2585,13 @@ const downloadTicketPdf = async () => {
   // tapping a seat asks them to sign in instead of selecting it.
   const toggleSeatSelection = (seatNum) => {
     if (!currentUser?.id) {
-      showToast("Please log in to reserve seats.", "info");
+      showToast(L("Please log in to reserve seats."), "info");
       openAuth("login");
       return;
     }
     if (isOperatorAccount) {
       showToast(
-        "Operator accounts cannot book tickets. Please use a passenger account.",
+        L("Operator accounts cannot book tickets. Please use a passenger account."),
         "warning",
       );
       return;
@@ -2609,7 +2612,7 @@ const downloadTicketPdf = async () => {
     );
     if (occupied.includes(seatNum)) {
       showToast(
-        `Seat #${seatNum} is already reserved for this segment of the expressway.`,
+        L("Seat #{0} is already reserved for this segment of the expressway.", seatNum),
         "error",
       );
       return;
@@ -2630,7 +2633,7 @@ const downloadTicketPdf = async () => {
     } else {
       if (selectedSeats.length >= seatCap) {
         showToast(
-          `You can book up to ${seatCap} seat(s) on this vehicle.`,
+          L("You can book up to {0} seat(s) on this vehicle.", seatCap),
           "info",
         );
         return;
@@ -2678,14 +2681,14 @@ const downloadTicketPdf = async () => {
   const proceedToCheckout = async () => {
     if (isOperatorAccount) {
       showToast(
-        "Operator accounts cannot book tickets. Please use a passenger account.",
+        L("Operator accounts cannot book tickets. Please use a passenger account."),
         "warning",
       );
       return;
     }
     if (selectedSeats.length !== searchQuery.passengersCount) {
       showToast(
-        `Please select exactly ${searchQuery.passengersCount} seat(s) for your group.`,
+        L("Please select exactly {0} seat(s) for your group.", searchQuery.passengersCount),
         "warning",
       );
       return;
@@ -2694,7 +2697,7 @@ const downloadTicketPdf = async () => {
     // Booking needs a signed-in user (the remote lock and the booking
     // itself are both owner-scoped).
     if (!currentUser?.id) {
-      showToast("Please sign in to continue with your booking.", "warning");
+      showToast(L("Please sign in to continue with your booking."), "warning");
       openAuth("login");
       return;
     }
@@ -2711,7 +2714,7 @@ const downloadTicketPdf = async () => {
     const collision = selectedSeats.some((s) => occupied.includes(s));
     if (collision) {
       showToast(
-        "One or more selected seats were just locked by another passenger. Please pick again.",
+        L("One or more selected seats were just locked by another passenger. Please pick again."),
         "error",
       );
       return;
@@ -2750,8 +2753,8 @@ const downloadTicketPdf = async () => {
       console.warn("Remote seat lock failed, checkout stopped:", err);
       showToast(
         err?.message === "SEAT_LOCK_COLLISION"
-          ? "One or more selected seats were just locked by another passenger. Please pick again."
-          : "Could not lock the selected seats. Please check your connection and try again.",
+          ? L("One or more selected seats were just locked by another passenger. Please pick again.")
+          : L("Could not lock the selected seats. Please check your connection and try again."),
         "error",
       );
       setLockingSeats(false);
@@ -2765,7 +2768,7 @@ const downloadTicketPdf = async () => {
     setPayMode(isRazorpayConfigured() ? "RAZORPAY" : "CASH");
     setUtrInput("");
     showToast(
-      "Seats temporarily locked for 10:00 minutes. Please complete advance payment.",
+      L("Seats temporarily locked for 10:00 minutes. Please complete advance payment."),
       "info",
     );
   };
@@ -2796,7 +2799,7 @@ const downloadTicketPdf = async () => {
   const handleRazorpayPayment = async () => {
     if (!isRazorpayConfigured()) {
       showToast(
-        "Online payment is not available right now, so the booking was not confirmed. Please try again later.",
+        L("Online payment is not available right now, so the booking was not confirmed. Please try again later."),
         "error",
       );
       return;
@@ -2805,7 +2808,7 @@ const downloadTicketPdf = async () => {
     try {
       await openRazorpayCheckout({
         amountRupees: 20 * selectedSeats.length,
-        description: `ConfirmSeats advance — ${fromStop.id} to ${toStop.id}, seats ${selectedSeats.join(", ")}`,
+        description: L("ConfirmSeats advance — {0} to {1}, seats {2}", fromStop.id, toStop.id, selectedSeats.join(", ")),
         prefill: {
           name: passengerDetails.fullName,
           email: passengerDetails.email,
@@ -2819,7 +2822,7 @@ const downloadTicketPdf = async () => {
         onDismiss: () => {
           setPaymentSimState("IDLE");
           showToast(
-            "Razorpay payment was not completed. Your seats stay locked until the timer ends.",
+            L("Razorpay payment was not completed. Your seats stay locked until the timer ends."),
             "warning",
           );
         },
@@ -2828,7 +2831,7 @@ const downloadTicketPdf = async () => {
       console.warn("Razorpay checkout failed; booking not confirmed:", err);
       setPaymentSimState("IDLE");
       showToast(
-        "Razorpay could not be opened, so no payment was taken and the booking was not confirmed. Your seats stay locked until the timer ends.",
+        L("Razorpay could not be opened, so no payment was taken and the booking was not confirmed. Your seats stay locked until the timer ends."),
         "error",
       );
     }
@@ -2841,7 +2844,7 @@ const downloadTicketPdf = async () => {
     // write to land. Otherwise the operator is NOT activated.
     if (!paymentId) {
       setActivationProcessing(false);
-      showToast("Payment could not be confirmed, so the operator was not activated.", "error");
+      showToast(L("Payment could not be confirmed, so the operator was not activated."), "error");
       return;
     }
     // Countdown starts exactly at this recharge moment (restarts even if
@@ -2856,7 +2859,7 @@ const downloadTicketPdf = async () => {
     if (!published) {
       setActivationProcessing(false);
       showToast(
-        `Payment ${paymentId} went through but activation could not be saved. Please contact support with this payment ID.`,
+        L("Payment {0} went through but activation could not be saved. Please contact support with this payment ID.", paymentId),
         "error",
       );
       return;
@@ -2887,7 +2890,7 @@ const downloadTicketPdf = async () => {
     try {
       await openRazorpayCheckout({
         amountRupees: ACTIVATION_RECHARGE_RUPEES,
-        description: "ConfirmSeats operator activation — 24 hours",
+        description: L("ConfirmSeats operator activation — 24 hours"),
         prefill: {
           name: currentUser.businessName || currentUser.fullName || "",
           email: currentUser.email || "",
@@ -2905,7 +2908,7 @@ const downloadTicketPdf = async () => {
       console.warn("Razorpay checkout failed; operator not activated:", err);
       setActivationProcessing(false);
       showToast(
-        "Razorpay could not be opened, so no payment was taken and the operator was not activated.",
+        L("Razorpay could not be opened, so no payment was taken and the operator was not activated."),
         "error",
       );
     }
@@ -2981,8 +2984,8 @@ const downloadTicketPdf = async () => {
           ? seatTakenToast
           : utrProblem
             ? error.message === "UTR_ALREADY_USED"
-              ? "This UTR was already used for another booking. Please check the UTR and try again."
-              : "Please enter a valid UTR (6-64 letters or digits, as shown in your UPI app)."
+              ? L("This UTR was already used for another booking. Please check the UTR and try again.")
+              : L("Please enter a valid UTR (6-64 letters or digits, as shown in your UPI app).")
             : saveFailedToast,
         "error",
       );
@@ -3048,10 +3051,10 @@ const downloadTicketPdf = async () => {
     };
     await finalizeBooking(
       newBooking,
-      "Those seats were just taken by another passenger. No payment was taken.",
-      "The booking could not be saved. No payment was taken — please try again.",
-      `Seat confirmed! Pay ₹${base.advancePaid} cash to the operator when you board.`,
-      `Booking ${base.id} confirmed (cash at boarding): ₹${base.advancePaid} advance due at boarding for seats [${selectedSeats.join(", ")}] on route ${fromStop.id}->${toStop.id}.`,
+      L("Those seats were just taken by another passenger. No payment was taken."),
+      L("The booking could not be saved. No payment was taken — please try again."),
+      L("Seat confirmed! Pay ₹{0} cash to the operator when you board.", base.advancePaid),
+      L("Booking {0} confirmed (cash at boarding): ₹{1} advance due at boarding for seats [{2}] on route {3}->{4}.", base.id, base.advancePaid, selectedSeats.join(", "), fromStop.id, toStop.id),
     );
   };
 
@@ -3067,7 +3070,7 @@ const downloadTicketPdf = async () => {
     }
     if (await isUtrAlreadyUsed(selectedTrip?.operatorId || "", utr)) {
       showToast(
-        "This UTR was already used for another booking. Please check the UTR and try again.",
+        L("This UTR was already used for another booking. Please check the UTR and try again."),
         "error",
       );
       return;
@@ -3084,10 +3087,10 @@ const downloadTicketPdf = async () => {
     };
     await finalizeBooking(
       newBooking,
-      "Those seats were just taken by another passenger. Please contact the operator with your UTR for a refund.",
-      "The booking could not be saved. Please contact the operator with your UTR — your UPI payment went directly to them.",
-      `Payment sent! Your seats are held while the operator confirms UTR ${utr}.`,
-      `Booking ${base.id} created (UPI manual, UTR ${utr}): ₹${base.advancePaid} advance paid directly to operator, awaiting verification, seats [${selectedSeats.join(", ")}] on route ${fromStop.id}->${toStop.id}.`,
+      L("Those seats were just taken by another passenger. Please contact the operator with your UTR for a refund."),
+      L("The booking could not be saved. Please contact the operator with your UTR — your UPI payment went directly to them."),
+      L("Payment sent! Your seats are held while the operator confirms UTR {0}.", utr),
+      L("Booking {0} created (UPI manual, UTR {1}): ₹{2} advance paid directly to operator, awaiting verification, seats [{3}] on route {4}->{5}.", base.id, utr, base.advancePaid, selectedSeats.join(", "), fromStop.id, toStop.id),
     );
   };
 
@@ -3100,7 +3103,7 @@ const downloadTicketPdf = async () => {
       if (!razorpayPaymentIdRef.current) {
         setPaymentSimState("FAILED");
         showToast(
-          "Payment could not be confirmed, so the booking was not created. Seats remain locked until timer ends.",
+          L("Payment could not be confirmed, so the booking was not created. Seats remain locked until timer ends."),
           "error",
         );
         return;
@@ -3120,10 +3123,10 @@ const downloadTicketPdf = async () => {
       // The ticket is only shown as confirmed once it really exists in the cloud.
       await finalizeBooking(
         newBooking,
-        `Those seats were just taken by another passenger. Payment ${razorpayPaymentIdRef.current} will need a refund — please contact support.`,
-        `Your payment ${razorpayPaymentIdRef.current} went through but the booking could not be saved. Please contact support with this payment ID.`,
-        `Seat confirmed! ₹${base.advancePaid} operator advance authorized.`,
-        `Booking ${base.id} confirmed: ₹${base.advancePaid} advance paid for seats [${selectedSeats.join(", ")}] on route ${fromStop.id}->${toStop.id}.`,
+        L("Those seats were just taken by another passenger. Payment {0} will need a refund — please contact support.", razorpayPaymentIdRef.current),
+        L("Your payment {0} went through but the booking could not be saved. Please contact support with this payment ID.", razorpayPaymentIdRef.current),
+        L("Seat confirmed! ₹{0} operator advance authorized.", base.advancePaid),
+        L("Booking {0} confirmed: ₹{1} advance paid for seats [{2}] on route {3}->{4}.", base.id, base.advancePaid, selectedSeats.join(", "), fromStop.id, toStop.id),
       );
     }, 1200);
   };
@@ -3175,7 +3178,7 @@ const downloadTicketPdf = async () => {
     }));
     setCurrentView("SEATS");
     showToast(
-      "Old booking cancelled. Pick the seats on the new trip to continue to checkout.",
+      L("Old booking cancelled. Pick the seats on the new trip to continue to checkout."),
       "info",
     );
   };
@@ -3197,7 +3200,7 @@ const downloadTicketPdf = async () => {
       await cancelBookingWithSeats(bkg, refundAmt, currentUser);
     } catch (error) {
       console.error("Booking cancellation could not be saved:", error);
-      showToast("Could not cancel this booking right now. Please try again.", "error");
+      showToast(L("Could not cancel this booking right now. Please try again."), "error");
       return;
     }
 
@@ -3218,8 +3221,8 @@ const downloadTicketPdf = async () => {
     setAuditLogs((prev) => [logEntry, ...prev]);
     showToast(
       bkg.paymentMode === "CASH"
-        ? "Booking cancelled. No payment had been taken."
-        : `Booking cancelled. ₹${refundAmt} operator advance refund processed under pilot policy.`,
+        ? L("Booking cancelled. No payment had been taken.")
+        : L("Booking cancelled. ₹{0} operator advance refund processed under pilot policy.", refundAmt),
       "info",
     );
   };
@@ -3229,20 +3232,20 @@ const downloadTicketPdf = async () => {
     event.preventDefault();
     if (!currentUser) {
       openAuth("login");
-      showToast("Please log in to contact support.", "info");
+      showToast(L("Please log in to contact support."), "info");
       return;
     }
     const subject = supportForm.subject.trim();
     const description = supportForm.description.trim();
     if (!subject || !description) {
-      showToast("Enter a subject and describe the problem.", "error");
+      showToast(L("Enter a subject and describe the problem."), "error");
       return;
     }
     const ticket = {
       id: "CS-HELP-" + Date.now().toString().slice(-8),
       userId: currentUser.id,
       userName:
-        currentUser.fullName || currentUser.businessName || "ConfirmSeats user",
+        currentUser.fullName || currentUser.businessName || L("ConfirmSeats user"),
       userEmail: currentUser.email || "",
       userPhone: currentUser.phone || "",
       userRole:
@@ -3270,7 +3273,7 @@ const downloadTicketPdf = async () => {
       description: "",
       bookingId: "",
     });
-    showToast("Support request submitted: " + ticket.id, "success");
+    showToast(L("Support request submitted: {0}", ticket.id), "success");
   };
 
   const handleSupportTicketUpdate = (ticketId, status) => {
@@ -3278,7 +3281,7 @@ const downloadTicketPdf = async () => {
     if (!existing) return;
     const reply = (
       window.prompt(
-        "Add a response for the user (optional):",
+        L("Add a response for the user (optional):"),
         existing.adminReply || "",
       ) || ""
     ).trim();
@@ -3302,7 +3305,7 @@ const downloadTicketPdf = async () => {
       },
       ...prev,
     ]);
-    showToast("Support ticket updated.", "success");
+    showToast(L("Support ticket updated."), "success");
   };
 
   // SOS / emergency incident reporting. Incidents live in Firestore (see the cloud write-through effect).
@@ -3310,19 +3313,19 @@ const downloadTicketPdf = async () => {
     event.preventDefault();
     if (!currentUser) {
       openAuth("login");
-      showToast("Please log in to report an incident.", "info");
+      showToast(L("Please log in to report an incident."), "info");
       return;
     }
     const description = sosForm.description.trim();
     if (description.length < 8) {
-      showToast("Please describe the emergency briefly.", "error");
+      showToast(L("Please describe the emergency briefly."), "error");
       return;
     }
     const incident = {
       id: "CS-SOS-" + Date.now().toString().slice(-8),
       userId: currentUser.id,
       userName:
-        currentUser.fullName || currentUser.businessName || "ConfirmSeats user",
+        currentUser.fullName || currentUser.businessName || L("ConfirmSeats user"),
       userPhone: currentUser.phone || "",
       userEmail: currentUser.email || "",
       userRole: currentUser.role === "OPERATOR" ? "OPERATOR" : "PASSENGER",
@@ -3352,9 +3355,7 @@ const downloadTicketPdf = async () => {
       ...prev,
     ]);
     showToast(
-      "SOS report saved: " +
-        incident.id +
-        ". If anyone is in immediate danger, call 112 now.",
+      L("SOS report saved: {0}. If anyone is in immediate danger, call 112 now.", incident.id),
       "success",
     );
     // Persistent in-view confirmation (11 Dec 2026): the toast above
@@ -3364,10 +3365,10 @@ const downloadTicketPdf = async () => {
     // save actually fails.
     setSosStatus({
       type: "success",
-      text:
-        "Report submitted — reference " +
-        incident.id +
-        ". An admin will review it. If anyone is in immediate danger, call 112 now.",
+      text: L(
+        "Report submitted — reference {0}. An admin will review it. If anyone is in immediate danger, call 112 now.",
+        incident.id,
+      ),
     });
   };
 
@@ -3387,17 +3388,17 @@ const downloadTicketPdf = async () => {
       },
       ...prev,
     ]);
-    showToast("SOS incident status updated.", "success");
+    showToast(L("SOS incident status updated."), "success");
   };
 
   const getTripStartEligibility = (trip) => {
     if (!trip?.date || !trip?.departureTime) {
-      return { eligible: false, departureAt: null, message: "Departure date/time is missing." };
+      return { eligible: false, departureAt: null, message: L("Departure date/time is missing.") };
     }
     // Trip date/time are interpreted in the operator's device local timezone.
     const departureAt = new Date(`${trip.date}T${trip.departureTime}`);
     if (Number.isNaN(departureAt.getTime())) {
-      return { eligible: false, departureAt: null, message: "Departure date/time is invalid." };
+      return { eligible: false, departureAt: null, message: L("Departure date/time is invalid.") };
     }
     const startAt = departureAt.getTime() - 60 * 60 * 1000;
     return {
@@ -3405,8 +3406,8 @@ const downloadTicketPdf = async () => {
       departureAt,
       startAt,
       message: clockNow < startAt
-        ? `Available from ${new Date(startAt).toLocaleString()}`
-        : "You can start this trip now.",
+        ? L("Available from {0}", new Date(startAt).toLocaleString(language === "HI" ? "hi-IN" : "en-IN"))
+        : L("You can start this trip now."),
     };
   };
 
@@ -3415,13 +3416,13 @@ const downloadTicketPdf = async () => {
       (t) => t.id === tripId && t.operatorId === currentUser?.id,
     );
     if (!currentUser || currentUser.role !== "OPERATOR" || !target) {
-      showToast("Only the assigned operator can start this trip.", "error");
+      showToast(L("Only the assigned operator can start this trip."), "error");
       return;
     }
     const eligibility = getTripStartEligibility(target);
     if (!eligibility.eligible) {
       showToast(
-        eligibility.message || "You can start this trip only one hour before departure.",
+        eligibility.message || L("You can start this trip only one hour before departure."),
         "info",
       );
       return;
@@ -3433,7 +3434,7 @@ const downloadTicketPdf = async () => {
   // which is written by trusted Cloud Functions using server time.
   const handleConfirmTripCompleted = async (tripId) => {
     if (!currentUser || currentUser.role !== "OPERATOR") {
-      showToast("Only the assigned operator can complete this trip.", "error");
+      showToast(L("Only the assigned operator can complete this trip."), "error");
       return;
     }
 
@@ -3441,11 +3442,11 @@ const downloadTicketPdf = async () => {
       (trip) => trip.id === tripId && trip.operatorId === currentUser.id,
     );
     if (!target || target.status !== "AWAITING_COMPLETION") {
-      showToast("This trip is not yet awaiting completion confirmation.", "error");
+      showToast(L("This trip is not yet awaiting completion confirmation."), "error");
       return;
     }
 
-    if (!window.confirm("Confirm that this trip has reached its destination and is completed?")) {
+    if (!window.confirm(L("Confirm that this trip has reached its destination and is completed?"))) {
       return;
     }
 
@@ -3481,10 +3482,10 @@ const downloadTicketPdf = async () => {
         },
         ...previous,
       ]);
-      showToast("Trip marked as completed. It is now in Past Trips.", "success");
+      showToast(L("Trip marked as completed. It is now in Past Trips."), "success");
     } catch (error) {
       console.error("Could not complete trip:", error);
-      showToast(error?.message || "Could not confirm trip completion.", "error");
+      showToast(L(error?.message) || L("Could not confirm trip completion."), "error");
     }
   };
 
@@ -3568,17 +3569,17 @@ const downloadTicketPdf = async () => {
   // In Progress.
   const handleEndTrip = async (tripId) => {
     if (!currentUser || currentUser.role !== "OPERATOR") {
-      showToast("Only the assigned operator can end this trip.", "error");
+      showToast(L("Only the assigned operator can end this trip."), "error");
       return;
     }
     const target = trips.find(
       (trip) => trip.id === tripId && trip.operatorId === currentUser.id,
     );
     if (!target || target.status !== "IN_PROGRESS") {
-      showToast("Only a trip that is in progress can be ended.", "error");
+      showToast(L("Only a trip that is in progress can be ended."), "error");
       return;
     }
-    if (!window.confirm("End this trip? It will move to Past Trips as completed.")) {
+    if (!window.confirm(L("End this trip? It will move to Past Trips as completed."))) {
       return;
     }
 
@@ -3595,7 +3596,7 @@ const downloadTicketPdf = async () => {
       });
     } catch (error) {
       console.warn("Could not end trip in Firestore:", error);
-      showToast("Could not end this trip right now. It is still in progress.", "error");
+      showToast(L("Could not end this trip right now. It is still in progress."), "error");
       return;
     }
 
@@ -3622,7 +3623,7 @@ const downloadTicketPdf = async () => {
       },
       ...previous,
     ]);
-    showToast("Trip ended. It is now in Past Trips.", "success");
+    showToast(L("Trip ended. It is now in Past Trips."), "success");
   };
 
   // Live GPS sharing (Phase 5): the operator taps to start/stop sharing
@@ -3633,7 +3634,7 @@ const downloadTicketPdf = async () => {
       await stopLiveSharing().catch(() => {});
       setLiveSharingTripId(null);
       setLiveSharingError("");
-      showToast("Live sharing stopped.", "info");
+      showToast(L("Live sharing stopped."), "info");
       return;
     }
     const passengerIds = bookings
@@ -3644,11 +3645,11 @@ const downloadTicketPdf = async () => {
       setLiveSharingTripId(trip.id);
       setLiveSharingError("");
       showToast(
-        "Sharing your live location with passengers on this trip.",
+        L("Sharing your live location with passengers on this trip."),
         "success",
       );
     } catch (error) {
-      const message = error?.message || "Live sharing could not start.";
+      const message = L(error?.message) || L("Live sharing could not start.");
       setLiveSharingError(message);
       showToast(message, "error");
     }
@@ -3664,7 +3665,7 @@ const downloadTicketPdf = async () => {
       ),
     );
     showToast(
-      `${booking.passengerName} checked in (seats ${(booking.seats || []).join(", ")}).`,
+      L("{0} checked in (seats {1}).", booking.passengerName, (booking.seats || []).join(", ")),
       "success",
     );
   };
@@ -3674,14 +3675,14 @@ const downloadTicketPdf = async () => {
     if (!tripId) return;
 
     if (!currentUser || currentUser.role !== "OPERATOR") {
-      showToast("Only the assigned operator can start this trip.", "error");
+      showToast(L("Only the assigned operator can start this trip."), "error");
       return;
     }
     const target = trips.find(
       (t) => t.id === tripId && t.operatorId === currentUser.id,
     );
     if (!target) {
-      showToast("Trip not found for this operator.", "error");
+      showToast(L("Trip not found for this operator."), "error");
       return;
     }
 
@@ -3689,7 +3690,7 @@ const downloadTicketPdf = async () => {
     const eligibility = getTripStartEligibility(target);
     if (!eligibility.eligible) {
       showToast(
-        eligibility.message || "You can start this trip only one hour before departure.",
+        eligibility.message || L("You can start this trip only one hour before departure."),
         "error",
       );
       setTripStartCandidate(null);
@@ -3720,7 +3721,7 @@ const downloadTicketPdf = async () => {
       // Recheck against the latest cloud departure values as well.
       const latestEligibility = getTripStartEligibility(latestData);
       if (!latestEligibility.eligible) {
-        throw new Error(latestEligibility.message || "Trip start is not yet available.");
+        throw new Error(latestEligibility.message || L("Trip start is not yet available."));
       }
 
       await updateDoc(tripRef, {
@@ -3743,13 +3744,13 @@ const downloadTicketPdf = async () => {
         ...prev,
       ]);
       showToast(
-        "Trip started. SOS quick access is now available in the lower corner.",
+        L("Trip started. SOS quick access is now available in the lower corner."),
         "success",
       );
       setTripStartCandidate(null);
     } catch (error) {
       console.error("Could not start trip:", error);
-      showToast(error?.message || "Could not start trip. Check your connection and Firestore rules.", "error");
+      showToast(L(error?.message) || L("Could not start trip. Check your connection and Firestore rules."), "error");
     }
   };
 
@@ -3765,7 +3766,7 @@ const downloadTicketPdf = async () => {
   const captureSosLocation = () => {
     if (!navigator.geolocation) {
       showToast(
-        "Location is not supported by this browser. Enter a landmark manually.",
+        L("Location is not supported by this browser. Enter a landmark manually."),
         "info",
       );
       return;
@@ -3778,7 +3779,7 @@ const downloadTicketPdf = async () => {
         })),
       () =>
         showToast(
-          "Could not access location. Allow location permission or enter a landmark.",
+          L("Could not access location. Allow location permission or enter a landmark."),
           "error",
         ),
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
@@ -3809,7 +3810,7 @@ const downloadTicketPdf = async () => {
     };
     setAuditLogs((prev) => [logEntry, ...prev]);
     showToast(
-      'Balance marked as collected. Stamped as "Operator Reported".',
+      L("Balance marked as collected. Stamped as \"Operator Reported\"."),
       "success",
     );
   };
@@ -3826,7 +3827,7 @@ const downloadTicketPdf = async () => {
     } catch (error) {
       console.error("UPI payment decision could not be saved:", error);
       showToast(
-        "Could not save this decision right now. Please try again.",
+        L("Could not save this decision right now. Please try again."),
         "error",
       );
       return;
@@ -3848,8 +3849,8 @@ const downloadTicketPdf = async () => {
     );
     showToast(
       decision === "CONFIRM"
-        ? `UPI payment confirmed for ${bookingId}. The ticket is now confirmed.`
-        : `UPI payment rejected for ${bookingId}. The booking is cancelled and the seats are released — please return the advance to the passenger via UPI.`,
+        ? L("UPI payment confirmed for {0}. The ticket is now confirmed.", bookingId)
+        : L("UPI payment rejected for {0}. The booking is cancelled and the seats are released — please return the advance to the passenger via UPI.", bookingId),
       decision === "CONFIRM" ? "success" : "info",
     );
   };
@@ -3863,7 +3864,7 @@ const downloadTicketPdf = async () => {
     } catch (error) {
       console.error("Cash collection could not be saved:", error);
       showToast(
-        "Could not save this right now. Please try again.",
+        L("Could not save this right now. Please try again."),
         "error",
       );
       return;
@@ -3873,7 +3874,7 @@ const downloadTicketPdf = async () => {
         b.id === bookingId ? { ...b, cashCollected: true } : b,
       ),
     );
-    showToast(`Cash advance marked as collected for ${bookingId}.`, "success");
+    showToast(L("Cash advance marked as collected for {0}.", bookingId), "success");
   };
 
   // Operator Action: save their UPI ID (VPA) for direct passenger payments.
@@ -3894,7 +3895,7 @@ const downloadTicketPdf = async () => {
     } catch (error) {
       console.error("UPI ID could not be saved:", error);
       showToast(
-        "Could not save the UPI ID. Please check the format (name@bank) and try again.",
+        L("Could not save the UPI ID. Please check the format (name@bank) and try again."),
         "error",
       );
     } finally {
@@ -3917,7 +3918,7 @@ const downloadTicketPdf = async () => {
       showToast(t("activation.manualAdminUpiSaved"), "success");
     } catch (error) {
       console.error("Admin UPI ID could not be saved:", error);
-      showToast(error?.message || "Could not save the admin UPI ID.", "error");
+      showToast(L(error?.message) || L("Could not save the admin UPI ID."), "error");
     } finally {
       setAdminUpiIdSaving(false);
     }
@@ -3939,7 +3940,7 @@ const downloadTicketPdf = async () => {
       showToast(t("activation.manualSubmitted"), "success");
     } catch (error) {
       console.error("Activation request could not be submitted:", error);
-      showToast(error?.message || "Could not submit the activation request.", "error");
+      showToast(L(error?.message) || L("Could not submit the activation request."), "error");
     } finally {
       setActReqSaving(false);
     }
@@ -3966,7 +3967,7 @@ const downloadTicketPdf = async () => {
       );
     } catch (error) {
       console.error("Activation request could not be reviewed:", error);
-      showToast(error?.message || "Could not review the activation request.", "error");
+      showToast(L(error?.message) || L("Could not review the activation request."), "error");
     }
   };
 
@@ -3977,7 +3978,7 @@ const downloadTicketPdf = async () => {
     if (!approved) {
       reason = (
         window.prompt(
-          "Reason for rejecting this request (shown to the applicant):",
+          L("Reason for rejecting this request (shown to the applicant):"),
         ) || ""
       ).trim();
       if (!reason) return;
@@ -3994,7 +3995,7 @@ const downloadTicketPdf = async () => {
           error,
         );
         showToast(
-          "Could not save the decision to Firestore. Check admin authorization and rules.",
+          L("Could not save the decision to Firestore. Check admin authorization and rules."),
           "error",
         );
         return;
@@ -4054,7 +4055,7 @@ const downloadTicketPdf = async () => {
             " approved as operator. Their registered vehicle is also approved; they can publish trips now."
           : u.fullName +
             " approved as operator. They can now add their vehicle from the operator portal."
-        : "Request rejected. The applicant will see your reason when they log in.",
+        : L("Request rejected. The applicant will see your reason when they log in."),
       type: approved ? "success" : "info",
     });
     setCurrentView("ADMIN_DASH");
@@ -4139,11 +4140,11 @@ const downloadTicketPdf = async () => {
       id: "LOG-" + Date.now(),
       time: new Date().toLocaleTimeString(),
       role: "ADMIN",
-      message: `Vehicle ${vehId} ${approved ? "APPROVED for passenger transit" : "REJECTED by Transport Officer"}.`,
+      message: `Vehicle ${vehId} ${approved ? L("APPROVED for passenger transit") : L("REJECTED by Transport Officer")}.`,
     };
     setAuditLogs((prev) => [logEntry, ...prev]);
     showToast(
-      `Vehicle ${vehId} marked as ${approved ? "APPROVED" : "REJECTED"}.`,
+      L("Vehicle {0} marked as {1}.", vehId, approved ? "APPROVED" : "REJECTED"),
       approved ? "success" : "error",
     );
   };
@@ -4173,8 +4174,8 @@ const downloadTicketPdf = async () => {
           <button
             type="button"
             onClick={() => setShow((v) => !v)}
-            aria-label={show ? "Hide password" : "Show password"}
-            title={show ? "Hide password" : "Show password"}
+            aria-label={show ? L("Hide password") : L("Show password")}
+            title={show ? L("Hide password") : L("Show password")}
             className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
           >
             <i className={`fa-solid ${show ? "fa-eye-slash" : "fa-eye"}`}></i>
@@ -4187,28 +4188,26 @@ const downloadTicketPdf = async () => {
       <form onSubmit={handleAuthSubmit} className="space-y-3" noValidate>
         <div>
           <h2 className="text-lg font-extrabold text-brand-navy">
-            Your account
+            {L("Your account")}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Create the login you will use for the operator portal. An admin
-            reviews your account; after approval you can add your vehicle
-            and documents from the operator portal.
+            {L("Create the login you will use for the operator portal. An admin reviews your account; after approval you can add your vehicle and documents from the operator portal.")}
           </p>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <div className="sm:col-span-2">
-            <label className={OP_LABEL}>Operator or business name</label>
+            <label className={OP_LABEL}>{L("Operator or business name")}</label>
             <input
               autoComplete="organization"
               value={f.businessName}
               onChange={(e) => setOp("businessName", e.target.value)}
               className={OP_INPUT}
-              placeholder="For example, Awadh Royal Express"
+              placeholder={L("For example, Awadh Royal Express")}
             />
           </div>
           <div>
-            <label className={OP_LABEL}>Full name</label>
+            <label className={OP_LABEL}>{L("Full name")}</label>
             <input
               autoComplete="name"
               value={authForm.fullName}
@@ -4216,11 +4215,11 @@ const downloadTicketPdf = async () => {
                 setAuthForm((p) => ({ ...p, fullName: e.target.value }))
               }
               className={OP_INPUT}
-              placeholder="Your full name"
+              placeholder={L("Your full name")}
             />
           </div>
           <div>
-            <label className={OP_LABEL}>Phone number</label>
+            <label className={OP_LABEL}>{L("Phone number")}</label>
             <input
               type="tel"
               inputMode="numeric"
@@ -4234,7 +4233,7 @@ const downloadTicketPdf = async () => {
             />
           </div>
           <div className="sm:col-span-2">
-            <label className={OP_LABEL}>Email address</label>
+            <label className={OP_LABEL}>{L("Email address")}</label>
             <input
               type="email"
               autoComplete="email"
@@ -4243,22 +4242,22 @@ const downloadTicketPdf = async () => {
                 setAuthForm((p) => ({ ...p, email: e.target.value }))
               }
               className={OP_INPUT}
-              placeholder="you@example.com"
+              placeholder={L("you@example.com")}
             />
           </div>
           {passwordField(
-            "Password",
+            L("Password"),
             "password",
             showPassword,
             setShowPassword,
-            "At least 8 characters",
+            L("At least 8 characters"),
           )}
           {passwordField(
-            "Confirm password",
+            L("Confirm password"),
             "confirmPassword",
             showConfirmPassword,
             setShowConfirmPassword,
-            "Re-enter password",
+            L("Re-enter password"),
           )}
         </div>
 
@@ -4270,9 +4269,7 @@ const downloadTicketPdf = async () => {
             className="mt-0.5 h-4 w-4 shrink-0 accent-teal-600"
           />
           <span>
-            I confirm these details are mine and accurate. I understand an
-            admin will review my account, and that I will add my vehicle
-            and documents after approval.
+            {L("I confirm these details are mine and accurate. I understand an admin will review my account, and that I will add my vehicle and documents after approval.")}
           </span>
         </label>
 
@@ -4291,7 +4288,7 @@ const downloadTicketPdf = async () => {
           type="submit"
           className="w-full rounded-full bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-2.5 text-sm shadow-md"
         >
-          {authBusy ? "Please wait…" : "Submit for admin review"}
+          {authBusy ? L("Please wait…") : L("Submit for admin review")}
         </button>
         {renderConsentLine()}
       </form>
@@ -4314,7 +4311,7 @@ const downloadTicketPdf = async () => {
             <span className="cs-splash-ring absolute inset-0 rounded-[34px] border-2 border-[#38BDF8]" />
             <span className="cs-splash-ring absolute inset-0 rounded-[34px] border border-[#F59E0B]" style={{ animationDelay: "0.7s" }} />
             <div className="cs-splash-logo relative w-32 h-32 rounded-[34px] overflow-hidden bg-white shadow-[0_28px_70px_rgba(0,140,255,0.5)]">
-              <img src="/confirmseats-logo.svg" alt="ConfirmSeats logo" className="w-full h-full object-cover" />
+              <img src="/confirmseats-logo.svg" alt={L("ConfirmSeats logo")} className="w-full h-full object-cover" />
               <span className="cs-splash-shine absolute inset-y-0 w-1/3 bg-white/35" />
             </div>
           </div>
@@ -4322,7 +4319,7 @@ const downloadTicketPdf = async () => {
             Confirm<span className="text-[#38BDF8]">Seats</span>
           </div>
           <div className="cs-splash-tag mt-2 text-sm font-semibold text-slate-300">
-            Your Journey. Your Seat. Confirmed.
+            {L("Your Journey. Your Seat. Confirmed.")}
           </div>
         </div>
       )}
@@ -4330,11 +4327,10 @@ const downloadTicketPdf = async () => {
       <div className="bg-white text-slate-600 text-xs py-1.5 px-4 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
         <div className="flex items-center space-x-2">
           <span className="bg-[#EAF4FF] text-[#0066CC] font-bold px-2 py-0.5 rounded text-xs tracking-wide border border-[#BFE0FF]">
-            PURVANCHAL EXPRESSWAY PILOT
+            {L("PURVANCHAL EXPRESSWAY PILOT")}
           </span>
           <span className="hidden sm:inline">
-            Approved Interchanges & Toll Plazas Only • Zero Unlawful Ramp
-            Boarding
+            {L("Approved Interchanges & Toll Plazas Only • Zero Unlawful Ramp Boarding")}
           </span>
         </div>
       </div>
@@ -4348,15 +4344,15 @@ const downloadTicketPdf = async () => {
             onClick={() => setCurrentView("HOME")}
             whileTap={{ scale: 0.97 }}
           >
-            <img src="/confirmseats-logo.svg" alt="ConfirmSeats logo" className="w-11 h-11 shrink-0 rounded-xl shadow-lg shadow-slate-900/20 group-hover:scale-105 transition-transform" />
+            <img src="/confirmseats-logo.svg" alt={L("ConfirmSeats logo")} className="w-11 h-11 shrink-0 rounded-xl shadow-lg shadow-slate-900/20 group-hover:scale-105 transition-transform" />
             <div>
               <div className="font-extrabold text-lg sm:text-xl tracking-tight text-[#0F172A] flex items-center">
                 Confirm<span className="text-brand-teal ml-0.5">Seats</span>
               </div>
               <div className="text-xs text-slate-500 font-medium -mt-0.5 tracking-wide hidden sm:block">
                 {isOperatorAccount
-                  ? currentUser?.businessName || "Operator Portal"
-                  : "Your Journey. Your Seat. Confirmed."}
+                  ? currentUser?.businessName || L("Operator Portal")
+                  : L("Your Journey. Your Seat. Confirmed.")}
               </div>
             </div>
           </motion.div>
@@ -4398,7 +4394,7 @@ const downloadTicketPdf = async () => {
                 }}
                 className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
               >
-                <i className="fa-solid fa-gauge mr-1.5"></i> Dashboard
+                <i className="fa-solid fa-gauge mr-1.5"></i> {L("Dashboard")}
               </button>
             )}
             {isOperatorAccount && (
@@ -4407,7 +4403,7 @@ const downloadTicketPdf = async () => {
                   onClick={() => setToolsOpen((v) => !v)}
                   className="nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
                 >
-                  <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> Tools ▾
+                  <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> {L("Tools ▾")}
                 </button>
                 {toolsOpen && (
                   <span className="absolute left-0 top-full mt-2 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 z-50 flex flex-col text-left">
@@ -4430,7 +4426,7 @@ const downloadTicketPdf = async () => {
               onClick={() => {
                 if (!currentUser) {
                   openAuth("login");
-                  showToast("Please log in to contact support.", "info");
+                  showToast(L("Please log in to contact support."), "info");
                 } else setCurrentView("SUPPORT");
               }}
               className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "SUPPORT" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
@@ -4473,17 +4469,15 @@ const downloadTicketPdf = async () => {
                 )
                   setCurrentView("HOME");
               }}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${
-                currentRole === "PASSENGER"
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "PASSENGER"
                   ? "bg-[#008CFF] text-white shadow-sm"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white"
-              }`}
-              title="Switch to Passenger View"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-white"}`}
+              title={L("Switch to Passenger View")}
             >
               <i className="fa-solid fa-user text-xs"></i>
-              <span className="hidden md:inline">Passenger</span>
+              <span className="hidden md:inline">{L("Passenger")}</span>
               <span className="md:hidden">
-                {currentUser ? "Profile" : "Sign in / Sign up"}
+                {currentUser ? L("Profile") : L("Sign in / Sign up")}
               </span>
             </button>
             )}
@@ -4494,21 +4488,19 @@ const downloadTicketPdf = async () => {
                   setCurrentRole("OPERATOR");
                   setCurrentView("OPERATOR_DASH");
                 }}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${
-                  currentRole === "OPERATOR"
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "OPERATOR"
                     ? isOperatorActive(currentUser, nowTick)
                       ? "bg-green-600 text-white shadow-sm shadow-green-600/40"
                       : "bg-[#008CFF] text-white shadow-sm"
-                    : "text-slate-600 hover:text-[#008CFF] hover:bg-white"
-                }`}
+                    : "text-slate-600 hover:text-[#008CFF] hover:bg-white"}`}
                 title={
                   isOperatorActive(currentUser, nowTick)
-                    ? "Operator — Active (recharged)"
-                    : "Switch to Operator Portal"
+                    ? L("Operator — Active (recharged)")
+                    : L("Switch to Operator Portal")
                 }
               >
                 <i className="fa-solid fa-bus text-xs"></i>
-                <span>Operator</span>
+                <span>{L("Operator")}</span>
               </button>
             )}
 
@@ -4518,15 +4510,13 @@ const downloadTicketPdf = async () => {
                   setCurrentRole("ADMIN");
                   setCurrentView("ADMIN_DASH");
                 }}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${
-                  currentRole === "ADMIN"
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "ADMIN"
                     ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm"
-                    : "text-slate-300 hover:text-amber-400 hover:bg-white/10"
-                }`}
-                title="Switch to Transport Admin Console"
+                    : "text-slate-300 hover:text-amber-400 hover:bg-white/10"}`}
+                title={L("Switch to Transport Admin Console")}
               >
                 <i className="fa-solid fa-shield-check text-xs"></i>
-                <span>Admin</span>
+                <span>{L("Admin")}</span>
               </button>
             )}
           </div>
@@ -4567,7 +4557,7 @@ const downloadTicketPdf = async () => {
                   onClick={handleLogout}
                   className="text-xs font-bold border border-slate-300 text-slate-600 rounded-full px-3 py-2 hover:bg-slate-100"
                 >
-                  Log out
+                  {L("Log out")}
                 </button>
               </>
             ) : (
@@ -4576,7 +4566,7 @@ const downloadTicketPdf = async () => {
                   onClick={() => openAuth("login", "PASSENGER")}
                   className="btn-glow text-xs font-bold text-white rounded-full px-4 py-2"
                 >
-                  Sign in / Sign up
+                  {L("Sign in / Sign up")}
                 </button>
               </>
             )}
@@ -4586,7 +4576,7 @@ const downloadTicketPdf = async () => {
           <button
             onClick={() => setMobileMenuOpen((v) => !v)}
             className="md:hidden flex items-center justify-center w-10 h-10 rounded-lg text-slate-700 hover:bg-slate-100"
-            aria-label="Menu"
+            aria-label={L("Menu")}
             aria-expanded={mobileMenuOpen}
           >
             <i
@@ -4605,11 +4595,11 @@ const downloadTicketPdf = async () => {
             <div className="px-4 py-2 flex flex-col text-sm font-semibold text-slate-700">
               {isOperatorAccount ? (<>
               <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "OPERATOR_DASH" ? "text-[#008CFF]" : ""}`}>
-                <i className="fa-solid fa-gauge mr-1.5"></i> Dashboard
+                <i className="fa-solid fa-gauge mr-1.5"></i> {L("Dashboard")}
               </button>
               <div className="border-b border-slate-100">
                 <button type="button" onClick={() => setToolsOpen((v) => !v)} className="w-full text-left py-3 hover:text-[#008CFF]" aria-expanded={toolsOpen}>
-                  <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> Tools {toolsOpen ? "▴" : "▾"}
+                  <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> {L("Tools")} {toolsOpen ? "▴" : "▾"}
                 </button>
                 {toolsOpen && operatorTools.map(([label, action]) => (
                   <button key={label} type="button" onClick={() => { setToolsOpen(false); setMobileMenuOpen(false); action(); }} className="block w-full text-left py-2 pl-5 hover:text-[#008CFF]">
@@ -4668,7 +4658,7 @@ const downloadTicketPdf = async () => {
                 onClick={() => {
                   if (!currentUser) {
                     openAuth("login");
-                    showToast("Please log in to contact support.", "info");
+                    showToast(L("Please log in to contact support."), "info");
                   } else setCurrentView("SUPPORT");
                   setMobileMenuOpen(false);
                 }}
@@ -4720,7 +4710,7 @@ const downloadTicketPdf = async () => {
                     className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "PASSENGER" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900 hover:bg-white"}`}
                   >
                     <i className="fa-solid fa-user text-xs"></i>
-                    <span>Passenger</span>
+                    <span>{L("Passenger")}</span>
                   </button>
                   )}
                   {currentUser?.role === "OPERATOR" && (
@@ -4733,7 +4723,7 @@ const downloadTicketPdf = async () => {
                       className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "OPERATOR" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-[#008CFF] hover:bg-white"}`}
                     >
                       <i className="fa-solid fa-bus text-xs"></i>
-                      <span>Operator</span>
+                      <span>{L("Operator")}</span>
                     </button>
                   )}
                   {isAdminVerified && !adminCheckLoading && (
@@ -4746,7 +4736,7 @@ const downloadTicketPdf = async () => {
                       className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "ADMIN" ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm" : "text-slate-600 hover:text-amber-500 hover:bg-white"}`}
                     >
                       <i className="fa-solid fa-shield-check text-xs"></i>
-                      <span>Admin</span>
+                      <span>{L("Admin")}</span>
                     </button>
                   )}
                 </div>
@@ -4758,7 +4748,7 @@ const downloadTicketPdf = async () => {
                     }}
                     className="text-xs font-bold border border-slate-300 text-slate-600 rounded-lg px-3 py-2 hover:bg-slate-100"
                   >
-                    Log out
+                    {L("Log out")}
                   </button>
                 ) : (
                   <button
@@ -4768,7 +4758,7 @@ const downloadTicketPdf = async () => {
                     }}
                     className="btn-glow text-xs font-bold text-white rounded-lg px-4 py-2"
                   >
-                    Sign in / Sign up
+                    {L("Sign in / Sign up")}
                   </button>
                 )}
               </div>
@@ -4782,12 +4772,12 @@ const downloadTicketPdf = async () => {
             <div className="flex items-center space-x-2">
               <i className="fa-solid fa-stopwatch animate-bounce"></i>
               <span>
-                Seat Reservation Lock Active for Seats: [
+                {L("Seat Reservation Lock Active for Seats: [")}
                 {selectedSeats.join(", ")}]
               </span>
             </div>
             <div className="flex items-center space-x-2">
-              <span>Expires in:</span>
+              <span>{L("Expires in:")}</span>
               <span className="bg-brand-navy text-white px-2 py-0.5 rounded font-mono text-sm">
                 {Math.floor(activeLockTimer / 60)}:
                 {(activeLockTimer % 60).toString().padStart(2, "0")}
@@ -4801,26 +4791,22 @@ const downloadTicketPdf = async () => {
       {toastMsg && (
         <div className="fixed bottom-20 right-4 z-50 max-w-md animate-fade-in">
           <div
-            className={`p-4 rounded-xl shadow-2xl text-white text-sm font-medium flex items-start space-x-3 border ${
-              toastMsg.type === "error"
+            className={`p-4 rounded-xl shadow-2xl text-white text-sm font-medium flex items-start space-x-3 border ${toastMsg.type === "error"
                 ? "bg-rose-700 border-rose-500"
                 : toastMsg.type === "warning"
                   ? "bg-amber-600 border-amber-400"
                   : toastMsg.type === "success"
                     ? "bg-emerald-700 border-emerald-500"
-                    : "bg-brand-navy border-slate-700"
-            }`}
+                    : "bg-brand-navy border-slate-700"}`}
           >
             <i
-              className={`text-base mt-0.5 ${
-                toastMsg.type === "error"
+              className={`text-base mt-0.5 ${toastMsg.type === "error"
                   ? "fa-solid fa-circle-exclamation"
                   : toastMsg.type === "warning"
                     ? "fa-solid fa-triangle-exclamation"
                     : toastMsg.type === "success"
                       ? "fa-solid fa-circle-check"
-                      : "fa-solid fa-bell"
-              }`}
+                      : "fa-solid fa-bell"}`}
             ></i>
             <div className="flex-1">{toastMsg.text}</div>
             <button
@@ -4852,18 +4838,17 @@ const downloadTicketPdf = async () => {
                 <div className="relative z-10">
                   <img
                     src="/confirmseats-logo.svg"
-                    alt="ConfirmSeats logo"
+                    alt={L("ConfirmSeats logo")}
                     className="w-20 h-20 rounded-[1.4rem] shadow-lg shadow-slate-900/20 mb-4"
                   />
                   <div className="text-3xl font-extrabold tracking-tight leading-tight">
                     Confirm<span className="text-gradient">Seats</span>
                   </div>
                   <p className="font-extrabold text-lg mt-2 leading-snug">
-                    Your Journey. Your Seat. Confirmed.
+                    {L("Your Journey. Your Seat. Confirmed.")}
                   </p>
                   <p className="text-slate-600 text-sm mt-1.5 leading-relaxed">
-                    Reserve legitimate seats on Purvanchal Express buses
-                    &amp; vans.
+                    {L("Reserve legitimate seats on Purvanchal Express buses & vans.")}
                   </p>
                 </div>
                 <div className="relative z-10 space-y-3 text-sm">
@@ -4871,19 +4856,19 @@ const downloadTicketPdf = async () => {
                     <span className="w-8 h-8 shrink-0 rounded-lg bg-[#EAF4FF] flex items-center justify-center text-[#008CFF]">
                       <i className="fa-solid fa-circle-check"></i>
                     </span>
-                    Verified operators only
+                    {L("Verified operators only")}
                   </div>
                   <div className="flex items-center gap-2.5 bg-white rounded-2xl border border-slate-200/70 shadow-sm px-3.5 py-3 font-semibold text-slate-800">
                     <span className="w-8 h-8 shrink-0 rounded-lg bg-[#EAF4FF] flex items-center justify-center text-[#008CFF]">
                       <i className="fa-solid fa-indian-rupee-sign"></i>
                     </span>
-                    Just ₹20 flat advance
+                    {L("Just ₹20 flat advance")}
                   </div>
                   <div className="flex items-center gap-2.5 bg-white rounded-2xl border border-slate-200/70 shadow-sm px-3.5 py-3 font-semibold text-slate-800">
                     <span className="w-8 h-8 shrink-0 rounded-lg bg-[#EAF4FF] flex items-center justify-center text-[#008CFF]">
                       <i className="fa-solid fa-route"></i>
                     </span>
-                    341 km • 10 authorized stops
+                    {L("341 km • 10 authorized stops")}
                   </div>
                 </div>
               </div>
@@ -4897,41 +4882,41 @@ const downloadTicketPdf = async () => {
               <div className="bg-[#008CFF] text-white px-4 py-3 sm:px-6 flex items-center gap-3.5">
                 <img
                   src="/confirmseats-logo.svg"
-                  alt="ConfirmSeats logo"
+                  alt={L("ConfirmSeats logo")}
                   className="w-10 h-10 shrink-0 rounded-xl shadow-md"
                 />
                 <div>
                 <h1 className="text-xl sm:text-2xl font-extrabold leading-tight">
                   {authMode === "forgot"
-                    ? "Reset your password"
+                    ? L("Reset your password")
                     : authMode === "signup"
                       ? authPurpose === "OPERATOR"
-                        ? "Request Operator Access"
-                        : "Create your account"
+                        ? L("Request Operator Access")
+                        : L("Create your account")
                       : authPurpose === "OPERATOR"
-                        ? "Operator Login"
-                        : "Passenger Login"}
+                        ? L("Operator Login")
+                        : L("Passenger Login")}
                 </h1>
                 <p className="text-xs sm:text-sm text-blue-100 mt-0.5">
                   {authMode === "forgot"
-                    ? "Enter your registered email and we’ll send you a secure password-reset link."
+                    ? L("Enter your registered email and we’ll send you a secure password-reset link.")
                     : authMode === "signup"
                       ? authPurpose === "OPERATOR"
-                        ? "Submit an operator access request. Admin approval is required."
-                        : "Sign up to reserve seats and manage your journeys."
+                        ? L("Submit an operator access request. Admin approval is required.")
+                        : L("Sign up to reserve seats and manage your journeys.")
                       : authPurpose === "OPERATOR"
-                        ? "Sign in with an approved operator account to manage trips and bookings."
-                        : "Log in to search trips and manage your bookings."}
+                        ? L("Sign in with an approved operator account to manage trips and bookings.")
+                        : L("Log in to search trips and manage your bookings.")}
                 </p>
                 </div>
               </div>
               <div className="p-3.5 sm:p-5">
                 {signupPhoneLinkPending ? (
                   <section className="space-y-4" aria-live="polite">
-                    <h2 className="text-xl font-extrabold text-center text-brand-navy">Link your phone number</h2>
-                    <p className="text-sm text-slate-600 text-center">Verify {authForm.phone} with an OTP so phone sign-in opens this same account.</p>
-                    <PhoneLogin linkMode initialPhone={authForm.phone} onSuccess={finishSignupPhoneLink} />
-                    <button type="button" onClick={finishSignupPhoneLink} className="w-full text-xs font-bold text-slate-500 hover:text-brand-teal">Skip for now</button>
+                    <h2 className="text-xl font-extrabold text-center text-brand-navy">{L("Link your phone number")}</h2>
+                    <p className="text-sm text-slate-600 text-center">{L("Verify")} {authForm.phone} {L("with an OTP so phone sign-in opens this same account.")}</p>
+                    <PhoneLogin linkMode initialPhone={authForm.phone} onSuccess={finishSignupPhoneLink} L={L} />
+                    <button type="button" onClick={finishSignupPhoneLink} className="w-full text-xs font-bold text-slate-500 hover:text-brand-teal">{L("Skip for now")}</button>
                   </section>
                 ) : emailVerificationPending ? (
                   <section className="space-y-4" aria-live="polite">
@@ -4939,12 +4924,11 @@ const downloadTicketPdf = async () => {
                       <i className="fa-solid fa-envelope-circle-check text-3xl"></i>
                     </div>
                     <h2 className="text-xl font-extrabold text-center text-brand-navy">
-                      Verify your email address
+                      {L("Verify your email address")}
                     </h2>
                     <p className="text-sm text-slate-600 text-center">
-                      We sent a verification link to{" "}
-                      <strong>{pendingVerificationEmail}</strong>. Open that
-                      email, click the link, then return to this page.
+                      {L("We sent a verification link to")}{" "}
+                      <strong>{pendingVerificationEmail}</strong>{L(". Open that email, click the link, then return to this page.")}
                     </p>
                     {authError && (
                       <div
@@ -4960,7 +4944,7 @@ const downloadTicketPdf = async () => {
                       disabled={authBusy}
                       className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm"
                     >
-                      {authBusy ? "Checking…" : "I've verified — Check again"}
+                      {authBusy ? L("Checking…") : L("I've verified — Check again")}
                     </button>
                     <button
                       type="button"
@@ -4968,7 +4952,7 @@ const downloadTicketPdf = async () => {
                       disabled={authBusy}
                       className="w-full rounded-xl border border-slate-300 text-brand-navy font-bold py-3 text-sm disabled:opacity-60"
                     >
-                      Resend verification email
+                      {L("Resend verification email")}
                     </button>
                     <button
                       type="button"
@@ -4981,11 +4965,10 @@ const downloadTicketPdf = async () => {
                       }}
                       className="w-full text-xs font-bold text-slate-500 hover:text-brand-teal"
                     >
-                      Cancel and return to login
+                      {L("Cancel and return to login")}
                     </button>
                     <p className="text-xs text-slate-400 text-center">
-                      Keep this page open until verification is complete. Do not
-                      share the verification link with anyone.
+                      {L("Keep this page open until verification is complete. Do not share the verification link with anyone.")}
                     </p>
                   </section>
                 ) : (
@@ -4999,7 +4982,7 @@ const downloadTicketPdf = async () => {
                         }}
                         className={`py-1.5 rounded-full text-sm font-bold ${authPurpose === "PASSENGER" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
                       >
-                        Passenger
+                        {L("Passenger")}
                       </button>
                       <button
                         type="button"
@@ -5009,7 +4992,7 @@ const downloadTicketPdf = async () => {
                         }}
                         className={`py-1.5 rounded-full text-sm font-bold ${authPurpose === "OPERATOR" ? "bg-white text-brand-teal shadow-sm" : "text-slate-500"}`}
                       >
-                        Operator
+                        {L("Operator")}
                       </button>
                     </div>
                     {authMode !== "forgot" && (
@@ -5023,7 +5006,7 @@ const downloadTicketPdf = async () => {
                           }}
                           className={`py-1.5 rounded-full text-sm font-bold ${authMode === "login" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
                         >
-                          Sign in
+                          {L("Sign in")}
                         </button>
                         <button
                           type="button"
@@ -5034,7 +5017,7 @@ const downloadTicketPdf = async () => {
                           }}
                           className={`py-1.5 rounded-full text-sm font-bold ${authMode === "signup" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500"}`}
                         >
-                          Sign up
+                          {L("Sign up")}
                         </button>
                       </div>
                     )}
@@ -5046,7 +5029,7 @@ const downloadTicketPdf = async () => {
                           <div className="grid grid-cols-2 gap-2.5">
                             <div>
                               <label className="block text-xs font-bold text-slate-600 mb-1">
-                                Full name
+                                {L("Full name")}
                               </label>
                               <input
                                 required
@@ -5059,12 +5042,12 @@ const downloadTicketPdf = async () => {
                                   }))
                                 }
                                 className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
-                                placeholder="Your full name"
+                                placeholder={L("Your full name")}
                               />
                             </div>
                             <div>
                               <label className="block text-xs font-bold text-slate-600 mb-1">
-                                Phone number
+                                {L("Phone number")}
                               </label>
                               <input
                                 required
@@ -5086,7 +5069,7 @@ const downloadTicketPdf = async () => {
                         )}
                         <div>
                           <label className="block text-xs font-bold text-slate-600 mb-1">
-                            Email address
+                            {L("Email address")}
                           </label>
                           <input
                             required
@@ -5100,14 +5083,14 @@ const downloadTicketPdf = async () => {
                               }))
                             }
                             className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
-                            placeholder="you@example.com"
+                            placeholder={L("you@example.com")}
                           />
                         </div>
                         <div className={authMode === "signup" ? "grid grid-cols-2 gap-2.5" : ""}>
                         {authMode !== "forgot" && (
                           <div>
                             <label className="block text-xs font-bold text-slate-600 mb-1">
-                              Password
+                              {L("Password")}
                             </label>
                             <div className="relative">
                             <input
@@ -5127,13 +5110,13 @@ const downloadTicketPdf = async () => {
                                 }))
                               }
                               className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow pr-10"
-                              placeholder="At least 8 characters"
+                              placeholder={L("At least 8 characters")}
                             />
                               <button
                                 type="button"
                                 onClick={() => setShowPassword((v) => !v)}
-                                aria-label={showPassword ? "Hide password" : "Show password"}
-                                title={showPassword ? "Hide password" : "Show password"}
+                                aria-label={showPassword ? L("Hide password") : L("Show password")}
+                                title={showPassword ? L("Hide password") : L("Show password")}
                                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
                               >
                                 <i className={`fa-solid ${showPassword ? "fa-eye-slash" : "fa-eye"}`}></i>
@@ -5144,7 +5127,7 @@ const downloadTicketPdf = async () => {
                         {authMode === "signup" && (
                           <div>
                             <label className="block text-xs font-bold text-slate-600 mb-1">
-                              Confirm password
+                              {L("Confirm password")}
                             </label>
                             <div className="relative">
                             <input
@@ -5160,13 +5143,13 @@ const downloadTicketPdf = async () => {
                                 }))
                               }
                               className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow pr-10"
-                              placeholder="Re-enter"
+                              placeholder={L("Re-enter")}
                             />
                               <button
                                 type="button"
                                 onClick={() => setShowConfirmPassword((v) => !v)}
-                                aria-label={showConfirmPassword ? "Hide password" : "Show password"}
-                                title={showConfirmPassword ? "Hide password" : "Show password"}
+                                aria-label={showConfirmPassword ? L("Hide password") : L("Show password")}
+                                title={showConfirmPassword ? L("Hide password") : L("Show password")}
                                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
                               >
                                 <i className={`fa-solid ${showConfirmPassword ? "fa-eye-slash" : "fa-eye"}`}></i>
@@ -5190,14 +5173,14 @@ const downloadTicketPdf = async () => {
                           className="w-full rounded-full bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-2.5 text-sm shadow-md"
                         >
                           {authBusy
-                            ? "Please wait…"
+                            ? L("Please wait…")
                             : authMode === "signup"
                               ? authPurpose === "OPERATOR"
-                                ? "Request operator access"
-                                : "Create account"
+                                ? L("Request operator access")
+                                : L("Create account")
                               : authMode === "forgot"
-                                ? "Reset password"
-                                : "Log in"}
+                                ? L("Reset password")
+                                : L("Log in")}
                         </button>
                         {authMode === "signup" && renderConsentLine()}
                       </form>
@@ -5205,13 +5188,13 @@ const downloadTicketPdf = async () => {
                     {/* Phase 4: phone OTP login — passenger login only
                         (operator login stays email-based). */}
                     {authMode === "login" && phoneLoginOpen && (
-                      <PhoneLogin onSuccess={handlePhoneLoginSuccess} />
+                      <PhoneLogin onSuccess={handlePhoneLoginSuccess} L={L} />
                     )}
                     {(authMode === "login" || authMode === "signup") && (
                       <>
                         <div className="flex items-center gap-3 mt-3">
                           <span className="flex-1 h-px bg-slate-200" />
-                          <span className="text-xs font-bold text-slate-400">or</span>
+                          <span className="text-xs font-bold text-slate-400">{L("or")}</span>
                           <span className="flex-1 h-px bg-slate-200" />
                         </div>
                         <button
@@ -5221,7 +5204,7 @@ const downloadTicketPdf = async () => {
                           className="w-full mt-4 rounded-xl border border-slate-300 bg-white hover:border-brand-teal disabled:opacity-60 text-slate-700 font-extrabold py-3.5 text-sm flex items-center justify-center gap-2.5"
                         >
                           <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>
-                          Continue with Google
+                          {L("Continue with Google")}
                         </button>
                         {authMode === "login" && (
                           <button
@@ -5232,7 +5215,7 @@ const downloadTicketPdf = async () => {
                             }}
                             className="w-full mt-3 rounded-xl border border-slate-300 bg-white hover:border-brand-teal text-slate-700 font-extrabold py-3.5 text-sm"
                           >
-                            {phoneLoginOpen ? "Continue with email" : "Continue with phone OTP"}
+                            {phoneLoginOpen ? L("Continue with email") : L("Continue with phone OTP")}
                           </button>
                         )}
                       </>
@@ -5253,7 +5236,7 @@ const downloadTicketPdf = async () => {
                         }}
                         className="text-xs font-bold text-brand-teal hover:underline"
                       >
-                        Forgot password?
+                        {L("Forgot password?")}
                       </button>
                     )}
                     {authMode === "forgot" && (
@@ -5271,7 +5254,7 @@ const downloadTicketPdf = async () => {
                         }}
                         className="text-xs font-bold text-slate-500 hover:text-brand-teal"
                       >
-                        Back to login
+                        {L("Back to login")}
                       </button>
                     )}
                     {authMode === "signup" && <span />}
@@ -5279,7 +5262,7 @@ const downloadTicketPdf = async () => {
                       onClick={() => setCurrentView("HOME")}
                       className="text-xs font-bold text-slate-500 hover:text-brand-teal"
                     >
-                      Continue browsing trips <i className="fa-solid fa-arrow-right text-[10px]"></i>
+                      {L("Continue browsing trips")} <i className="fa-solid fa-arrow-right text-[10px]"></i>
                     </button>
                     </div>
                   </>
@@ -5301,7 +5284,7 @@ const downloadTicketPdf = async () => {
                 srcSet="https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=800&q=70 800w, https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=1400&q=70 1400w"
                 sizes="(max-width: 768px) 800px, 1400px"
                 fetchPriority="high"
-                alt="Purvanchal Expressway from above"
+                alt={L("Purvanchal Expressway from above")}
                 className="absolute inset-0 w-full h-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-r from-[#062A4D]/85 via-[#062A4D]/45 to-transparent"></div>
@@ -5348,11 +5331,11 @@ const downloadTicketPdf = async () => {
                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6, delay: 0.45 }} className="mt-9">
                   <div className="flex items-center justify-between text-xs font-bold tracking-wide mb-2">
                     <span className="flex items-center gap-1.5 text-white">
-                      <span className="w-2 h-2 rounded-full bg-teal-400 shadow-[0_0_10px_2px_rgba(45,212,191,0.9)]"></span> Lucknow
+                      <span className="w-2 h-2 rounded-full bg-teal-400 shadow-[0_0_10px_2px_rgba(45,212,191,0.9)]"></span> {L("Lucknow")}
                     </span>
-                    <span className="text-amber-300">341 km • Eastbound</span>
+                    <span className="text-amber-300">{L("341 km • Eastbound")}</span>
                     <span className="flex items-center gap-1.5 text-white">
-                      Ghazipur <span className="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_10px_2px_rgba(251,191,36,0.9)]"></span>
+                      {L("Ghazipur")} <span className="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_10px_2px_rgba(251,191,36,0.9)]"></span>
                     </span>
                   </div>
                   <div className="route-track">
@@ -5400,14 +5383,14 @@ const downloadTicketPdf = async () => {
                     className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
                   >
                     {AUTHORIZED_STOPS.map((stop) => (
-                      <option key={"from-" + stop.id} value={stop.id}>{shortStopName(stop.name)}</option>
+                      <option key={"from-" + stop.id} value={stop.id}>{L(shortStopName(stop.name))}</option>
                     ))}
                   </select>
                   <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                 </div>
                 <button
                   type="button"
-                  aria-label="Swap from and to"
+                  aria-label={L("Swap from and to")}
                   onClick={() => setSearchQuery((prev) => ({ ...prev, fromStopId: prev.toStopId, toStopId: prev.fromStopId }))}
                   className="absolute z-10 left-1/2 lg:left-[27%] top-[52px] lg:top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white border border-slate-300 shadow text-brand-teal hover:rotate-180 transition-transform duration-300"
                 >
@@ -5421,7 +5404,7 @@ const downloadTicketPdf = async () => {
                     className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
                   >
                     {AUTHORIZED_STOPS.map((stop) => (
-                      <option key={"to-" + stop.id} value={stop.id}>{shortStopName(stop.name)}</option>
+                      <option key={"to-" + stop.id} value={stop.id}>{L(shortStopName(stop.name))}</option>
                     ))}
                   </select>
                   <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -5430,8 +5413,8 @@ const downloadTicketPdf = async () => {
                   <label className="block text-xs text-slate-500">{t("search.date")} <i className="fa-solid fa-chevron-down text-[10px] text-brand-teal"></i></label>
                   <div className="text-brand-navy leading-tight">
                     <span className="text-2xl sm:text-3xl font-extrabold">{Number((searchQuery.date || "").split("-")[2] || 0)}</span>
-                    <span className="text-base font-bold ml-1">{QUICK_DATE_MONTHS[Number((searchQuery.date || "").split("-")[1]) - 1] || ""}&apos;{String((searchQuery.date || "").slice(2, 4))}</span>
-                    <span className="block text-xs text-slate-500">{searchQuery.date ? new Date(searchQuery.date + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long" }) : ""}</span>
+                    <span className="text-base font-bold ml-1">{(language === "HI" ? QUICK_DATE_MONTHS_HI : QUICK_DATE_MONTHS)[Number((searchQuery.date || "").split("-")[1]) - 1] || ""}&apos;{String((searchQuery.date || "").slice(2, 4))}</span>
+                    <span className="block text-xs text-slate-500">{searchQuery.date ? new Date(searchQuery.date + "T00:00:00").toLocaleDateString(language === "HI" ? "hi-IN" : "en-IN", { weekday: "long" }) : ""}</span>
                   </div>
                   <input
                     type="date"
@@ -5491,14 +5474,14 @@ const downloadTicketPdf = async () => {
                 <div className="mt-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center space-x-2">
                   <i className="fa-solid fa-triangle-exclamation text-rose-600 text-sm"></i>
                   <span>
-                    {shortStopName(fromStop.name)} to {shortStopName(toStop.name)} is not on this route — vehicles run from Lucknow towards Ghazipur. Try swapping From/To.
+                    {L("{0} to {1} is not on this route — vehicles run from Lucknow towards Ghazipur. Try swapping From/To.", L(shortStopName(fromStop.name)), L(shortStopName(toStop.name)))}
                   </span>
                   <button
                     type="button"
                     onClick={() => setSearchQuery((prev) => ({ ...prev, fromStopId: prev.toStopId, toStopId: prev.fromStopId }))}
                     className="ml-auto shrink-0 font-bold underline"
                   >
-                    Swap
+                    {L("Swap")}
                   </button>
                 </div>
               )}
@@ -5521,7 +5504,7 @@ const downloadTicketPdf = async () => {
                 </div>
                 <div className="text-slate-400">
                   {t("search.distance")}{" "}
-                  <strong>{Math.abs(toStop.km - fromStop.km)} km</strong>{" "}
+                  <strong>{Math.abs(toStop.km - fromStop.km)} {L("km")}</strong>{" "}
                   {t("search.kmApprox")}
                 </div>
               </div>
@@ -5532,9 +5515,9 @@ const downloadTicketPdf = async () => {
               <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2">
                 <div>
                   <h3 className="text-lg sm:text-xl font-black text-brand-navy">
-                    {t("results.title")} {shortStopName(fromStop.name)}{" "}
+                    {t("results.title")} {L(shortStopName(fromStop.name))}{" "}
                     <i className="fa-solid fa-arrow-right-long text-brand-teal mx-1 text-sm"></i>{" "}
-                    {shortStopName(toStop.name)}
+                    {L(shortStopName(toStop.name))}
                   </h3>
                   <p className="text-xs text-slate-500">
                     {filteredSearchResults.length} {t("results.subA")}{" "}
@@ -5583,7 +5566,7 @@ const downloadTicketPdf = async () => {
                   onClick={() => setResultWomenOnly((v) => !v)}
                   className={`text-xs font-bold px-3 py-1.5 rounded-full border ${resultWomenOnly ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF]"}`}
                 >
-                  <i className="fa-solid fa-person-dress mr-1"></i> Women-only rides
+                  <i className="fa-solid fa-person-dress mr-1"></i> {L("Women-only rides")}
                 </button>
                 {["ALL", "MORNING", "AFTERNOON", "EVENING"].map((slot) => (
                   <button
@@ -5688,18 +5671,18 @@ const downloadTicketPdf = async () => {
                     >
                       {/* Photo thumbnail */}
                       <div className="shrink-0 -mx-5 -mt-5 sm:-mx-6 sm:-mt-6 md:mx-0 md:mt-0 mb-1 md:mb-0 md:self-stretch">
-                        <img src="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=600&q=70" alt="Car on the expressway" loading="lazy" className="w-full md:w-44 h-36 md:h-full object-cover md:rounded-xl" />
+                        <img src="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=600&q=70" alt={L("Car on the expressway")} loading="lazy" className="w-full md:w-44 h-36 md:h-full object-cover md:rounded-xl" />
                       </div>
                       {/* Left Column: Operator & Timing */}
                       <div className="space-y-3 flex-1">
                         <div className="flex items-center space-x-3">
                           <span className="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-teal-50 text-brand-teal border border-teal-200">
-                            {trip.vehicle.category}
+                            {L(trip.vehicle.category)}
                           </span>
                           {trip.womenOnly && (
                             <span className="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-pink-50 text-pink-700 border border-pink-200">
                               <i className="fa-solid fa-person-dress mr-1"></i>
-                              Women-only
+                              {L("Women-only")}
                             </span>
                           )}
                           {(trip.vehicle?.comfortTags || []).map((tag) => (
@@ -5707,12 +5690,12 @@ const downloadTicketPdf = async () => {
                               key={tag}
                               className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200"
                             >
-                              {tag}
+                              {L(tag)}
                             </span>
                           ))}
                           <span className="text-xs font-semibold text-slate-500 flex items-center">
                             <i className="fa-solid fa-star text-amber-400 mr-1"></i>{" "}
-                            {trip.vehicle?.rating ? trip.vehicle.rating : "New"}
+                            {trip.vehicle?.rating ? trip.vehicle.rating : L("New")}
                           </span>
                           <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-mono">
                             {trip.regNo}
@@ -5721,7 +5704,7 @@ const downloadTicketPdf = async () => {
 
                         <div>
                           <h4 className="text-lg font-extrabold text-brand-navy flex items-center">
-                            <button type="button" onClick={() => setPublicOperator(trip)} className="hover:text-[#008CFF] hover:underline text-left" title="View operator profile">
+                            <button type="button" onClick={() => setPublicOperator(trip)} className="hover:text-[#008CFF] hover:underline text-left" title={L("View operator profile")}>
                               {trip.operatorName}
                             </button>
                           </h4>
@@ -5730,14 +5713,14 @@ const downloadTicketPdf = async () => {
                           </p>
                           {trip.couponCode && (
                             <span className="inline-block mt-1 text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
-                              Coupon {trip.couponCode}: ₹{trip.couponDiscount || 0} off
+                              {L("Coupon")} {trip.couponCode}: ₹{trip.couponDiscount || 0} {L("off")}
                             </span>
                           )}
                           <button type="button" className="block mt-1 text-xs font-bold text-[#008CFF] hover:underline" onClick={async () => {
-                            try { await updateDoc(doc(db, "trips", trip.id), { waitlistCount: (trip.waitlistCount || 0) + 1 }); showToast("Added to waitlist. Operator will see demand.", "success"); }
-                            catch { showToast("Please sign in to join waitlist.", "info"); }
+                            try { await updateDoc(doc(db, "trips", trip.id), { waitlistCount: (trip.waitlistCount || 0) + 1 }); showToast(L("Added to waitlist. Operator will see demand."), "success"); }
+                            catch { showToast(L("Please sign in to join waitlist."), "info"); }
                           }}>
-                            Join waitlist{trip.waitlistCount ? ` (${trip.waitlistCount} waiting)` : ""}
+                            {L("Join waitlist")}{trip.waitlistCount ? L(" ({0} waiting)", trip.waitlistCount) : ""}
                           </button>
                         </div>
 
@@ -5753,7 +5736,7 @@ const downloadTicketPdf = async () => {
                           </div>
                           <div className="flex-1 max-w-[120px] flex flex-col items-center">
                             <div className="text-xs text-slate-400 font-semibold mb-1">
-                              {Math.abs(toStop.km - fromStop.km)} km
+                              {Math.abs(toStop.km - fromStop.km)} {L("km")}
                             </div>
                             <div className="w-full bg-slate-200 h-1 rounded-full relative">
                               <div className="absolute top-1/2 left-0 right-0 h-0.5 bg-brand-teal -translate-y-1/2"></div>
@@ -5761,7 +5744,7 @@ const downloadTicketPdf = async () => {
                               <div className="w-2 h-2 rounded-full bg-brand-navy absolute right-0 top-1/2 -translate-y-1/2"></div>
                             </div>
                             <div className="text-xs text-teal-700 font-bold mt-1">
-                              Express Service
+                              {L("Express Service")}
                             </div>
                           </div>
                           <div>
@@ -5810,7 +5793,7 @@ const downloadTicketPdf = async () => {
                             {t("results.payAdvance")} ₹{trip.groupAdvance} {t("results.advanceNow")}
                           </div>
                           <div className="text-xs text-slate-400">
-                            Balance ₹{trip.groupBalance} {t("results.balance")}
+                            {L("Balance ₹")}{trip.groupBalance} {t("results.balance")}
                           </div>
                         </div>
 
@@ -5841,10 +5824,10 @@ const downloadTicketPdf = async () => {
               </p>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                  { icon: "fa-circle-check", tint: "from-teal-500 to-emerald-500", title: "Verified Operators", text: "Only approved operators with valid permits can list trips." },
-                  { icon: "fa-indian-rupee-sign", tint: "from-amber-500 to-orange-500", title: "₹20 Flat Advance", text: "Pay a tiny advance now; the balance goes to the operator on board." },
-                  { icon: "fa-lock", tint: "from-sky-500 to-indigo-500", title: "Atomic Seat Locking", text: "Your selected seats are locked instantly — no double booking." },
-                  { icon: "fa-triangle-exclamation", tint: "from-rose-500 to-red-500", title: "SOS Emergency Help", text: "One-tap emergency support on every journey, day or night." },
+                  { icon: "fa-circle-check", tint: "from-teal-500 to-emerald-500", title: L("Verified Operators"), text: L("Only approved operators with valid permits can list trips.") },
+                  { icon: "fa-indian-rupee-sign", tint: "from-amber-500 to-orange-500", title: L("₹20 Flat Advance"), text: L("Pay a tiny advance now; the balance goes to the operator on board.") },
+                  { icon: "fa-lock", tint: "from-sky-500 to-indigo-500", title: L("Atomic Seat Locking"), text: L("Your selected seats are locked instantly — no double booking.") },
+                  { icon: "fa-triangle-exclamation", tint: "from-rose-500 to-red-500", title: L("SOS Emergency Help"), text: L("One-tap emergency support on every journey, day or night.") },
                 ].map((f) => (
                   <div key={f.title} className="lift-hover bg-white rounded-2xl border border-slate-200 hover:border-teal-300 p-5 hover:shadow-xl hover:shadow-slate-900/10">
                     <div className="feature-tile bg-[#008CFF]">
@@ -5885,14 +5868,13 @@ const downloadTicketPdf = async () => {
             {!currentUser && (
               <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
                 <span>
-                  <strong>Seat map preview.</strong> Occupied seats are shown
-                  live — sign in to reserve seats for this trip.
+                  <strong>{L("Seat map preview.")}</strong> {L("Occupied seats are shown live — sign in to reserve seats for this trip.")}
                 </span>
                 <button
                   onClick={() => openAuth("login")}
                   className="shrink-0 rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-bold px-4 py-2.5 text-sm"
                 >
-                  Sign in to reserve seats
+                  {L("Sign in to reserve seats")}
                 </button>
               </div>
             )}
@@ -5907,11 +5889,11 @@ const downloadTicketPdf = async () => {
                       {t("seats.title")}
                     </h3>
                     <p className="text-xs text-slate-500">
-                      {selectedTrip.vehicle.model} • Registration:{" "}
+                      {selectedTrip.vehicle.model} {L("• Registration:")}{" "}
                       {selectedTrip.regNo}
                     </p>
                     <p className="text-xs font-semibold text-[#008CFF] mt-1">
-                      Tap seats to select — you can book more than one seat.
+                      {L("Tap seats to select — you can book more than one seat.")}
                     </p>
                   </div>
 
@@ -5939,10 +5921,10 @@ const downloadTicketPdf = async () => {
                 <div className="py-8 max-w-sm mx-auto">
                   <div className="border-4 border-slate-200 rounded-3xl p-4 bg-white relative shadow-xl">
                     <div className="border-b-2 border-dashed border-slate-300 pb-3 mb-6 flex justify-between items-center text-xs text-slate-400 font-bold uppercase">
-                      <span>Front / Windshield</span>
+                      <span>{L("Front / Windshield")}</span>
                       <span className="bg-slate-200 text-slate-700 px-2 py-1 rounded flex items-center">
                         <i className="fa-solid fa-steering-wheel mr-1"></i>{" "}
-                        Driver
+                        {L("Driver")}
                       </span>
                     </div>
                     {(() => {
@@ -5965,14 +5947,14 @@ const downloadTicketPdf = async () => {
                       );
                       const seatLabel = (seatNum) =>
                         seatNum === 1
-                          ? "Front"
+                          ? L("Front")
                           : capacity === 4
                             ? seatNum === 3
-                              ? "Rear middle"
-                              : "Rear window"
+                              ? L("Rear middle")
+                              : L("Rear window")
                             : seatNum === 3 || seatNum === 6
-                              ? "Middle"
-                              : "Window";
+                              ? L("Middle")
+                              : L("Window");
                       const renderSeat = (seatNum) => {
                         const isOccupied = occupiedSeats.includes(seatNum);
                         const isSelected = selectedSeats.includes(seatNum);
@@ -6027,16 +6009,16 @@ const downloadTicketPdf = async () => {
                             <div key={rowIdx}>
                               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
                                 {rowIdx === 0
-                                  ? "Front row"
+                                  ? L("Front row")
                                   : rowIdx === carRows.length - 1
-                                    ? "Rear row"
-                                    : "Middle row"}
+                                    ? L("Rear row")
+                                    : L("Middle row")}
                               </p>
                               {rowIdx === 0 ? (
                                 <div className="grid grid-cols-2 gap-3">
                                   <div className="h-14 rounded-xl bg-slate-100 border border-dashed border-slate-300 text-slate-400 text-xs font-bold flex flex-col items-center justify-center">
                                     <i className="fa-solid fa-steering-wheel mb-0.5"></i>
-                                    Driver
+                                    {L("Driver")}
                                   </div>
                                   {row.map(renderSeat)}
                                 </div>
@@ -6053,7 +6035,7 @@ const downloadTicketPdf = async () => {
                       );
                     })()}
                     <div className="mt-8 pt-3 border-t-2 border-dashed border-slate-300 text-center text-xs text-slate-400 font-bold uppercase tracking-wider">
-                      Rear
+                      {L("Rear")}
                     </div>
                   </div>
                 </div>
@@ -6061,10 +6043,7 @@ const downloadTicketPdf = async () => {
                 <div className="bg-teal-50 border border-teal-200 rounded-xl p-3 text-xs text-teal-800 flex items-start space-x-2">
                   <i className="fa-solid fa-circle-info text-teal-600 mt-0.5"></i>
                   <span>
-                    <strong>Dynamic Expressway Allocation:</strong> A seat shown
-                    as reserved for an overlapping segment might be bookable
-                    from subsequent stops. Our algorithm guarantees no duplicate
-                    boarding.
+                    <strong>{L("Dynamic Expressway Allocation:")}</strong> {L("A seat shown as reserved for an overlapping segment might be bookable from subsequent stops. Our algorithm guarantees no duplicate boarding.")}
                   </span>
                 </div>
               </motion.div>
@@ -6094,7 +6073,7 @@ const downloadTicketPdf = async () => {
                           transition={{ type: "spring", stiffness: 500, damping: 20 }}
                           className="bg-brand-navy text-white text-xs font-bold px-2.5 py-1 rounded-lg"
                         >
-                          Seat #{s}
+                          {L("Seat #")}{s}
                         </motion.span>
                       ))
                     )}
@@ -6120,7 +6099,7 @@ const downloadTicketPdf = async () => {
                         }))
                       }
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-brand-navy focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
-                      placeholder="e.g. Ramesh Kumar"
+                      placeholder={L("e.g. Ramesh Kumar")}
                     />
                   </div>
 
@@ -6158,7 +6137,7 @@ const downloadTicketPdf = async () => {
                           }))
                         }
                         className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-brand-navy focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
-                        placeholder="user@mail.com"
+                        placeholder={L("user@mail.com")}
                       />
                     </div>
                   </div>
@@ -6170,30 +6149,30 @@ const downloadTicketPdf = async () => {
                 <div className="space-y-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">
-                      Luggage
+                      {L("Luggage")}
                     </label>
                     <select
                       value={luggageOption}
                       onChange={(e) => setLuggageOption(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-brand-navy focus:outline-none focus:border-[#008CFF]"
                     >
-                      <option value="NONE">No luggage</option>
-                      <option value="SMALL_BAG">Small bag</option>
-                      <option value="LARGE_BAG">Large bag</option>
-                      <option value="EXTRA">Extra luggage</option>
+                      <option value="NONE">{L("No luggage")}</option>
+                      <option value="SMALL_BAG">{L("Small bag")}</option>
+                      <option value="LARGE_BAG">{L("Large bag")}</option>
+                      <option value="EXTRA">{L("Extra luggage")}</option>
                     </select>
                     <p className="text-[11px] text-slate-400 mt-1">
-                      Sedan/CNG cars have limited boot space — the driver will know in advance.
+                      {L("Sedan/CNG cars have limited boot space — the driver will know in advance.")}
                     </p>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
                     <div className="font-bold text-slate-700">
                       <i className="fa-solid fa-location-dot text-[#008CFF] mr-1.5"></i>
-                      Pickup location pin (optional)
+                      {L("Pickup location pin (optional)")}
                     </div>
                     {pickupPin ? (
                       <p className="text-slate-600">
-                        Pin set: {pickupPin.lat.toFixed(5)},{" "}
+                        {L("Pin set:")} {pickupPin.lat.toFixed(5)},{" "}
                         {pickupPin.lng.toFixed(5)}{" "}
                         <a
                           href={`https://www.google.com/maps?q=${pickupPin.lat},${pickupPin.lng}`}
@@ -6201,14 +6180,14 @@ const downloadTicketPdf = async () => {
                           rel="noreferrer"
                           className="font-bold text-[#008CFF] hover:underline"
                         >
-                          View on map
+                          {L("View on map")}
                         </a>{" "}
                         <button
                           type="button"
                           onClick={() => setPickupPin(null)}
                           className="font-bold text-rose-600 hover:underline"
                         >
-                          Remove
+                          {L("Remove")}
                         </button>
                       </p>
                     ) : (
@@ -6216,7 +6195,7 @@ const downloadTicketPdf = async () => {
                         type="button"
                         onClick={() => {
                           if (!navigator.geolocation) {
-                            showToast("Location is not supported on this device.", "info");
+                            showToast(L("Location is not supported on this device."), "info");
                             return;
                           }
                           navigator.geolocation.getCurrentPosition(
@@ -6227,7 +6206,7 @@ const downloadTicketPdf = async () => {
                               }),
                             () =>
                               showToast(
-                                "Could not get your location. Allow location permission, or board from the fixed stop.",
+                                L("Could not get your location. Allow location permission, or board from the fixed stop."),
                                 "info",
                               ),
                           );
@@ -6235,7 +6214,7 @@ const downloadTicketPdf = async () => {
                         className="rounded-lg bg-white border border-[#008CFF] text-[#008CFF] font-bold px-3 py-2 hover:bg-[#EAF4FF]"
                       >
                         <i className="fa-solid fa-crosshairs mr-1.5"></i>
-                        Use my location
+                        {L("Use my location")}
                       </button>
                     )}
                   </div>
@@ -6252,11 +6231,11 @@ const downloadTicketPdf = async () => {
                       <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600">
                         <span className="font-bold text-slate-700">
                           <i className="fa-solid fa-users text-[#008CFF] mr-1.5"></i>
-                          Co-passengers:{" "}
+                          {L("Co-passengers:")}{" "}
                         </span>
                         {bookedCount > 0
-                          ? `${bookedCount} seat(s) already booked on this segment. For privacy, co-passenger names are shared only after booking.`
-                          : "No other bookings on this segment yet — you could be the first passenger."}
+                          ? L("{0} seat(s) already booked on this segment. For privacy, co-passenger names are shared only after booking.", bookedCount)
+                          : L("No other bookings on this segment yet — you could be the first passenger.")}
                       </div>
                     );
                   })()}
@@ -6375,7 +6354,7 @@ const downloadTicketPdf = async () => {
                     className="btn-sheen w-full py-3 px-4 rounded-xl font-bold text-sm shadow-md transition-colors flex items-center justify-center space-x-2 bg-brand-teal hover:bg-brand-tealDark text-white"
                   >
                     <i className="fa-solid fa-lock"></i>
-                    <span>Sign in to reserve seats</span>
+                    <span>{L("Sign in to reserve seats")}</span>
                   </button>
                 ) : (
                 <motion.button
@@ -6387,11 +6366,9 @@ const downloadTicketPdf = async () => {
                     selectedSeats.length !== searchQuery.passengersCount ||
                     lockingSeats
                   }
-                  className={`btn-sheen w-full py-3 px-4 rounded-xl font-bold text-sm shadow-md transition-colors flex items-center justify-center space-x-2 ${
-                    selectedSeats.length === searchQuery.passengersCount
+                  className={`btn-sheen w-full py-3 px-4 rounded-xl font-bold text-sm shadow-md transition-colors flex items-center justify-center space-x-2 ${selectedSeats.length === searchQuery.passengersCount
                       ? "bg-brand-teal hover:bg-brand-tealDark text-white"
-                      : "bg-slate-200 text-slate-400 cursor-not-allowed"
-                  }`}
+                      : "bg-slate-200 text-slate-400 cursor-not-allowed"}`}
                 >
                   <i className="fa-solid fa-lock"></i>
                   <span>
@@ -6400,7 +6377,7 @@ const downloadTicketPdf = async () => {
                     ) : (
                       <>
                         {t("seats.lockBtn")} ₹{20 * selectedSeats.length}{" "}
-                        Advance
+                        {L("Advance")}
                       </>
                     )}
                   </span>
@@ -6446,26 +6423,26 @@ const downloadTicketPdf = async () => {
               {/* Booking Summary Box */}
               <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 text-xs space-y-2">
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Trip & Vehicle:</span>
+                  <span className="text-slate-500">{L("Trip & Vehicle:")}</span>
                   <span className="font-bold text-slate-800">
                     {selectedTrip.operatorName} ({selectedTrip.regNo})
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Route Segment:</span>
+                  <span className="text-slate-500">{L("Route Segment:")}</span>
                   <span className="font-bold text-slate-800">
                     {fromStop.name.split("(")[0]} → {toStop.name.split("(")[0]}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Selected Seats:</span>
+                  <span className="text-slate-500">{L("Selected Seats:")}</span>
                   <span className="font-bold text-brand-navy">
                     [{selectedSeats.join(", ")}] ({selectedSeats.length}{" "}
-                    passenger{selectedSeats.length > 1 ? "s" : ""})
+                    {L("passenger")}{selectedSeats.length > 1 ? "s" : ""})
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Lead Passenger:</span>
+                  <span className="text-slate-500">{L("Lead Passenger:")}</span>
                   <span className="font-bold text-slate-800">
                     {passengerDetails.fullName} ({passengerDetails.phone})
                   </span>
@@ -6507,11 +6484,9 @@ const downloadTicketPdf = async () => {
                       disabled={method.disabled}
                       onClick={() => setPayMode(method.id)}
                       title={method.disabled ? method.disabledNote : ""}
-                      className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center justify-center space-y-1 transition-all ${
-                        payMode === method.id
+                      className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center justify-center space-y-1 transition-all ${payMode === method.id
                           ? "border-brand-teal bg-teal-50/50 text-brand-teal shadow-sm"
-                          : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                      } ${method.disabled ? "opacity-50 cursor-not-allowed" : ""}`}
+                          : "border-slate-200 text-slate-600 hover:bg-slate-50"} ${method.disabled ? "opacity-50 cursor-not-allowed" : ""}`}
                     >
                       <i className={`${method.icon} text-base mb-1`}></i>
                       <span>{method.label}</span>
@@ -6533,6 +6508,7 @@ const downloadTicketPdf = async () => {
                       upiString={upiPayString}
                       upiId={operatorUpiId}
                       size={180}
+                      L={L}
                     />
                     <div>
                       <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -6557,11 +6533,9 @@ const downloadTicketPdf = async () => {
 
               {/* Payment note: Razorpay (test mode) or offline options */}
               <div
-                className={`p-3 rounded-xl border text-xs flex items-start space-x-2 ${
-                  isRazorpayConfigured()
+                className={`p-3 rounded-xl border text-xs flex items-start space-x-2 ${isRazorpayConfigured()
                     ? "bg-[#EAF4FF] border-[#BFE0FF] text-[#004A94]"
-                    : "bg-slate-50 border-slate-200 text-slate-600"
-                }`}
+                    : "bg-slate-50 border-slate-200 text-slate-600"}`}
               >
                 <i className="fa-solid fa-shield-halved mt-0.5"></i>
                 <span>
@@ -6574,21 +6548,17 @@ const downloadTicketPdf = async () => {
               {/* Operational Policy Disclosures */}
               <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
                 <p className="font-bold">
-                  <i className="fa-solid fa-shield-halved mr-1"></i> Operator
-                  Revenue Escrow Notice:
+                  <i className="fa-solid fa-shield-halved mr-1"></i> {L("Operator Revenue Escrow Notice:")}
                 </p>
                 <p>
-                  The <strong>₹20 advance</strong> per seat is part of your
-                  total journey fare (not an app surcharge) and is credited
-                  directly to <strong>{selectedTrip.operatorName}</strong> upon
-                  boarding validation. The balance of
+                  {L("The")} <strong>{L("₹20 advance")}</strong> {L("per seat is part of your total journey fare (not an app surcharge) and is credited directly to")} <strong>{selectedTrip.operatorName}</strong> {L("upon boarding validation. The balance of")}
                   <strong>
                     {" "}
                     ₹
                     {selectedTrip.farePerPassenger * selectedSeats.length -
                       20 * selectedSeats.length}
                   </strong>{" "}
-                  will be payable on board.
+                  {L("will be payable on board.")}
                 </p>
               </div>
 
@@ -6663,11 +6633,9 @@ const downloadTicketPdf = async () => {
 
                       {/* Top Success Banner */}
                       <div
-                        className={`${
-                          latestBooking.status === "PENDING_VERIFICATION"
+                        className={`${latestBooking.status === "PENDING_VERIFICATION"
                             ? "bg-amber-500"
-                            : "bg-emerald-600"
-                        } text-white p-6 text-center space-y-2`}
+                            : "bg-emerald-600"} text-white p-6 text-center space-y-2`}
                       >
                         <motion.div initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.3 }} className={`w-12 h-12 bg-white ${latestBooking.status === "PENDING_VERIFICATION" ? "text-amber-600" : "text-emerald-600"} rounded-full flex items-center justify-center mx-auto text-xl shadow-md`}>
                           <i className="fa-solid fa-check"></i>
@@ -6696,18 +6664,18 @@ const downloadTicketPdf = async () => {
                         <div className="flex flex-col sm:flex-row items-center justify-between border-b border-slate-200 pb-6 gap-6">
                           <div className="space-y-1 text-center sm:text-left">
                             <span className="text-xs font-bold uppercase tracking-wider bg-teal-50 text-brand-teal px-2 py-0.5 rounded border border-teal-200">
-                              Authorized Expressway Manifest Entry
+                              {L("Authorized Expressway Manifest Entry")}
                             </span>
                             <h4 className="text-xl font-extrabold text-brand-navy">
-                              {selectedTrip?.operatorName || "Awadh Express"}
+                              {selectedTrip?.operatorName || L("Awadh Express")}
                             </h4>
                             <div className="text-xs text-slate-500 font-mono">
-                              Vehicle Reg: {selectedTrip?.regNo}
+                              {L("Vehicle Reg:")} {selectedTrip?.regNo}
                             </div>
                           </div>
 
                           {/* Real QR ticket — encodes booking id, route, seats */}
-                          <TicketQR booking={latestBooking} t={t} />
+                          <TicketQR booking={latestBooking} t={t} L={L} />
                         </div>
 
                         {/* Route Details Box */}
@@ -6790,7 +6758,7 @@ const downloadTicketPdf = async () => {
                               ? t("success.cashNote")
                               : latestBooking.paymentMode === "UPI_MANUAL"
                                 ? `${t("bookings.payUpiUtr")} ${latestBooking.utr}`
-                                : "* Please tender exact cash or direct UPI to the driver upon boarding at the authorized toll hub."}
+                                : L("* Please tender exact cash or direct UPI to the driver upon boarding at the authorized toll hub.")}
                           </p>
                         </div>
 
@@ -6852,6 +6820,7 @@ const downloadTicketPdf = async () => {
             preselectTrip={trackTrip || selectedTrip}
             onBack={() => setCurrentView("HOME")}
             t={t}
+            L={L}
             boardingStopId={
               (bookings.find(
                 (b) =>
@@ -6875,27 +6844,27 @@ const downloadTicketPdf = async () => {
               <div className="flex items-start justify-between">
                 <div>
                   <h3 className="text-xl font-extrabold text-brand-navy">{publicOperator.operatorName}</h3>
-                  <p className="text-xs text-slate-500">Verified operator on ConfirmSeats</p>
+                  <p className="text-xs text-slate-500">{L("Verified operator on ConfirmSeats")}</p>
                 </div>
-                <button type="button" onClick={() => setPublicOperator(null)} className="text-slate-400 hover:text-slate-700 text-lg" aria-label="Close">✕</button>
+                <button type="button" onClick={() => setPublicOperator(null)} className="text-slate-400 hover:text-slate-700 text-lg" aria-label={L("Close")}>✕</button>
               </div>
               <div className="grid grid-cols-3 gap-3 text-center">
                 <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
-                  <div className="font-extrabold text-brand-navy">{avg ? `★ ${avg}` : "New"}</div>
-                  <div className="text-[11px] font-bold text-slate-500">{ratings.length} ratings</div>
+                  <div className="font-extrabold text-brand-navy">{avg ? `★ ${avg}` : L("New")}</div>
+                  <div className="text-[11px] font-bold text-slate-500">{ratings.length} {L("ratings")}</div>
                 </div>
                 <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
                   <div className="font-extrabold text-brand-navy">{opVehicles.length}</div>
-                  <div className="text-[11px] font-bold text-slate-500">Vehicles</div>
+                  <div className="text-[11px] font-bold text-slate-500">{L("Vehicles")}</div>
                 </div>
                 <div className="bg-slate-50 border border-slate-200 rounded-xl py-3">
                   <div className="font-extrabold text-brand-navy">{opTrips.filter((t) => t.status === "COMPLETED").length}</div>
-                  <div className="text-[11px] font-bold text-slate-500">Trips done</div>
+                  <div className="text-[11px] font-bold text-slate-500">{L("Trips done")}</div>
                 </div>
               </div>
               {opVehicles.length > 0 && (
                 <div className="text-sm text-slate-700 space-y-1">
-                  <div className="font-bold text-slate-800">Vehicles</div>
+                  <div className="font-bold text-slate-800">{L("Vehicles")}</div>
                   {opVehicles.map((v) => (
                     <div key={v.id} className="flex justify-between bg-slate-50 rounded-lg px-3 py-2 text-xs">
                       <span className="font-semibold">{v.model || v.category || "Car"}</span>
@@ -6904,7 +6873,7 @@ const downloadTicketPdf = async () => {
                   ))}
                 </div>
               )}
-              <p className="text-xs text-slate-500">Only ₹20 advance online, balance paid to the operator at boarding.</p>
+              <p className="text-xs text-slate-500">{L("Only ₹20 advance online, balance paid to the operator at boarding.")}</p>
             </div>
           </div>
         );
@@ -6917,6 +6886,7 @@ const downloadTicketPdf = async () => {
             currentUser={currentUser}
             onCheckedIn={handleCheckedIn}
             onClose={() => setShowBoardingScanner(false)}
+            L={L}
           />
         )}
 
@@ -6930,29 +6900,25 @@ const downloadTicketPdf = async () => {
                 </div>
                 <div>
                   <p className="text-xs uppercase tracking-widest text-rose-100 font-bold">
-                    ConfirmSeats Emergency Help
+                    {L("ConfirmSeats Emergency Help")}
                   </p>
                   <h1 className="text-2xl sm:text-3xl font-black">
-                    Need urgent help?
+                    {L("Need urgent help?")}
                   </h1>
                 </div>
               </div>
               <p className="text-sm text-rose-50 mt-3">
-                If you are in immediate danger, do not wait for this website.
-                Call India&apos;s emergency number now.
+                {L("If you are in immediate danger, do not wait for this website. Call India's emergency number now.")}
               </p>
               <a
                 href="tel:112"
                 className="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-white text-rose-700 px-6 py-3 font-black shadow"
               >
-                <i className="fa-solid fa-phone"></i> Call 112 — Emergency
+                <i className="fa-solid fa-phone"></i> {L("Call 112 — Emergency")}
               </a>
             </div>
             <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-              <strong>Important:</strong> Sending this form does not call
-              emergency services or guarantee that an admin will see it
-              immediately. For immediate danger, call 112 and move to a safe,
-              public place if possible.
+              <strong>{L("Important:")}</strong> {L("Sending this form does not call emergency services or guarantee that an admin will see it immediately. For immediate danger, call 112 and move to a safe, public place if possible.")}
             </div>
             <form
               onSubmit={handleSosSubmit}
@@ -6960,16 +6926,15 @@ const downloadTicketPdf = async () => {
             >
               <div>
                 <h2 className="text-lg font-extrabold text-brand-navy">
-                  Report a safety incident
+                  {L("Report a safety incident")}
                 </h2>
                 <p className="text-sm text-slate-500 mt-1">
-                  Your report will be saved in this prototype and shown in the
-                  admin dashboard on this same browser.
+                  {L("Your report will be saved in this prototype and shown in the admin dashboard on this same browser.")}
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="text-sm font-bold text-slate-700">
-                  Incident type
+                  {L("Incident type")}
                   <select
                     value={sosForm.type}
                     onChange={(e) =>
@@ -6977,30 +6942,30 @@ const downloadTicketPdf = async () => {
                     }
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 font-normal"
                   >
-                    <option>Safety concern</option>
-                    <option>Medical emergency</option>
-                    <option>Vehicle breakdown</option>
-                    <option>Harassment / threat</option>
-                    <option>Accident</option>
-                    <option>Operator or passenger misconduct</option>
-                    <option>Other</option>
+                    <option value="Safety concern">{L("Safety concern")}</option>
+                    <option value="Medical emergency">{L("Medical emergency")}</option>
+                    <option value="Vehicle breakdown">{L("Vehicle breakdown")}</option>
+                    <option value="Harassment / threat">{L("Harassment / threat")}</option>
+                    <option value="Accident">{L("Accident")}</option>
+                    <option value="Operator or passenger misconduct">{L("Operator or passenger misconduct")}</option>
+                    <option value="Other">{L("Other")}</option>
                   </select>
                 </label>
                 <label className="text-sm font-bold text-slate-700">
-                  Trip / booking ID (optional)
+                  {L("Trip / booking ID (optional)")}
                   <input
                     value={sosForm.tripId}
                     onChange={(e) =>
                       setSosForm((p) => ({ ...p, tripId: e.target.value }))
                     }
                     maxLength={80}
-                    placeholder="e.g. CS-BKG-1234"
+                    placeholder={L("e.g. CS-BKG-1234")}
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 font-normal"
                   />
                 </label>
               </div>
               <label className="block text-sm font-bold text-slate-700">
-                Location or nearby landmark (optional)
+                {L("Location or nearby landmark (optional)")}
                 <div className="flex flex-col sm:flex-row gap-2 mt-1">
                   <input
                     value={sosForm.location}
@@ -7008,7 +6973,7 @@ const downloadTicketPdf = async () => {
                       setSosForm((p) => ({ ...p, location: e.target.value }))
                     }
                     maxLength={180}
-                    placeholder="Enter a landmark or coordinates"
+                    placeholder={L("Enter a landmark or coordinates")}
                     className="flex-1 rounded-xl border border-slate-300 px-3 py-3 font-normal"
                   />
                   <button
@@ -7016,13 +6981,12 @@ const downloadTicketPdf = async () => {
                     onClick={captureSosLocation}
                     className="rounded-xl border border-slate-300 px-4 py-3 font-bold hover:bg-slate-50"
                   >
-                    <i className="fa-solid fa-location-crosshairs mr-2"></i>Use
-                    my location
+                    <i className="fa-solid fa-location-crosshairs mr-2"></i>{L("Use my location")}
                   </button>
                 </div>
               </label>
               <label className="block text-sm font-bold text-slate-700">
-                What happened?
+                {L("What happened?")}
                 <textarea
                   required
                   minLength={8}
@@ -7032,7 +6996,7 @@ const downloadTicketPdf = async () => {
                   onChange={(e) =>
                     setSosForm((p) => ({ ...p, description: e.target.value }))
                   }
-                  placeholder="Describe the issue and what help is needed. Do not include passwords or OTPs."
+                  placeholder={L("Describe the issue and what help is needed. Do not include passwords or OTPs.")}
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 font-normal resize-y"
                 />
               </label>
@@ -7040,8 +7004,7 @@ const downloadTicketPdf = async () => {
                 type="submit"
                 className="w-full rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold py-3"
               >
-                <i className="fa-solid fa-bell mr-2"></i>Send SOS report to
-                admin
+                <i className="fa-solid fa-bell mr-2"></i>{L("Send SOS report to admin")}
               </button>
             </form>
             {/* Persistent submit feedback (11 Dec 2026): stays visible in
@@ -7049,41 +7012,37 @@ const downloadTicketPdf = async () => {
                 after 4 seconds. */}
             {sosStatus && (
               <div
-                className={`rounded-xl border p-4 text-sm ${
-                  sosStatus.type === "success"
+                className={`rounded-xl border p-4 text-sm ${sosStatus.type === "success"
                     ? "border-emerald-300 bg-emerald-50 text-emerald-900"
-                    : "border-rose-300 bg-rose-50 text-rose-900"
-                }`}
+                    : "border-rose-300 bg-rose-50 text-rose-900"}`}
               >
                 <i
-                  className={`mr-2 ${
-                    sosStatus.type === "success"
+                  className={`mr-2 ${sosStatus.type === "success"
                       ? "fa-solid fa-circle-check text-emerald-700"
-                      : "fa-solid fa-circle-exclamation text-rose-700"
-                  }`}
+                      : "fa-solid fa-circle-exclamation text-rose-700"}`}
                 ></i>
                 {sosStatus.text}
               </div>
             )}
             <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-              <h2 className="font-extrabold text-brand-navy">My SOS reports</h2>
+              <h2 className="font-extrabold text-brand-navy">{L("My SOS reports")}</h2>
               {!currentUser ? (
                 <div>
                   <p className="text-sm text-slate-500">
-                    Sign in to view your reports.
+                    {L("Sign in to view your reports.")}
                   </p>
                   <button
                     onClick={() => openAuth("login")}
                     className="mt-3 rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-bold px-4 py-2.5 text-sm"
                   >
-                    Sign in to view your reports
+                    {L("Sign in to view your reports")}
                   </button>
                 </div>
               ) : (
               sosIncidents.filter((item) => item.userId === currentUser.id)
                 .length === 0 ? (
                 <p className="text-sm text-slate-500">
-                  No SOS reports submitted yet.
+                  {L("No SOS reports submitted yet.")}
                 </p>
               ) : (
                 sosIncidents
@@ -7095,22 +7054,22 @@ const downloadTicketPdf = async () => {
                     >
                       <div className="flex flex-wrap justify-between gap-2">
                         <strong>
-                          {item.id} · {item.type}
+                          {item.id} · {L(item.type)}
                         </strong>
                         <span className="text-xs font-bold">
                           {item.status.replace("_", " ")}
                         </span>
                       </div>
                       <p className="text-xs text-slate-500 mt-1">
-                        {new Date(item.createdAt).toLocaleString()}{" "}
-                        {item.tripId ? "· Trip: " + item.tripId : ""}
+                        {new Date(item.createdAt).toLocaleString(language === "HI" ? "hi-IN" : "en-IN")}{" "}
+                        {item.tripId ? L("· Trip: {0}", item.tripId) : ""}
                       </p>
                       <p className="text-sm mt-2 whitespace-pre-wrap">
                         {item.description}
                       </p>
                       {item.location && (
                         <p className="text-xs text-slate-600 mt-1">
-                          Location: {item.location}
+                          {L("Location:")} {item.location}
                         </p>
                       )}
                     </article>
@@ -7119,9 +7078,7 @@ const downloadTicketPdf = async () => {
               )}
             </div>
             <p className="text-xs text-slate-500">
-              SOS reports are saved to the cloud and the admin can review
-              them from any device. There is no automatic alert yet — reports
-              wait in the admin SOS list until reviewed.
+              {L("SOS reports are saved to the cloud and the admin can review them from any device. There is no automatic alert yet — reports wait in the admin SOS list until reviewed.")}
             </p>
           </section>
         )}
@@ -7136,16 +7093,15 @@ const downloadTicketPdf = async () => {
                 </div>
                 <div>
                   <p className="text-xs uppercase tracking-widest text-teal-300 font-bold">
-                    ConfirmSeats Support Center
+                    {L("ConfirmSeats Support Center")}
                   </p>
                   <h1 className="text-2xl sm:text-3xl font-black">
-                    How can we help?
+                    {L("How can we help?")}
                   </h1>
                 </div>
               </div>
               <p className="text-sm text-slate-300 mt-3">
-                Tell us what went wrong. The admin can review your request and
-                reply here.
+                {L("Tell us what went wrong. The admin can review your request and reply here.")}
               </p>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
@@ -7154,11 +7110,11 @@ const downloadTicketPdf = async () => {
                 className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-sm"
               >
                 <h2 className="font-extrabold text-brand-navy text-lg">
-                  Create a support request
+                  {L("Create a support request")}
                 </h2>
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-1">
-                    Problem type
+                    {L("Problem type")}
                   </label>
                   <select
                     value={supportForm.category}
@@ -7170,19 +7126,19 @@ const downloadTicketPdf = async () => {
                     }
                     className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
                   >
-                    <option>Booking problem</option>
-                    <option>Payment problem</option>
-                    <option>Login / account</option>
-                    <option>Operator verification</option>
-                    <option>Vehicle or trip publishing</option>
-                    <option>Trip / passenger issue</option>
-                    <option>Refund request</option>
-                    <option>Other</option>
+                    <option value="Booking problem">{L("Booking problem")}</option>
+                    <option value="Payment problem">{L("Payment problem")}</option>
+                    <option value="Login / account">{L("Login / account")}</option>
+                    <option value="Operator verification">{L("Operator verification")}</option>
+                    <option value="Vehicle or trip publishing">{L("Vehicle or trip publishing")}</option>
+                    <option value="Trip / passenger issue">{L("Trip / passenger issue")}</option>
+                    <option value="Refund request">{L("Refund request")}</option>
+                    <option value="Other">{L("Other")}</option>
                   </select>
                 </div>
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-1">
-                    Priority
+                    {L("Priority")}
                   </label>
                   <select
                     value={supportForm.priority}
@@ -7194,14 +7150,14 @@ const downloadTicketPdf = async () => {
                     }
                     className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
                   >
-                    <option>Normal</option>
-                    <option>High</option>
-                    <option>Urgent</option>
+                    <option value="Normal">{L("Normal")}</option>
+                    <option value="High">{L("High")}</option>
+                    <option value="Urgent">{L("Urgent")}</option>
                   </select>
                 </div>
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-1">
-                    Subject
+                    {L("Subject")}
                   </label>
                   <input
                     value={supportForm.subject}
@@ -7210,13 +7166,13 @@ const downloadTicketPdf = async () => {
                     }
                     maxLength={120}
                     required
-                    placeholder="Briefly describe the issue"
+                    placeholder={L("Briefly describe the issue")}
                     className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
                   />
                 </div>
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-1">
-                    Booking / Trip ID (optional)
+                    {L("Booking / Trip ID (optional)")}
                   </label>
                   <input
                     value={supportForm.bookingId}
@@ -7227,13 +7183,13 @@ const downloadTicketPdf = async () => {
                       }))
                     }
                     maxLength={80}
-                    placeholder="e.g. CS-BKG-1234"
+                    placeholder={L("e.g. CS-BKG-1234")}
                     className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
                   />
                 </div>
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-1">
-                    Describe the problem
+                    {L("Describe the problem")}
                   </label>
                   <textarea
                     value={supportForm.description}
@@ -7247,7 +7203,7 @@ const downloadTicketPdf = async () => {
                     minLength={10}
                     maxLength={2000}
                     rows={5}
-                    placeholder="Include what happened and what you expected."
+                    placeholder={L("Include what happened and what you expected.")}
                     className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm resize-y"
                   />
                 </div>
@@ -7255,34 +7211,32 @@ const downloadTicketPdf = async () => {
                   type="submit"
                   className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-extrabold py-3"
                 >
-                  <i className="fa-solid fa-paper-plane mr-2"></i>Submit request
+                  <i className="fa-solid fa-paper-plane mr-2"></i>{L("Submit request")}
                 </button>
                 <p className="text-xs text-slate-500">
-                  Do not include passwords, OTPs, full Aadhaar numbers or
-                  payment card details.
+                  {L("Do not include passwords, OTPs, full Aadhaar numbers or payment card details.")}
                 </p>
               </form>
               <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-sm">
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="font-extrabold text-brand-navy text-lg">
-                    My support requests
+                    {L("My support requests")}
                   </h2>
                   <span className="text-xs text-slate-500">
                     {
                       supportTickets.filter((t) => t.userId === currentUser.id)
                         .length
                     }{" "}
-                    total
+                    {L("total")}
                   </span>
                 </div>
                 {supportTickets.filter((t) => t.userId === currentUser.id)
                   .length === 0 ? (
                   <div className="text-center py-10 text-slate-500">
                     <i className="fa-regular fa-message text-3xl mb-3"></i>
-                    <p className="font-bold">No support requests yet</p>
+                    <p className="font-bold">{L("No support requests yet")}</p>
                     <p className="text-sm mt-1">
-                      Your submitted requests and admin replies will appear
-                      here.
+                      {L("Your submitted requests and admin replies will appear here.")}
                     </p>
                   </div>
                 ) : (
@@ -7301,7 +7255,7 @@ const downloadTicketPdf = async () => {
                               </p>
                               <p className="text-xs text-slate-500">
                                 {t.id} ·{" "}
-                                {new Date(t.createdAt).toLocaleString()}
+                                {new Date(t.createdAt).toLocaleString(language === "HI" ? "hi-IN" : "en-IN")}
                               </p>
                             </div>
                             <span
@@ -7311,7 +7265,7 @@ const downloadTicketPdf = async () => {
                             </span>
                           </div>
                           <p className="text-xs text-slate-600">
-                            {t.category} · {t.priority} priority
+                            {L(t.category)} · {L("{0} priority", L(t.priority))}
                           </p>
                           <p className="text-sm text-slate-700 whitespace-pre-wrap">
                             {t.description}
@@ -7319,7 +7273,7 @@ const downloadTicketPdf = async () => {
                           {t.adminReply && (
                             <div className="bg-teal-50 border border-teal-100 rounded-lg p-3">
                               <p className="text-xs font-extrabold text-teal-800 mb-1">
-                                Admin response
+                                {L("Admin response")}
                               </p>
                               <p className="text-sm text-teal-900 whitespace-pre-wrap">
                                 {t.adminReply}
@@ -7333,8 +7287,7 @@ const downloadTicketPdf = async () => {
               </div>
             </div>
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
-              Support tickets are saved securely in the cloud — the admin team
-              can review them from any device.
+              {L("Support tickets are saved securely in the cloud — the admin team can review them from any device.")}
             </div>
           </section>
         )}
@@ -7349,7 +7302,7 @@ const downloadTicketPdf = async () => {
                       {profilePhoto || currentUser.profilePhoto ? (
                         <img
                           src={profilePhoto || currentUser.profilePhoto}
-                          alt="Profile photo"
+                          alt={L("Profile photo")}
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -7358,7 +7311,7 @@ const downloadTicketPdf = async () => {
                     </div>
                     <label
                       htmlFor="confirmseat-profile-photo"
-                      title="Upload profile photo"
+                      title={L("Upload profile photo")}
                       className="absolute -bottom-2 -right-2 w-8 h-8 rounded-full bg-brand-teal hover:bg-brand-tealDark border-2 border-white text-white flex items-center justify-center cursor-pointer shadow"
                     >
                       <i className="fa-solid fa-camera text-xs"></i>
@@ -7369,15 +7322,15 @@ const downloadTicketPdf = async () => {
                       accept="image/*"
                       onChange={handleProfilePhotoChange}
                       className="hidden"
-                      aria-label="Upload profile photo"
+                      aria-label={L("Upload profile photo")}
                     />
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs uppercase tracking-widest text-teal-200 font-bold">
-                      Your account
+                      {L("Your account")}
                     </p>
                     <h1 className="text-2xl sm:text-3xl font-extrabold break-words">
-                      {currentUser.fullName || "ConfirmSeats User"}
+                      {currentUser.fullName || L("ConfirmSeats User")}
                     </h1>
                     <p className="text-sm text-slate-200 break-all">
                       {currentUser.email}
@@ -7388,9 +7341,9 @@ const downloadTicketPdf = async () => {
                   type="button"
                   onClick={() => setShowProfileSettings((v) => !v)}
                   aria-label={
-                    showProfileSettings ? "Close settings" : "Open settings"
+                    showProfileSettings ? L("Close settings") : L("Open settings")
                   }
-                  title={showProfileSettings ? "Close settings" : "Settings"}
+                  title={showProfileSettings ? L("Close settings") : L("Settings")}
                   className="w-11 h-11 shrink-0 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 flex items-center justify-center text-xl transition"
                 >
                   <i
@@ -7404,20 +7357,20 @@ const downloadTicketPdf = async () => {
                 <div>
                   <h2 className="text-lg font-extrabold flex items-center gap-2">
                     <i className="fa-solid fa-gear text-brand-teal"></i>{" "}
-                    Settings
+                    {L("Settings")}
                   </h2>
                   <p className="text-sm text-slate-500">
-                    Manage your account preferences.
+                    {L("Manage your account preferences.")}
                   </p>
                 </div>
                 <div className="divide-y divide-slate-100">
                   <label className="flex items-center justify-between gap-4 py-4 cursor-pointer">
                     <span>
                       <span className="block font-bold text-slate-800">
-                        Booking updates
+                        {L("Booking updates")}
                       </span>
                       <span className="block text-xs text-slate-500 mt-1">
-                        Preference for booking-related updates.
+                        {L("Preference for booking-related updates.")}
                       </span>
                     </span>
                     <input
@@ -7432,10 +7385,10 @@ const downloadTicketPdf = async () => {
                   <label className="flex items-center justify-between gap-4 py-4 cursor-pointer">
                     <span>
                       <span className="block font-bold text-slate-800">
-                        Product announcements
+                        {L("Product announcements")}
                       </span>
                       <span className="block text-xs text-slate-500 mt-1">
-                        Preference for new features and announcements.
+                        {L("Preference for new features and announcements.")}
                       </span>
                     </span>
                     <input
@@ -7453,10 +7406,10 @@ const downloadTicketPdf = async () => {
                 </div>
                 <div className="border-t border-slate-100 pt-4">
                   <h3 className="font-bold text-slate-800">
-                    Account &amp; security
+                    {L("Account & security")}
                   </h3>
                   <p className="text-sm text-slate-500 mt-1">
-                    Reset the password for {currentUser.email}.
+                    {L("Reset the password for")} {currentUser.email}.
                   </p>
                   <button
                     type="button"
@@ -7468,8 +7421,8 @@ const downloadTicketPdf = async () => {
                       className={`fa-solid ${settingsResetBusy ? "fa-spinner fa-spin" : "fa-key"} mr-2`}
                     ></i>
                     {settingsResetBusy
-                      ? "Sending email…"
-                      : "Send password reset email"}
+                      ? L("Sending email…")
+                      : L("Send password reset email")}
                   </button>
                 </div>
                 {currentUser?.role === "OPERATOR" && (
@@ -7507,22 +7460,21 @@ const downloadTicketPdf = async () => {
                   </div>
                 )}
                 <p className="text-xs text-slate-400">
-                  Preferences are saved in this browser. These switches do not
-                  send notifications yet.
+                  {L("Preferences are saved in this browser. These switches do not send notifications yet.")}
                 </p>
               </div>
             )}
             <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-sm space-y-5">
               <div>
-                <h2 className="text-lg font-extrabold">Personal information</h2>
+                <h2 className="text-lg font-extrabold">{L("Personal information")}</h2>
                 <p className="text-sm text-slate-500">
-                  Update the details used for your bookings.
+                  {L("Update the details used for your bookings.")}
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                    Full name
+                    {L("Full name")}
                   </label>
                   <input
                     value={profileForm.fullName}
@@ -7538,7 +7490,7 @@ const downloadTicketPdf = async () => {
                 </div>
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                    Phone number
+                    {L("Phone number")}
                   </label>
                   <input
                     type="tel"
@@ -7549,12 +7501,12 @@ const downloadTicketPdf = async () => {
                     className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                     inputMode="numeric"
                     autoComplete="tel-national"
-                    placeholder="Enter phone number"
+                    placeholder={L("Enter phone number")}
                   />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                    Email address
+                    {L("Email address")}
                   </label>
                   <input
                     value={currentUser.email || ""}
@@ -7562,7 +7514,7 @@ const downloadTicketPdf = async () => {
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 text-slate-500 px-4 py-3"
                   />
                   <p className="text-xs text-slate-400 mt-1">
-                    Email is managed by your sign-in account.
+                    {L("Email is managed by your sign-in account.")}
                   </p>
                 </div>
               </div>
@@ -7571,36 +7523,36 @@ const downloadTicketPdf = async () => {
                   onClick={saveProfile}
                   className="rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-extrabold px-5 py-3"
                 >
-                  <i className="fa-solid fa-floppy-disk mr-2"></i>Save changes
+                  <i className="fa-solid fa-floppy-disk mr-2"></i>{L("Save changes")}
                 </button>
                 <button
                   onClick={() => setCurrentView("MY_BOOKINGS")}
                   className="rounded-xl border border-slate-300 hover:bg-slate-50 font-bold px-5 py-3"
                 >
-                  My bookings
+                  {L("My bookings")}
                 </button>
                 <button
                   onClick={handleLogout}
                   className="rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 font-bold px-5 py-3"
                 >
-                  Log out
+                  {L("Log out")}
                 </button>
               </div>
               <div className="border-t border-slate-100 pt-4 space-y-3">
                 {auth.currentUser?.phoneNumber ? (
-                  <p className="text-sm text-slate-500"><i className="fa-solid fa-circle-check text-teal-600 mr-1.5"></i>{auth.currentUser.phoneNumber} is linked to this account.</p>
+                  <p className="text-sm text-slate-500"><i className="fa-solid fa-circle-check text-teal-600 mr-1.5"></i>{auth.currentUser.phoneNumber} {L("is linked to this account.")}</p>
                 ) : linkPhoneOpen ? (
-                  <PhoneLogin linkMode initialPhone={currentUser.phone || ""} onSuccess={() => { setLinkPhoneOpen(false); showToast("Phone number linked. Phone OTP sign-in will now open this account.", "success"); }} />
+                  <PhoneLogin linkMode L={L} initialPhone={currentUser.phone || ""} onSuccess={() => { setLinkPhoneOpen(false); showToast(L("Phone number linked. Phone OTP sign-in will now open this account."), "success"); }} />
                 ) : (
-                  <button type="button" onClick={() => setLinkPhoneOpen(true)} className="rounded-xl border border-slate-300 px-4 py-2.5 font-bold hover:bg-slate-50"><i className="fa-solid fa-phone mr-2"></i>Link phone number</button>
+                  <button type="button" onClick={() => setLinkPhoneOpen(true)} className="rounded-xl border border-slate-300 px-4 py-2.5 font-bold hover:bg-slate-50"><i className="fa-solid fa-phone mr-2"></i>{L("Link phone number")}</button>
                 )}
                 {deleteAccountConfirm ? (
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" disabled={deleteAccountBusy} onClick={handleDeleteAccount} className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white px-4 py-2.5 font-bold">{deleteAccountBusy ? "Deleting…" : "Yes, delete my account"}</button>
-                    <button type="button" onClick={() => setDeleteAccountConfirm(false)} className="rounded-xl border border-slate-300 px-4 py-2.5 font-bold hover:bg-slate-50">Cancel</button>
+                    <button type="button" disabled={deleteAccountBusy} onClick={handleDeleteAccount} className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white px-4 py-2.5 font-bold">{deleteAccountBusy ? L("Deleting…") : L("Yes, delete my account")}</button>
+                    <button type="button" onClick={() => setDeleteAccountConfirm(false)} className="rounded-xl border border-slate-300 px-4 py-2.5 font-bold hover:bg-slate-50">{L("Cancel")}</button>
                   </div>
                 ) : (
-                  <button type="button" onClick={() => setDeleteAccountConfirm(true)} className="block rounded-xl border border-rose-300 text-rose-600 px-4 py-2.5 font-bold hover:bg-rose-50"><i className="fa-solid fa-trash mr-2"></i>Delete my account</button>
+                  <button type="button" onClick={() => setDeleteAccountConfirm(true)} className="block rounded-xl border border-rose-300 text-rose-600 px-4 py-2.5 font-bold hover:bg-rose-50"><i className="fa-solid fa-trash mr-2"></i>{L("Delete my account")}</button>
                 )}
               </div>
             </div>
@@ -7679,18 +7631,16 @@ const downloadTicketPdf = async () => {
                               {bkg.id}
                             </span>
                             <span
-                              className={`text-xs font-bold px-2 py-0.5 rounded uppercase ${
-                                displayStatus === "CONFIRMED"
+                              className={`text-xs font-bold px-2 py-0.5 rounded uppercase ${displayStatus === "CONFIRMED"
                                   ? "bg-emerald-100 text-emerald-800"
                                   : displayStatus === "PENDING_VERIFICATION"
                                     ? "bg-amber-100 text-amber-800"
-                                    : "bg-rose-100 text-rose-800"
-                              }`}
+                                    : "bg-rose-100 text-rose-800"}`}
                             >
                               {displayStatus === "PENDING_VERIFICATION"
-                                ? "Payment Pending"
+                                ? L("Payment Pending")
                                 : displayStatus === "TRIP_CANCELLED"
-                                  ? "Trip cancelled"
+                                  ? L("Trip cancelled")
                                   : displayStatus}
                             </span>
                             {(bkg.seats || []).length ===
@@ -7702,7 +7652,7 @@ const downloadTicketPdf = async () => {
                               )}
                           </div>
                           <div className="text-xs text-slate-400">
-                            Booked on:{" "}{bkg.bookingTime}
+                            {L("Booked on:")}{" "}{bkg.bookingTime}
                           </div>
                         </div>
 
@@ -7716,9 +7666,10 @@ const downloadTicketPdf = async () => {
                             trip={trip}
                             vehicle={vehicle}
                             t={t}
+                            L={L}
                             onMessage={async () => {
                               const msg = window.prompt(
-                                "Message for the driver/operator (your number stays hidden)",
+                                L("Message for the driver/operator (your number stays hidden)"),
                                 bkg.passengerMessage || "",
                               );
                               if (msg === null) return;
@@ -7727,9 +7678,9 @@ const downloadTicketPdf = async () => {
                                   passengerMessage: msg,
                                   updatedAt: serverTimestamp(),
                                 });
-                                showToast("Message sent to the operator.", "success");
+                                showToast(L("Message sent to the operator."), "success");
                               } catch {
-                                showToast("Could not send the message.", "error");
+                                showToast(L("Could not send the message."), "error");
                               }
                             }}
                           />
@@ -7739,8 +7690,8 @@ const downloadTicketPdf = async () => {
                             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
                               <span className="text-amber-900">
                                 {bkg.backupRequested
-                                  ? "Backup car requested. It has been sent to the operator — your refund is shown above."
-                                  : "This trip has been cancelled. Request a backup car, or wait for your refund."}
+                                  ? L("Backup car requested. It has been sent to the operator — your refund is shown above.")
+                                  : L("This trip has been cancelled. Request a backup car, or wait for your refund.")}
                               </span>
                               {!bkg.backupRequested && (
                                 <button
@@ -7751,14 +7702,14 @@ const downloadTicketPdf = async () => {
                                         backupRequested: true,
                                         updatedAt: serverTimestamp(),
                                       });
-                                      showToast("Backup car requested.", "success");
+                                      showToast(L("Backup car requested."), "success");
                                     } catch {
-                                      showToast("Could not send the backup request.", "error");
+                                      showToast(L("Could not send the backup request."), "error");
                                     }
                                   }}
                                   className="rounded-xl bg-[#008CFF] hover:bg-[#0070D1] text-white font-bold px-3 py-2"
                                 >
-                                  Request backup car
+                                  {L("Request backup car")}
                                 </button>
                               )}
                             </div>
@@ -7776,14 +7727,14 @@ const downloadTicketPdf = async () => {
                               }));
                               setCurrentView("HOME");
                               showToast(
-                                "Return route set — pick a date and search.",
+                                L("Return route set — pick a date and search."),
                                 "info",
                               );
                             }}
                             className="rounded-xl bg-white border border-[#008CFF] text-[#008CFF] font-bold px-4 py-2.5 text-xs hover:bg-[#EAF4FF]"
                           >
                             <i className="fa-solid fa-arrow-right-arrow-left mr-1.5"></i>
-                            Book return ride
+                            {L("Book return ride")}
                           </button>
                         )}
                         {bkg.status === "CONFIRMED" &&
@@ -7800,6 +7751,7 @@ const downloadTicketPdf = async () => {
                                 trip={trip}
                                 user={currentUser}
                                 t={t}
+                                L={L}
                                 showToast={showToast}
                               />
                             </div>
@@ -7821,11 +7773,11 @@ const downloadTicketPdf = async () => {
                             </div>
                             <div className="font-bold text-brand-teal text-sm">
                               {(bkg.seats || []).join(", ")} (
-                              {(bkg.seats || []).length} seat
+                              {(bkg.seats || []).length} {L("seat")}
                               {(bkg.seats || []).length > 1 ? "s" : ""})
                             </div>
                             <div className="text-xs text-slate-500">
-                              Passenger: {bkg.passengerName}
+                              {L("Passenger:")} {bkg.passengerName}
                             </div>
                           </div>
                           <div>
@@ -7850,7 +7802,7 @@ const downloadTicketPdf = async () => {
                               {t("bookings.balanceDue")} ₹{bkg.balanceDue}
                               {bkg.operatorReportedCollected && (
                                 <span className="ml-1 text-xs bg-slate-200 px-1.5 py-0.5 rounded text-slate-700">
-                                  Operator Reported
+                                  {L("Operator Reported")}
                                 </span>
                               )}
                             </div>
@@ -7870,7 +7822,7 @@ const downloadTicketPdf = async () => {
                         {bkg.status === "CONFIRMED" && (
                           <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center gap-4">
                             {!tripCancelled && (
-                              <TicketQR booking={bkg} size={120} t={t} />
+                              <TicketQR booking={bkg} size={120} t={t} L={L} />
                             )}
                             <div className="flex flex-col gap-2 w-full sm:w-auto">
                               <button
@@ -7947,7 +7899,7 @@ const downloadTicketPdf = async () => {
                               className="text-brand-teal hover:text-brand-tealDark text-xs font-bold hover:underline flex items-center space-x-1"
                             >
                               <i className="fa-solid fa-calendar-days"></i>
-                              <span>Reschedule</span>
+                              <span>{L("Reschedule")}</span>
                             </button>
                             <button
                               onClick={() => requestCancelBooking(bkg.id)}
@@ -7968,13 +7920,11 @@ const downloadTicketPdf = async () => {
                         {cancelConfirm?.bookingId === bkg.id && (
                           <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-2">
                             <p>
-                              Cancel booking <strong>{bkg.id}</strong>? A
-                              refund of{" "}
+                              {L("Cancel booking")} <strong>{bkg.id}</strong>{L("? A refund of")}{" "}
                               <strong>
                                 ₹{cancelConfirm.refundAmount}
                               </strong>{" "}
-                              will be recorded as per the cancellation
-                              policy. The seats are released immediately.
+                              {L("will be recorded as per the cancellation policy. The seats are released immediately.")}
                             </p>
                             <div className="flex flex-wrap items-center gap-3">
                               <button
@@ -7982,21 +7932,21 @@ const downloadTicketPdf = async () => {
                                 onClick={() => openLegal("refund-policy")}
                                 className="font-bold text-[#008CFF] hover:underline"
                               >
-                                Read refund policy
+                                {L("Read refund policy")}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => executeCancelBooking(bkg.id)}
                                 className="rounded-lg bg-rose-600 text-white font-bold px-3 py-2"
                               >
-                                Confirm cancel
+                                {L("Confirm cancel")}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setCancelConfirm(null)}
                                 className="font-bold text-slate-600 hover:underline"
                               >
-                                Keep booking
+                                {L("Keep booking")}
                               </button>
                             </div>
                           </div>
@@ -8007,6 +7957,7 @@ const downloadTicketPdf = async () => {
                         {rescheduleBooking?.id === bkg.id && (
                           <div className="mt-3 rounded-xl border border-slate-200 bg-white p-4">
                             <RescheduleFlow
+                              L={L}
                               booking={bkg}
                               currentUser={currentUser}
                               trips={trips}
@@ -8029,8 +7980,8 @@ const downloadTicketPdf = async () => {
                                 });
                                 showToast(
                                   result.checkoutPending
-                                    ? "Old booking cancelled. Complete checkout to confirm the new trip."
-                                    : "Trip rescheduled.",
+                                    ? L("Old booking cancelled. Complete checkout to confirm the new trip.")
+                                    : L("Trip rescheduled."),
                                   "success",
                                 );
                               }}
@@ -8049,7 +8000,7 @@ const downloadTicketPdf = async () => {
                                 }}
                                 className="mt-3 w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-extrabold py-3 text-sm"
                               >
-                                Done
+                                {L("Done")}
                               </button>
                             )}
                           </div>
@@ -8099,26 +8050,20 @@ const downloadTicketPdf = async () => {
                   : null;
                 return (
                   <div
-                    className={`rounded-2xl border p-5 shadow-sm flex flex-col md:flex-row md:items-center gap-4 ${
-                      operatorActive
+                    className={`rounded-2xl border p-5 shadow-sm flex flex-col md:flex-row md:items-center gap-4 ${operatorActive
                         ? "bg-emerald-50/70 border-emerald-200"
-                        : "bg-amber-50/70 border-amber-200"
-                    }`}
+                        : "bg-amber-50/70 border-amber-200"}`}
                   >
                     <div className="flex items-start gap-3 flex-1">
                       <div
-                        className={`w-11 h-11 shrink-0 rounded-xl flex items-center justify-center text-white shadow-md ${
-                          operatorActive
+                        className={`w-11 h-11 shrink-0 rounded-xl flex items-center justify-center text-white shadow-md ${operatorActive
                             ? "bg-emerald-600 shadow-emerald-500/30"
-                            : "bg-amber-500 shadow-amber-500/30"
-                        }`}
+                            : "bg-amber-500 shadow-amber-500/30"}`}
                       >
                         <i
-                          className={`fa-solid ${
-                            operatorActive
+                          className={`fa-solid ${operatorActive
                               ? "fa-circle-check"
-                              : "fa-bolt"
-                          } text-lg`}
+                              : "fa-bolt"} text-lg`}
                         ></i>
                       </div>
                       <div>
@@ -8127,11 +8072,9 @@ const downloadTicketPdf = async () => {
                             {t("activation.title")}
                           </h3>
                           <span
-                            className={`text-xs font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${
-                              operatorActive
+                            className={`text-xs font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${operatorActive
                                 ? "bg-emerald-600 text-white"
-                                : "bg-amber-500 text-white"
-                            }`}
+                                : "bg-amber-500 text-white"}`}
                           >
                             {operatorActive
                               ? t("activation.active")
@@ -8250,7 +8193,7 @@ const downloadTicketPdf = async () => {
                         aria-expanded={activationOpen}
                       >
                         <i className="fa-solid fa-qrcode mr-1.5"></i>
-                        Activation QR {activationOpen ? "▴" : "▾"}
+                        {L("Activation QR")} {activationOpen ? "▴" : "▾"}
                       </button>
                     </div>
                     {activationOpen && (pending ? (
@@ -8260,7 +8203,7 @@ const downloadTicketPdf = async () => {
                         </p>
                         <p>
                           {pending.paymentMode === "UPI_MANUAL"
-                            ? `UTR: ${pending.utr || "—"}`
+                            ? L("UTR: {0}", pending.utr || "—")
                             : pending.note || "—"}
                           {" • "}
                           {reqDate(pending.createdAt)}
@@ -8287,11 +8230,9 @@ const downloadTicketPdf = async () => {
                               key={m.id}
                               type="button"
                               onClick={() => setActReqMode(m.id)}
-                              className={`p-3 rounded-xl border text-xs font-bold transition-all ${
-                                actReqMode === m.id
+                              className={`p-3 rounded-xl border text-xs font-bold transition-all ${actReqMode === m.id
                                   ? "border-brand-teal bg-teal-50/50 text-brand-teal shadow-sm"
-                                  : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                              }`}
+                                  : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
                             >
                               {m.label}
                             </button>
@@ -8306,6 +8247,7 @@ const downloadTicketPdf = async () => {
                               upiString={adminUpiPayString}
                               upiId={adminUpiId}
                               size={180}
+                              L={L}
                             />
                             <div>
                               <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -8361,17 +8303,17 @@ const downloadTicketPdf = async () => {
               {/* Operator Stats Cards */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-                  <div className="text-xs text-slate-500">Active Vehicles</div>
+                  <div className="text-xs text-slate-500">{L("Active Vehicles")}</div>
                   <div className="text-2xl font-black text-brand-navy">
                     {vehicles.length}
                   </div>
                   <div className="text-xs text-emerald-600 font-semibold mt-1">
-                    Strict Legal Capacity Checked
+                    {L("Strict Legal Capacity Checked")}
                   </div>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                   <div className="text-xs text-slate-500">
-                    Confirmed Passengers
+                    {L("Confirmed Passengers")}
                   </div>
                   <div className="text-2xl font-black text-brand-teal">
                     {bookings
@@ -8379,12 +8321,12 @@ const downloadTicketPdf = async () => {
                       .reduce((acc, b) => acc + b.groupSize, 0)}
                   </div>
                   <div className="text-xs text-slate-400 mt-1">
-                    Across all expressway segments
+                    {L("Across all expressway segments")}
                   </div>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                   <div className="text-xs text-slate-500">
-                    ₹20 Advance Earned
+                    {L("₹20 Advance Earned")}
                   </div>
                   <div className="text-2xl font-black text-emerald-700">
                     ₹
@@ -8397,12 +8339,12 @@ const downloadTicketPdf = async () => {
                       .reduce((acc, b) => acc + b.advancePaid, 0)}
                   </div>
                   <div className="text-xs text-emerald-600 font-semibold mt-1">
-                    Directly Credited to Operator
+                    {L("Directly Credited to Operator")}
                   </div>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                   <div className="text-xs text-slate-500">
-                    Uncollected Balance
+                    {L("Uncollected Balance")}
                   </div>
                   <div className="text-2xl font-black text-amber-700">
                     ₹
@@ -8415,7 +8357,7 @@ const downloadTicketPdf = async () => {
                       .reduce((acc, b) => acc + b.balanceDue, 0)}
                   </div>
                   <div className="text-xs text-amber-600 font-semibold mt-1">
-                    Payable on Boarding
+                    {L("Payable on Boarding")}
                   </div>
                 </div>
               </div>
@@ -8426,11 +8368,10 @@ const downloadTicketPdf = async () => {
                   <div>
                     <h3 className="text-lg font-bold text-brand-navy">
                       <i className="fa-solid fa-van-shuttle text-brand-teal mr-2"></i>
-                      My Vehicles
+                      {L("My Vehicles")}
                     </h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      Register more than one vehicle under this operator account.
-                      Newly added vehicles remain pending until admin review.
+                      {L("Register more than one vehicle under this operator account. Newly added vehicles remain pending until admin review.")}
                     </p>
                   </div>
                   <button
@@ -8440,7 +8381,7 @@ const downloadTicketPdf = async () => {
                     aria-expanded={vehiclesOpen}
                   >
                     <i className="fa-solid fa-van-shuttle mr-1.5"></i>
-                    My Vehicles {vehiclesOpen ? "▴" : "▾"}
+                    {L("My Vehicles")} {vehiclesOpen ? "▴" : "▾"}
                   </button>
                 </div>
                 {vehiclesOpen && (<>
@@ -8457,7 +8398,7 @@ const downloadTicketPdf = async () => {
                         </div>
                         <div className="text-xs text-slate-500">
                           {v.model || v.category} ·{" "}
-                          {v.approvedCapacity || v.capacity} seats
+                          {v.approvedCapacity || v.capacity} {L("seats")}
                         </div>
                         <span
                           className={
@@ -8489,7 +8430,7 @@ const downloadTicketPdf = async () => {
                   {vehicles.filter((v) => v.operatorId === currentUser?.id)
                     .length === 0 && (
                     <p className="text-sm text-slate-500">
-                      No vehicles are linked to this operator account yet.
+                      {L("No vehicles are linked to this operator account yet.")}
                     </p>
                   )}
                 </div>
@@ -8501,7 +8442,7 @@ const downloadTicketPdf = async () => {
                       capacity = Number(vehicleForm.capacity);
                     if (!isValidReg(vehicleForm.regNo)) {
                       showToast(
-                        "Enter a valid registration number, for example UP 32 CZ 8920.",
+                        L("Enter a valid registration number, for example UP 32 CZ 8920."),
                         "error",
                       );
                       return;
@@ -8512,7 +8453,7 @@ const downloadTicketPdf = async () => {
                       )
                     ) {
                       showToast(
-                        "This registration number is already listed.",
+                        L("This registration number is already listed."),
                         "error",
                       );
                       return;
@@ -8523,7 +8464,7 @@ const downloadTicketPdf = async () => {
                       !vehicleForm.permitNo.trim()
                     ) {
                       showToast(
-                        "Complete the vehicle model, RC owner and permit number.",
+                        L("Complete the vehicle model, RC owner and permit number."),
                         "error",
                       );
                       return;
@@ -8537,7 +8478,7 @@ const downloadTicketPdf = async () => {
                       )
                     ) {
                       showToast(
-                        "Check the manufacture year and seating capacity.",
+                        L("Check the manufacture year and seating capacity."),
                         "error",
                       );
                       return;
@@ -8550,7 +8491,7 @@ const downloadTicketPdf = async () => {
                       ].every(isFutureDate)
                     ) {
                       showToast(
-                        "Permit, fitness and insurance validity dates must be in the future.",
+                        L("Permit, fitness and insurance validity dates must be in the future."),
                         "error",
                       );
                       return;
@@ -8625,7 +8566,7 @@ const downloadTicketPdf = async () => {
                       comfortTags: [],
                     });
                     showToast(
-                      "Vehicle submitted for admin review. It cannot publish trips until approved.",
+                      L("Vehicle submitted for admin review. It cannot publish trips until approved."),
                       "success",
                     );
                     // If the RC was verified in this form, copy the cached
@@ -8677,7 +8618,7 @@ const downloadTicketPdf = async () => {
                   className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 border-t border-slate-100 pt-4"
                 >
                   <label className="text-xs font-bold text-slate-600">
-                    Registration number
+                    {L("Registration number")}
                     <input
                       required
                       value={vehicleForm.regNo}
@@ -8693,7 +8634,7 @@ const downloadTicketPdf = async () => {
                             : { status: "idle", result: null, error: null },
                         );
                       }}
-                      placeholder="UP 32 CZ 8920"
+                      placeholder={L("UP 32 CZ 8920")}
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
                     />
                   </label>
@@ -8741,14 +8682,14 @@ const downloadTicketPdf = async () => {
                         <div className="text-slate-500">
                           {t("rcVerify.checkedBy")}:{" "}
                           {rcVerify.result.provider === "apisathi"
-                            ? "API Sathi"
-                            : "Way2API"}
+                            ? L("API Sathi")
+                            : L("Way2API")}
                           {" · "}
                           {t("rcVerify.verifiedOn")}:{" "}
                           {rcVerify.result.verifiedAt
                             ? new Date(
                                 rcVerify.result.verifiedAt,
-                              ).toLocaleString()
+                              ).toLocaleString(language === "HI" ? "hi-IN" : "en-IN")
                             : "—"}
                         </div>
                         <div className="text-slate-500">
@@ -8769,7 +8710,7 @@ const downloadTicketPdf = async () => {
                     )}
                   </div>
                   <label className="text-xs font-bold text-slate-600">
-                    Vehicle type
+                    {L("Vehicle type")}
                     <select
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
                       value={vehicleForm.category}
@@ -8785,12 +8726,12 @@ const downloadTicketPdf = async () => {
                       }}
                     >
                       {OP_VEHICLE_TYPES.map((v) => (
-                        <option key={v.label}>{v.label}</option>
+                        <option key={v.label} value={v.label}>{L(v.label)}</option>
                       ))}
                     </select>
                   </label>
                   <div className="text-xs font-bold text-slate-600 sm:col-span-2 lg:col-span-3">
-                    Comfort tags
+                    {L("Comfort tags")}
                     <div className="flex flex-wrap gap-2 mt-1.5">
                       {["AC", "Boot space", "CNG", "Music", "No smoking"].map(
                         (tag) => {
@@ -8809,7 +8750,7 @@ const downloadTicketPdf = async () => {
                               }
                               className={`px-3 py-1.5 rounded-full border text-xs font-bold ${active ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF]"}`}
                             >
-                              {tag}
+                              {L(tag)}
                             </button>
                           );
                         },
@@ -8817,7 +8758,7 @@ const downloadTicketPdf = async () => {
                     </div>
                   </div>
                   <label className="text-xs font-bold text-slate-600">
-                    Make / model
+                    {L("Make / model")}
                     <input
                       required
                       value={vehicleForm.model}
@@ -8828,18 +8769,18 @@ const downloadTicketPdf = async () => {
                     />
                   </label>
                   <label className="text-xs font-bold text-slate-600">
-                    Colour (optional — shown on the passenger driver card)
+                    {L("Colour (optional — shown on the passenger driver card)")}
                     <input
                       value={vehicleForm.colour}
                       onChange={(e) =>
                         setVehicleForm((p) => ({ ...p, colour: e.target.value }))
                       }
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                      placeholder="e.g. White"
+                      placeholder={L("e.g. White")}
                     />
                   </label>
                   <label className="text-xs font-bold text-slate-600">
-                    Manufacture year
+                    {L("Manufacture year")}
                     <input
                       required
                       type="number"
@@ -8853,7 +8794,7 @@ const downloadTicketPdf = async () => {
                     />
                   </label>
                   <label className="text-xs font-bold text-slate-600">
-                    Seating capacity
+                    {L("Seating capacity")}
                     <input
                       required
                       type="number"
@@ -8870,7 +8811,7 @@ const downloadTicketPdf = async () => {
                     />
                   </label>
                   <label className="text-xs font-bold text-slate-600">
-                    Registered RC owner
+                    {L("Registered RC owner")}
                     <input
                       required
                       value={vehicleForm.rcOwner}
@@ -8884,7 +8825,7 @@ const downloadTicketPdf = async () => {
                     />
                   </label>
                   <label className="text-xs font-bold text-slate-600">
-                    Permit number
+                    {L("Permit number")}
                     <input
                       required
                       value={vehicleForm.permitNo}
@@ -8898,7 +8839,7 @@ const downloadTicketPdf = async () => {
                     />
                   </label>
                   <label className="text-xs font-bold text-slate-600">
-                    Permit valid until
+                    {L("Permit valid until")}
                     <input
                       required
                       type="date"
@@ -8913,7 +8854,7 @@ const downloadTicketPdf = async () => {
                     />
                   </label>
                   <label className="text-xs font-bold text-slate-600">
-                    Fitness valid until
+                    {L("Fitness valid until")}
                     <input
                       required
                       type="date"
@@ -8928,7 +8869,7 @@ const downloadTicketPdf = async () => {
                     />
                   </label>
                   <label className="text-xs font-bold text-slate-600">
-                    Insurance valid until
+                    {L("Insurance valid until")}
                     <input
                       required
                       type="date"
@@ -8944,16 +8885,13 @@ const downloadTicketPdf = async () => {
                   </label>
                   <div className="sm:col-span-2 lg:col-span-3">
                     <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3 mb-3">
-                      Note: this form records vehicle details and
-                      dates, not the actual RC/permit/fitness/insurance files.
-                      Upload securely to private storage before production.
+                      {L("Note: this form records vehicle details and dates, not the actual RC/permit/fitness/insurance files. Upload securely to private storage before production.")}
                     </p>
                     <button
                       type="submit"
                       className="rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-bold px-5 py-3"
                     >
-                      <i className="fa-solid fa-plus mr-2"></i>Submit additional
-                      vehicle
+                      <i className="fa-solid fa-plus mr-2"></i>{L("Submit additional vehicle")}
                     </button>
                   </div>
                 </form>
@@ -8999,7 +8937,7 @@ const downloadTicketPdf = async () => {
 
                     if (!vehicle) {
                       showToast(
-                        "Your vehicle must be approved by the admin before publishing a trip.",
+                        L("Your vehicle must be approved by the admin before publishing a trip."),
                         "error",
                       );
                       return;
@@ -9007,7 +8945,7 @@ const downloadTicketPdf = async () => {
 
                     if (!from || !to || from.sequence >= to.sequence) {
                       showToast(
-                        "Choose a valid forward route: destination must be after the origin.",
+                        L("Choose a valid forward route: destination must be after the origin."),
                         "error",
                       );
                       return;
@@ -9018,7 +8956,7 @@ const downloadTicketPdf = async () => {
                       new Date(tripForm.date + "T23:59:59") < new Date()
                     ) {
                       showToast(
-                        "Choose today or a future departure date.",
+                        L("Choose today or a future departure date."),
                         "error",
                       );
                       return;
@@ -9037,7 +8975,7 @@ const downloadTicketPdf = async () => {
                     );
                     if (duplicateSchedule) {
                       showToast(
-                        "This vehicle already has a trip for the same route, date and departure time.",
+                        L("This vehicle already has a trip for the same route, date and departure time."),
                         "error",
                       );
                       return;
@@ -9113,7 +9051,7 @@ const downloadTicketPdf = async () => {
                     }));
 
                     showToast(
-                      "Trip published successfully to the shared database.",
+                      L("Trip published successfully to the shared database."),
                       "success",
                     );
                   } catch (error) {
@@ -9121,9 +9059,9 @@ const downloadTicketPdf = async () => {
 
                     showToast(
                       error?.code === "permission-denied"
-                        ? "Permission denied. Check operator approval and Firestore rules."
-                        : error?.message ||
-                            "Could not publish trip. Please try again.",
+                        ? L("Permission denied. Check operator approval and Firestore rules.")
+                        : L(error?.message) ||
+                            L("Could not publish trip. Please try again."),
                       "error",
                     );
                   } finally {
@@ -9139,11 +9077,10 @@ const downloadTicketPdf = async () => {
                       <div>
                         <h3 className="text-lg font-bold text-brand-navy">
                           <i className="fa-solid fa-route text-brand-teal mr-2"></i>
-                          Add Trip / Publish Availability
+                          {L("Add Trip / Publish Availability")}
                         </h3>
                         <p className="text-xs text-slate-500 mt-1">
-                          Publish a schedule for customers. Only admin-approved
-                          vehicles can be listed.
+                          {L("Publish a schedule for customers. Only admin-approved vehicles can be listed.")}
                         </p>
                       </div>
                       <button
@@ -9153,15 +9090,14 @@ const downloadTicketPdf = async () => {
                         aria-expanded={addTripOpen}
                       >
                         <i className="fa-solid fa-plus mr-1.5"></i>
-                        Add Trip {addTripOpen ? "▴" : "▾"}
+                        {L("Add Trip")} {addTripOpen ? "▴" : "▾"}
                       </button>
                     </div>
                     {addTripOpen && (myApprovedVehicles.length === 0 ? (
                       <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900">
-                        <strong>No approved vehicle yet.</strong>
+                        <strong>{L("No approved vehicle yet.")}</strong>
                         <p className="mt-1 text-xs">
-                          Your vehicle becomes approved automatically when the
-                          admin approves your operator request.
+                          {L("Your vehicle becomes approved automatically when the admin approves your operator request.")}
                         </p>
                       </div>
                     ) : (
@@ -9170,7 +9106,7 @@ const downloadTicketPdf = async () => {
                         className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
                       >
                         <label className="text-xs font-bold text-slate-600">
-                          Approved vehicle
+                          {L("Approved vehicle")}
                           <select
                             required
                             className={fieldClass + " mt-1"}
@@ -9189,19 +9125,19 @@ const downloadTicketPdf = async () => {
                             {myApprovedVehicles.map((v) => (
                               <option key={v.id} value={v.id}>
                                 {v.model} · {v.regNo} · {v.approvedCapacity}{" "}
-                                seats
+                                {L("seats")}
                               </option>
                             ))}
                           </select>
                         </label>
                         <label className="text-xs font-bold text-slate-600">
-                          Approved driver
+                          {L("Approved driver")}
                           <select
                             className={fieldClass + " mt-1"}
                             value={tripForm.driverId}
                             onChange={(e) => setTripForm((p) => ({ ...p, driverId: e.target.value }))}
                           >
-                            <option value="">Select approved driver (optional)</option>
+                            <option value="">{L("Select approved driver (optional)")}</option>
                             {approvedDrivers.map((d) => (
                               <option key={approvedDriverKey(d)} value={approvedDriverKey(d)}>
                                 {d.name}{d.phone ? ` · ${d.phone}` : ""}
@@ -9209,11 +9145,11 @@ const downloadTicketPdf = async () => {
                             ))}
                           </select>
                           {approvedDrivers.length === 0 && (
-                            <span className="block mt-1 font-normal text-slate-400">Only identity-approved drivers will appear here. Driver identity approval coming soon.</span>
+                            <span className="block mt-1 font-normal text-slate-400">{L("Only identity-approved drivers will appear here. Driver identity approval coming soon.")}</span>
                           )}
                         </label>
                         <label className="text-xs font-bold text-slate-600">
-                          From
+                          {L("From")}
                           <select
                             className={fieldClass + " mt-1"}
                             value={tripForm.originId}
@@ -9232,7 +9168,7 @@ const downloadTicketPdf = async () => {
                           </select>
                         </label>
                         <label className="text-xs font-bold text-slate-600">
-                          To
+                          {L("To")}
                           <select
                             className={fieldClass + " mt-1"}
                             value={tripForm.destinationId}
@@ -9251,7 +9187,7 @@ const downloadTicketPdf = async () => {
                           </select>
                         </label>
                         <label className="text-xs font-bold text-slate-600">
-                          Departure date
+                          {L("Departure date")}
                           <input
                             required
                             type="date"
@@ -9267,7 +9203,7 @@ const downloadTicketPdf = async () => {
                           />
                         </label>
                         <label className="text-xs font-bold text-slate-600">
-                          Departure time
+                          {L("Departure time")}
                           <input
                             required
                             type="time"
@@ -9282,7 +9218,7 @@ const downloadTicketPdf = async () => {
                           />
                         </label>
                         <label className="text-xs font-bold text-slate-600">
-                          Estimated arrival
+                          {L("Estimated arrival")}
                           <input
                             required
                             type="time"
@@ -9297,7 +9233,7 @@ const downloadTicketPdf = async () => {
                           />
                         </label>
                         <label className="text-xs font-bold text-slate-600">
-                          Fare per km (₹)
+                          {L("Fare per km (₹)")}
                           <input
                             required
                             type="number"
@@ -9314,7 +9250,7 @@ const downloadTicketPdf = async () => {
                           />
                         </label>
                         <label className="text-xs font-bold text-slate-600">
-                          Base fare (₹)
+                          {L("Base fare (₹)")}
                           <input
                             required
                             type="number"
@@ -9331,7 +9267,7 @@ const downloadTicketPdf = async () => {
                           />
                         </label>
                         <label className="text-xs font-bold text-slate-600">
-                          Payment method
+                          {L("Payment method")}
                           <select
                             className={fieldClass + " mt-1"}
                             value={tripForm.acceptedPaymentMethods}
@@ -9342,9 +9278,9 @@ const downloadTicketPdf = async () => {
                               }))
                             }
                           >
-                            <option value="BOTH">App + On board</option>
-                            <option value="APP">App only</option>
-                            <option value="ON_BOARD">On board only</option>
+                            <option value="BOTH">{L("App + On board")}</option>
+                            <option value="APP">{L("App only")}</option>
+                            <option value="ON_BOARD">{L("On board only")}</option>
                           </select>
                         </label>
                         <label className="text-xs font-bold text-slate-600 flex items-center gap-2 pt-6">
@@ -9354,15 +9290,14 @@ const downloadTicketPdf = async () => {
                             checked={tripForm.womenOnly}
                             onChange={(e) => setTripForm((p) => ({ ...p, womenOnly: e.target.checked }))}
                           />
-                          Women-only ride
+                          {L("Women-only ride")}
                         </label>
                         <div className="sm:col-span-2 lg:col-span-3">
                           <button
                             type="submit"
                             className="bg-brand-teal hover:bg-brand-tealDark text-white font-bold rounded-xl px-5 py-3"
                           >
-                            <i className="fa-solid fa-plus mr-2"></i>Publish
-                            Trip
+                            <i className="fa-solid fa-plus mr-2"></i>{L("Publish Trip")}
                           </button>
                         </div>
                       </form>
@@ -9371,10 +9306,10 @@ const downloadTicketPdf = async () => {
                       <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer sm:cursor-default" onClick={() => setMyTripsOpen((v) => !v)}>
                         <h3 className="text-lg font-bold text-brand-navy">
                           <i className="fa-solid fa-route text-brand-teal mr-2"></i>
-                          My Trips
+                          {L("My Trips")}
                         </h3>
                         <button type="button" onClick={(e) => { e.stopPropagation(); setMyTripsOpen((v) => !v); }} className="sm:hidden text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm" aria-expanded={myTripsOpen}>
-                          My Trips {myTripsOpen ? "▴" : "▾"}
+                          {L("My Trips")} {myTripsOpen ? "▴" : "▾"}
                         </button>
                       </div>
                       <div className={myTripsOpen ? "space-y-4" : "hidden sm:block sm:space-y-4"}>
@@ -9423,7 +9358,7 @@ const downloadTicketPdf = async () => {
                                   {title} ({items.length})
                                 </h4>
                                 <button type="button" onClick={(e) => { e.stopPropagation(); setPastTripsOpen((v) => !v); }} className="hidden sm:inline-block text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm" aria-expanded={pastTripsOpen}>
-                                  Past Trips {pastTripsOpen ? "▴" : "▾"}
+                                  {L("Past Trips")} {pastTripsOpen ? "▴" : "▾"}
                                 </button>
                               </div>
                             ) : (
@@ -9433,7 +9368,7 @@ const downloadTicketPdf = async () => {
                             )}
                             <div className={!isPast || pastTripsOpen ? "" : "sm:hidden"}>
                             {items.length === 0 ? (
-                              <p className="text-xs text-slate-500">No {key.toLowerCase()} trips.</p>
+                              <p className="text-xs text-slate-500">{L("No")} {key.toLowerCase()} {L("trips.")}</p>
                             ) : (
                               <div className="space-y-2">
                                 {visibleItems.map((trip, idx) => {
@@ -9451,11 +9386,11 @@ const downloadTicketPdf = async () => {
                                           {AUTHORIZED_STOPS.find((stop) => stop.id === trip.destinationId)?.name.split("(")[0]}
                                         </div>
                                         <div className="text-slate-600">
-                                          {trip.date} · {trip.departureTime} · Arrival: {trip.estimatedArrivalTime || "Not specified"}
+                                          {trip.date} · {trip.departureTime} {L("· Arrival:")} {trip.estimatedArrivalTime || L("Not specified")}
                                         </div>
                                         <div className="text-slate-600">
                                           <i className="fa-solid fa-id-card mr-1 text-slate-400"></i>
-                                          Driver:{" "}
+                                          {L("Driver:")}{" "}
                                           {trip.driverName ? (
                                             <>
                                               <span className="font-bold text-slate-800">{trip.driverName}</span>
@@ -9467,19 +9402,19 @@ const downloadTicketPdf = async () => {
                                               )}
                                             </>
                                           ) : (
-                                            "Not assigned"
+                                            L("Not assigned")
                                           )}
                                         </div>
                                         <div className="text-slate-600">
                                           {awaiting
-                                            ? "Awaiting operator completion confirmation"
+                                            ? L("Awaiting operator completion confirmation")
                                             : trip.status === "IN_PROGRESS"
-                                              ? "In progress"
+                                              ? L("In progress")
                                               : trip.status === "COMPLETED"
-                                                ? "Completed"
+                                                ? L("Completed")
                                                 : trip.status === "EXPIRED"
-                                                  ? "Expired · Never started"
-                                                  : "Scheduled"}
+                                                  ? L("Expired · Never started")
+                                                  : L("Scheduled")}
                                         </div>
                                         {/* v2.5: read-only passenger rating summary */}
                                         {trip.status === "COMPLETED" &&
@@ -9516,55 +9451,55 @@ const downloadTicketPdf = async () => {
                                               acceptedPaymentMethods: trip.acceptedPaymentMethods || "BOTH",
                                               womenOnly: Boolean(trip.womenOnly),
                                             });
-                                            setAddTripOpen(true); showToast("Trip copied — just pick a date and publish.", "success");
+                                            setAddTripOpen(true); showToast(L("Trip copied — just pick a date and publish."), "success");
                                             document.querySelector('input[type="date"]')?.scrollIntoView({ behavior: "smooth" });
                                           }}
                                           className="text-xs font-bold text-[#008CFF] hover:underline"
                                         >
                                           <i className="fa-solid fa-copy mr-1"></i>
-                                          Copy this trip
+                                          {L("Copy this trip")}
                                         </button>
 )}
                                         {trip.status === "SCHEDULED" && (
                                           <span className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:gap-3 sm:w-auto">
                                             <button type="button" className="text-xs font-bold text-amber-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
-                                              const mins = window.prompt("How many minutes late is the car?", String(trip.delayMinutes || 30));
+                                              const mins = window.prompt(L("How many minutes late is the car?"), String(trip.delayMinutes || 30));
                                               if (mins === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { delayMinutes: Math.max(0, Number(mins) || 0) }); showToast("Delay updated.", "success"); }
-                                              catch { showToast("Could not update delay.", "error"); }
-                                            }}>Update delay{trip.delayMinutes ? ` (${trip.delayMinutes} min)` : ""}</button>
+                                              try { await updateDoc(doc(db, "trips", trip.id), { delayMinutes: Math.max(0, Number(mins) || 0) }); showToast(L("Delay updated."), "success"); }
+                                              catch { showToast(L("Could not update delay."), "error"); }
+                                            }}>{L("Update delay")}{trip.delayMinutes ? L(" ({0} min)", trip.delayMinutes) : ""}</button>
                                             <button type="button" className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
-                                              const seats = window.prompt("Which seats to block? Write with commas, e.g. 1,2", (trip.blockedSeats || []).join(","));
+                                              const seats = window.prompt(L("Which seats to block? Write with commas, e.g. 1,2"), (trip.blockedSeats || []).join(","));
                                               if (seats === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { blockedSeats: seats.split(",").map((x) => x.trim()).filter(Boolean) }); showToast("Seats blocked.", "success"); }
-                                              catch { showToast("Could not block seats.", "error"); }
-                                            }}>Block seats{(trip.blockedSeats || []).length ? ` (${trip.blockedSeats.join(",")})` : ""}</button>
+                                              try { await updateDoc(doc(db, "trips", trip.id), { blockedSeats: seats.split(",").map((x) => x.trim()).filter(Boolean) }); showToast(L("Seats blocked."), "success"); }
+                                              catch { showToast(L("Could not block seats."), "error"); }
+                                            }}>{L("Block seats")}{(trip.blockedSeats || []).length ? ` (${trip.blockedSeats.join(",")})` : ""}</button>
                                             <button type="button" className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
-                                              const time = window.prompt("Departure time (HH:MM)", trip.departureTime || "");
+                                              const time = window.prompt(L("Departure time (HH:MM)"), trip.departureTime || "");
                                               if (time === null) return;
-                                              const fare = window.prompt("Base fare (₹)", String(trip.baseFare ?? ""));
+                                              const fare = window.prompt(L("Base fare (₹)"), String(trip.baseFare ?? ""));
                                               if (fare === null) return;
                                               const newFare = Number(fare) || trip.baseFare;
                                               const changes = [];
-                                              if (time && time !== trip.departureTime) changes.push(`Departure time changed to ${time}`);
-                                              if (newFare !== trip.baseFare) changes.push(`Base fare changed to ₹${newFare}`);
+                                              if (time && time !== trip.departureTime) changes.push(L("Departure time changed to {0}", time));
+                                              if (newFare !== trip.baseFare) changes.push(L("Base fare changed to ₹{0}", newFare));
                                               // Time/fare changes are surfaced to passengers
                                               // through trip.lastChange (banner + alerts).
                                               const patch = { departureTime: time, baseFare: newFare };
                                               if (changes.length) {
                                                 patch.lastChange = { type: time && time !== trip.departureTime ? "time" : "fare", message: changes.join(" · "), at: serverTimestamp() };
                                               }
-                                              try { await updateDoc(doc(db, "trips", trip.id), patch); showToast("Trip updated.", "success"); }
-                                              catch { showToast("Could not update trip.", "error"); }
-                                            }}>Edit time / fare</button>
-                                            <span className="text-xs text-slate-500 self-center text-center sm:text-left">Waitlist: {trip.waitlistCount || 0}</span>
+                                              try { await updateDoc(doc(db, "trips", trip.id), patch); showToast(L("Trip updated."), "success"); }
+                                              catch { showToast(L("Could not update trip."), "error"); }
+                                            }}>{L("Edit time / fare")}</button>
+                                            <span className="text-xs text-slate-500 self-center text-center sm:text-left">{L("Waitlist:")} {trip.waitlistCount || 0}</span>
                                             <button type="button" className="col-span-2 sm:col-span-1 text-xs font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
-                                              const reason = window.prompt("Reason for cancelling this trip (passengers will see it)");
+                                              const reason = window.prompt(L("Reason for cancelling this trip (passengers will see it)"));
                                               if (!reason) return;
-                                              if (!window.confirm("Cancel this trip? Booked passengers will be refunded.")) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { status: "CANCELLED", cancelledAt: serverTimestamp(), cancelReason: reason }); showToast("Trip cancelled.", "success"); }
-                                              catch { showToast("Could not cancel trip.", "error"); }
-                                            }}>Cancel trip</button>
+                                              if (!window.confirm(L("Cancel this trip? Booked passengers will be refunded."))) return;
+                                              try { await updateDoc(doc(db, "trips", trip.id), { status: "CANCELLED", cancelledAt: serverTimestamp(), cancelReason: reason }); showToast(L("Trip cancelled."), "success"); }
+                                              catch { showToast(L("Could not cancel trip."), "error"); }
+                                            }}>{L("Cancel trip")}</button>
                                           </span>
                                         )}
                                       </div>
@@ -9577,11 +9512,11 @@ const downloadTicketPdf = async () => {
                                               type="button"
                                               onClick={() => handleStartTrip(trip.id)}
                                               disabled={!eligibility.eligible}
-                                              title={eligibility.eligible ? "Start trip" : eligibility.message}
+                                              title={eligibility.eligible ? L("Start trip") : eligibility.message}
                                               className={`rounded-lg font-bold px-3 py-2 ${eligibility.eligible ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-slate-200 text-slate-500 cursor-not-allowed"}`}
                                             >
                                               <i className="fa-solid fa-play mr-1"></i>
-                                              Start trip
+                                              {L("Start trip")}
                                             </button>
                                             {!eligibility.eligible && (
                                               <span className="text-xs text-slate-500">{eligibility.message}</span>
@@ -9603,32 +9538,32 @@ const downloadTicketPdf = async () => {
                                               }`}
                                               title={
                                                 liveSharingTripId === trip.id
-                                                  ? "Stop sharing your live location"
-                                                  : "Share your live location with passengers on this trip"
+                                                  ? L("Stop sharing your live location")
+                                                  : L("Share your live location with passengers on this trip")
                                               }
                                             >
                                               <i className="fa-solid fa-satellite-dish mr-1"></i>
                                               {liveSharingTripId === trip.id
-                                                ? "Stop live sharing"
-                                                : "Start live sharing"}
+                                                ? L("Stop live sharing")
+                                                : L("Start live sharing")}
                                             </button>
                                             <button
                                               type="button"
                                               onClick={() => handleEndTrip(trip.id)}
                                               className="rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold px-3 py-2"
-                                              title="End trip"
+                                              title={L("End trip")}
                                             >
                                               <i className="fa-solid fa-stop mr-1"></i>
-                                              End trip
+                                              {L("End trip")}
                                             </button>
                                           </div>
                                           {liveSharingTripId === trip.id ? (
                                             <span className="text-xs text-emerald-700 font-bold">
-                                              ● Sharing live — passengers can see the car move
+                                              {L("● Sharing live — passengers can see the car move")}
                                             </span>
                                           ) : (
                                             <span className="text-xs text-slate-500">
-                                              Live sharing uses GPS + internet and drains battery faster
+                                              {L("Live sharing uses GPS + internet and drains battery faster")}
                                             </span>
                                           )}
                                           {liveSharingTripId === trip.id &&
@@ -9646,7 +9581,7 @@ const downloadTicketPdf = async () => {
                                           onClick={() => handleConfirmTripCompleted(trip.id)}
                                           className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-2"
                                         >
-                                          Confirm Trip Completed
+                                          {L("Confirm Trip Completed")}
                                         </button>
                                       )}
                                     </div>
@@ -9659,8 +9594,8 @@ const downloadTicketPdf = async () => {
                                     className="text-xs font-bold text-[#008CFF] hover:underline px-1 py-1"
                                   >
                                     {showAllPastTrips
-                                      ? "Show less"
-                                      : `Show more (${hiddenCount} more)`}
+                                      ? L("Show less")
+                                      : L("Show more ({0} more)", hiddenCount)}
                                   </button>
                                 )}
                               </div>
@@ -9671,14 +9606,14 @@ const downloadTicketPdf = async () => {
                         };
 
                         if (!operatorTrips.length) {
-                          return <p className="text-xs text-slate-500">You have not published any trips yet.</p>;
+                          return <p className="text-xs text-slate-500">{L("You have not published any trips yet.")}</p>;
                         }
 
                         return (
                           <>
-                            {renderSection("Upcoming Trips", upcomingTrips, "Upcoming")}
-                            {renderSection("Active Trips", activeTrips, "Active")}
-                            {renderSection("Past Trips", pastTrips, "Past")}
+                            {renderSection(L("Upcoming Trips"), upcomingTrips, L("Upcoming"))}
+                            {renderSection(L("Active Trips"), activeTrips, L("Active"))}
+                            {renderSection(L("Past Trips"), pastTrips, L("Past"))}
                           </>
                         );
                       })()}
@@ -9708,11 +9643,10 @@ const downloadTicketPdf = async () => {
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer" onClick={() => setManifestOpen((v) => !v)}>
                   <div>
                     <h3 className="text-lg font-bold text-brand-navy">
-                      Live Passenger Manifest & On-Board Check-In
+                      {L("Live Passenger Manifest & On-Board Check-In")}
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Record cash / direct UPI collections for outstanding
-                      balances
+                      {L("Record cash / direct UPI collections for outstanding balances")}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
@@ -9722,24 +9656,24 @@ const downloadTicketPdf = async () => {
                       className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm"
                       aria-expanded={manifestOpen}
                     >
-                      Manifest {manifestOpen ? "▴" : "▾"}
+                      {L("Manifest")} {manifestOpen ? "▴" : "▾"}
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowBoardingScanner(true)}
                       className="text-xs font-bold bg-brand-navy hover:bg-brand-slate text-white px-3 py-2 rounded-lg shadow-sm"
-                      title="Scan a passenger ticket QR to check them in"
+                      title={L("Scan a passenger ticket QR to check them in")}
                     >
                       <i className="fa-solid fa-qrcode mr-1"></i>
-                      Scan ticket
+                      {L("Scan ticket")}
                     </button>
                     <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded font-mono">
-                      {manifestBookings.filter((b) => b.status === "CONFIRMED").length} passengers
+                      {manifestBookings.filter((b) => b.status === "CONFIRMED").length} {L("passengers")}
                     </span>
                     <button
                       type="button"
                       onClick={() => {
-                        const rows = [["Booking","Passenger","Phone","Boarding","Drop","Seats","Advance","Balance"]];
+                        const rows = [[L("Booking"),L("Passenger"),L("Phone"),L("Boarding"),L("Drop"),L("Seats"),L("Advance"),L("Balance")]];
                         manifestBookings.forEach((b) => rows.push([b.id,b.passengerName||"",b.passengerPhone||"",b.originId||"",b.destinationId||"", (b.seats||[]).join(" "), b.advancePaid||0, b.balanceDue||0]));
                         const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n");
                         const a = document.createElement("a");
@@ -9748,7 +9682,7 @@ const downloadTicketPdf = async () => {
                       }}
                       className="text-xs font-bold bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg"
                     >
-                      <i className="fa-solid fa-file-arrow-down mr-1"></i>Excel/CSV
+                      <i className="fa-solid fa-file-arrow-down mr-1"></i>{L("Excel/CSV")}
                     </button>
                     
                   </div>
@@ -9774,7 +9708,7 @@ const downloadTicketPdf = async () => {
                   return (
                     <div className="space-y-3">
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                        {[["Today", sum(1)], ["This week", sum(7)], ["This month", sum(30)], ["Balance pending", pending]].map(([label, val]) => (
+                        {[[L("Today"), sum(1)], [L("This week"), sum(7)], [L("This month"), sum(30)], [L("Balance pending"), pending]].map(([label, val]) => (
                           <div key={label} className="bg-slate-50 border border-slate-200 rounded-xl py-3">
                             <div className="text-base font-extrabold text-brand-navy">₹{val}</div>
                             <div className="text-[11px] font-bold text-slate-500">{label}</div>
@@ -9783,27 +9717,27 @@ const downloadTicketPdf = async () => {
                       </div>
                       <div className="flex flex-wrap gap-2 text-xs">
                         <span className="bg-slate-100 text-slate-700 font-semibold px-2.5 py-1 rounded-full">
-                          Bookings: {confirmed.length} confirmed · {manifestBookings.filter((b) => b.status === "CANCELLED").length} cancelled
+                          {L("Bookings:")} {confirmed.length} {L("confirmed ·")} {manifestBookings.filter((b) => b.status === "CANCELLED").length} {L("cancelled")}
                         </span>
                         <span className="bg-slate-100 text-slate-700 font-semibold px-2.5 py-1 rounded-full">
-                          Cash pending: ₹{confirmed.filter((b) => b.paymentMode === "CASH" && !b.cashCollected).reduce((a, b) => a + (Number(b.balanceDue) || 0), 0)}
+                          {L("Cash pending: ₹")}{confirmed.filter((b) => b.paymentMode === "CASH" && !b.cashCollected).reduce((a, b) => a + (Number(b.balanceDue) || 0), 0)}
                         </span>
                         {vehicles.filter((v) => v.operatorId === currentUser?.id).flatMap((v) =>
-                          [["Permit", v.permitValidUpto], ["Fitness", v.fitnessValidUpto], ["Insurance", v.insuranceValidUpto]]
+                          [[L("Permit"), v.permitValidUpto], [L("Fitness"), v.fitnessValidUpto], [L("Insurance"), v.insuranceValidUpto]]
                             .filter(([, d]) => d && (new Date(d) - new Date()) / 86400000 <= 30)
                             .map(([label, d]) => (
                               <span key={v.id + label} className="bg-rose-50 text-rose-700 font-bold px-2.5 py-1 rounded-full">
-                                {v.regNo} {label} expires {d}
+                                {v.regNo} {label} {L("expires")} {d}
                               </span>
                             )),
                         )}
                       </div>
                       {Object.keys(byStop).length > 0 && (
                         <div className="flex flex-wrap gap-2 text-xs">
-                          <span className="font-bold text-slate-600 py-1">Stop-wise:</span>
+                          <span className="font-bold text-slate-600 py-1">{L("Stop-wise:")}</span>
                           {Object.entries(byStop).map(([stop, v]) => (
                             <span key={stop} className="bg-[#EAF4FF] text-slate-700 font-semibold px-2.5 py-1 rounded-full">
-                              {stop}: {v.board} boarding · {v.drop} dropping
+                              {stop}: {v.board} {L("boarding ·")} {v.drop} {L("dropping")}
                             </span>
                           ))}
                         </div>
@@ -9832,7 +9766,7 @@ const downloadTicketPdf = async () => {
                           </div>
                         </div>
                         <span className="font-bold text-brand-teal text-sm whitespace-nowrap">
-                          Seats {(bkg.seats || []).join(", ")}
+                          {L("Seats")} {(bkg.seats || []).join(", ")}
                         </span>
                       </div>
                       <div className="text-xs text-slate-600">
@@ -9841,7 +9775,7 @@ const downloadTicketPdf = async () => {
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-xs">
                         <span className="text-emerald-700 font-bold">
-                          Advance ₹{bkg.advancePaid}
+                          {L("Advance ₹")}{bkg.advancePaid}
                         </span>
                         {bkg.paymentMode === "CASH" ? (
                           <span className="bg-slate-100 text-slate-700 font-bold px-2 py-0.5 rounded">
@@ -9852,29 +9786,27 @@ const downloadTicketPdf = async () => {
                           </span>
                         ) : bkg.paymentMode === "UPI_MANUAL" ? (
                           <span
-                            className={`font-bold px-2 py-0.5 rounded ${
-                              bkg.status === "PENDING_VERIFICATION"
+                            className={`font-bold px-2 py-0.5 rounded ${bkg.status === "PENDING_VERIFICATION"
                                 ? "bg-amber-100 text-amber-800"
-                                : "bg-emerald-100 text-emerald-800"
-                            }`}
+                                : "bg-emerald-100 text-emerald-800"}`}
                           >
-                            UPI
+                            {L("UPI")}
                             {bkg.status === "PENDING_VERIFICATION"
                               ? ` — ${t("bookings.payUpiUtr")} ${bkg.utr}`
                               : ""}
                           </span>
                         ) : (
                           <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">
-                            Online
+                            {L("Online")}
                           </span>
                         )}
                         {bkg.operatorReportedCollected ? (
                           <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">
-                            Operator Reported (₹{bkg.balanceDue})
+                            {L("Operator Reported (₹")}{bkg.balanceDue})
                           </span>
                         ) : (
                           <span className="bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded">
-                            Pending ₹{bkg.balanceDue}
+                            {L("Pending ₹")}{bkg.balanceDue}
                           </span>
                         )}
                       </div>
@@ -9919,11 +9851,11 @@ const downloadTicketPdf = async () => {
                             }
                             className="bg-brand-navy hover:bg-brand-slate text-white text-xs font-bold px-3 py-2 rounded shadow-sm"
                           >
-                            Mark Collected
+                            {L("Mark Collected")}
                           </button>
                         ) : bkg.status === "CONFIRMED" ? (
                           <span className="text-slate-400 text-xs">
-                            ✓ Settled
+                            {L("✓ Settled")}
                           </span>
                         ) : null}
                         {bkg.luggage && bkg.luggage !== "NONE" && (
@@ -9940,7 +9872,7 @@ const downloadTicketPdf = async () => {
                             className="bg-[#EAF4FF] text-[#008CFF] font-bold px-2 py-1 rounded text-xs"
                           >
                             <i className="fa-solid fa-location-dot mr-1"></i>
-                            Pickup pin
+                            {L("Pickup pin")}
                           </a>
                         )}
                         {bkg.passengerMessage && (
@@ -9951,25 +9883,25 @@ const downloadTicketPdf = async () => {
                         )}
                         {bkg.backupRequested && (
                           <span className="bg-amber-100 text-amber-800 font-bold px-2 py-1 rounded text-xs">
-                            Backup car requested
+                            {L("Backup car requested")}
                           </span>
                         )}
                         {bkg.status === "CONFIRMED" && bkg.operatorId === currentUser?.id && !bkg.noShow ? (
                           <button
                             onClick={async () => {
-                              try { await updateDoc(doc(db, "bookings", bkg.id), { noShow: true, updatedAt: serverTimestamp() }); showToast("Marked no-show, seat is free.", "success"); }
-                              catch { showToast("Could not mark no-show.", "error"); }
+                              try { await updateDoc(doc(db, "bookings", bkg.id), { noShow: true, updatedAt: serverTimestamp() }); showToast(L("Marked no-show, seat is free."), "success"); }
+                              catch { showToast(L("Could not mark no-show."), "error"); }
                             }}
                             className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-600 text-xs font-bold px-3 py-2 rounded shadow-sm"
                           >
-                            No-show
+                            {L("No-show")}
                           </button>
                         ) : bkg.noShow ? (
-                          <span className="bg-slate-200 text-slate-600 font-bold px-2 py-0.5 rounded text-xs">No-show</span>
+                          <span className="bg-slate-200 text-slate-600 font-bold px-2 py-0.5 rounded text-xs">{L("No-show")}</span>
                         ) : null}
                         {bkg.checkedIn && bkg.status === "CONFIRMED" ? (
                           <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded text-xs">
-                            ✓ Checked in
+                            {L("✓ Checked in")}
                           </span>
                         ) : null}
                       </div>
@@ -9981,15 +9913,15 @@ const downloadTicketPdf = async () => {
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-500 uppercase text-xs font-bold border-b border-slate-200">
                       <tr>
-                        <th className="py-2.5 px-3">S.No.</th>
-                        <th className="py-2.5 px-3">Booking ID</th>
-                        <th className="py-2.5 px-3">Passenger</th>
-                        <th className="py-2.5 px-3">Segment (Board → Drop)</th>
-                        <th className="py-2.5 px-3">Seats</th>
-                        <th className="py-2.5 px-3">Advance</th>
+                        <th className="py-2.5 px-3">{L("S.No.")}</th>
+                        <th className="py-2.5 px-3">{L("Booking ID")}</th>
+                        <th className="py-2.5 px-3">{L("Passenger")}</th>
+                        <th className="py-2.5 px-3">{L("Segment (Board → Drop)")}</th>
+                        <th className="py-2.5 px-3">{L("Seats")}</th>
+                        <th className="py-2.5 px-3">{L("Advance")}</th>
                         <th className="py-2.5 px-3">{t("operator.payment")}</th>
-                        <th className="py-2.5 px-3">Balance Status</th>
-                        <th className="py-2.5 px-3 text-right">Action</th>
+                        <th className="py-2.5 px-3">{L("Balance Status")}</th>
+                        <th className="py-2.5 px-3 text-right">{L("Action")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -10029,31 +9961,29 @@ const downloadTicketPdf = async () => {
                               </span>
                             ) : bkg.paymentMode === "UPI_MANUAL" ? (
                               <span
-                                className={`text-xs font-bold px-2 py-0.5 rounded ${
-                                  bkg.status === "PENDING_VERIFICATION"
+                                className={`text-xs font-bold px-2 py-0.5 rounded ${bkg.status === "PENDING_VERIFICATION"
                                     ? "bg-amber-100 text-amber-800"
-                                    : "bg-emerald-100 text-emerald-800"
-                                }`}
+                                    : "bg-emerald-100 text-emerald-800"}`}
                               >
-                                UPI
+                                {L("UPI")}
                                 {bkg.status === "PENDING_VERIFICATION"
                                   ? ` — ${t("bookings.payUpiUtr")} ${bkg.utr}`
                                   : ""}
                               </span>
                             ) : (
                               <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-2 py-0.5 rounded">
-                                Online
+                                {L("Online")}
                               </span>
                             )}
                           </td>
                           <td className="py-3 px-3">
                             {bkg.operatorReportedCollected ? (
                               <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-2 py-0.5 rounded">
-                                Operator Reported (₹{bkg.balanceDue})
+                                {L("Operator Reported (₹")}{bkg.balanceDue})
                               </span>
                             ) : (
                               <span className="bg-amber-100 text-amber-800 text-xs font-bold px-2 py-0.5 rounded">
-                                Pending ₹{bkg.balanceDue}
+                                {L("Pending ₹")}{bkg.balanceDue}
                               </span>
                             )}
                           </td>
@@ -10101,16 +10031,16 @@ const downloadTicketPdf = async () => {
                                   }
                                   className="bg-brand-navy hover:bg-brand-slate text-white text-xs font-bold px-3 py-1.5 rounded shadow-sm"
                                 >
-                                  Mark Collected
+                                  {L("Mark Collected")}
                                 </button>
                               ) : bkg.status === "CONFIRMED" ? (
                                 <span className="text-slate-400 text-xs">
-                                  ✓ Settled
+                                  {L("✓ Settled")}
                                 </span>
                               ) : null}
                               {bkg.checkedIn && bkg.status === "CONFIRMED" ? (
                                 <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded text-xs ml-2">
-                                  ✓ Checked in
+                                  {L("✓ Checked in")}
                                 </span>
                               ) : null}
                             </div>
@@ -10124,9 +10054,7 @@ const downloadTicketPdf = async () => {
                 <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs text-slate-500 flex items-center justify-between">
                   <span>
                     <i className="fa-solid fa-lock mr-1 text-slate-400"></i>{" "}
-                    Automatic Inventory Rule: Operators cannot manually type
-                    available seats. The backend auto-calculates free seats from
-                    confirmed manifests.
+                    {L("Automatic Inventory Rule: Operators cannot manually type available seats. The backend auto-calculates free seats from confirmed manifests.")}
                   </span>
                 </div>
                 </>)}
@@ -10145,27 +10073,27 @@ const downloadTicketPdf = async () => {
             <div className="space-y-6">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
-                  <p className="text-xs text-slate-500">Total bookings</p>
+                  <p className="text-xs text-slate-500">{L("Total bookings")}</p>
                   <p className="text-2xl font-black text-slate-900">
                     {bookings.length}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <p className="text-xs text-slate-500">
-                    Vehicles pending review
+                    {L("Vehicles pending review")}
                   </p>
                   <p className="text-2xl font-black text-amber-700">
                     {vehicles.filter((v) => v.status === "PENDING").length}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
-                  <p className="text-xs text-slate-500">Open SOS incidents</p>
+                  <p className="text-xs text-slate-500">{L("Open SOS incidents")}</p>
                   <p className="text-2xl font-black text-rose-700">
                     {sosIncidents.filter((i) => i.status !== "RESOLVED").length}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
-                  <p className="text-xs text-slate-500">Open support tickets</p>
+                  <p className="text-xs text-slate-500">{L("Open support tickets")}</p>
                   <p className="text-2xl font-black text-teal-700">
                     {
                       supportTickets.filter((t) => t.status !== "RESOLVED")
@@ -10176,11 +10104,10 @@ const downloadTicketPdf = async () => {
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <h3 className="text-lg font-extrabold text-brand-navy">
-                  Operator Access Requests
+                  {L("Operator Access Requests")}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1 mb-4">
-                  Review submitted operator details before approving.
-                  Applications are stored securely in the cloud.
+                  {L("Review submitted operator details before approving. Applications are stored securely in the cloud.")}
                 </p>
                 {(() => {
                   const mergedRequests = [...firestoreOperatorRequests];
@@ -10196,10 +10123,10 @@ const downloadTicketPdf = async () => {
                     </div>
                   );
                   const expiry = (iso) =>
-                    iso ? (isFutureDate(iso) ? iso : iso + " (expired)") : "—";
+                    iso ? (isFutureDate(iso) ? iso : L("{0} (expired)", iso)) : "—";
                   return pending.length === 0 ? (
                     <p className="text-sm text-slate-500">
-                      No pending operator requests.
+                      {L("No pending operator requests.")}
                     </p>
                   ) : (
                     <div className="space-y-4">
@@ -10228,108 +10155,100 @@ const downloadTicketPdf = async () => {
                                 </div>
                               </div>
                               <span className="self-start text-xs font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
-                                PENDING REVIEW
+                                {L("PENDING REVIEW")}
                               </span>
                             </div>
                             {hasFullProfile ? (
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                                 <div className="space-y-1.5">
                                   <div className="font-extrabold text-brand-navy text-xs">
-                                    Identity and licence
+                                    {L("Identity and licence")}
                                   </div>
-                                  {kv("Driving licence", p.licence.number)}
+                                  {kv(L("Driving licence"), p.licence.number)}
                                   {kv(
-                                    "Name on licence",
+                                    L("Name on licence"),
                                     p.licence.nameOnLicence,
                                   )}
-                                  {kv("Class", dl ? dl.id : p.licence.type)}
-                                  {kv("RTO", p.licence.rto)}
+                                  {kv(L("Class"), dl ? dl.id : p.licence.type)}
+                                  {kv(L("RTO"), p.licence.rto)}
                                   {kv(
-                                    "Valid until",
+                                    L("Valid until"),
                                     expiry(p.licence.validUpto),
                                   )}
-                                  {kv("PSV badge", p.licence.psvBadge)}
-                                  {kv("Date of birth", p.identity.dob)}
+                                  {kv(L("PSV badge"), p.licence.psvBadge)}
+                                  {kv(L("Date of birth"), p.identity.dob)}
                                   {kv(
-                                    "Aadhaar",
+                                    L("Aadhaar"),
                                     "XXXX XXXX " +
                                       p.identity.aadhaarLast4 +
                                       (p.identity.aadhaarVerificationMode ===
                                       "DEMO"
-                                        ? " (demo OTP)"
-                                        : " (verified)"),
+                                        ? L(" (demo OTP)")
+                                        : L(" (verified)")),
                                   )}
                                 </div>
                                 <div className="space-y-1.5">
                                   <div className="font-extrabold text-brand-navy text-xs">
-                                    Vehicle
+                                    {L("Vehicle")}
                                   </div>
-                                  {kv("Registration", p.vehicle.regNo)}
-                                  {kv("Type", p.vehicle.category)}
+                                  {kv(L("Registration"), p.vehicle.regNo)}
+                                  {kv(L("Type"), L(p.vehicle.category))}
                                   {kv(
-                                    "Model",
+                                    L("Model"),
                                     p.vehicle.model +
                                       " (" +
                                       p.vehicle.year +
                                       ")",
                                   )}
-                                  {kv("Seats on RC", p.vehicle.capacity)}
-                                  {kv("RC owner", p.vehicle.rcOwner)}
-                                  {kv("Permit", p.vehicle.permitNo)}
+                                  {kv(L("Seats on RC"), p.vehicle.capacity)}
+                                  {kv(L("RC owner"), p.vehicle.rcOwner)}
+                                  {kv(L("Permit"), p.vehicle.permitNo)}
                                   {kv(
-                                    "Permit until",
+                                    L("Permit until"),
                                     expiry(p.vehicle.permitValidUpto),
                                   )}
                                   {kv(
-                                    "Fitness until",
+                                    L("Fitness until"),
                                     expiry(p.vehicle.fitnessValidUpto),
                                   )}
                                   {kv(
-                                    "Insurance until",
+                                    L("Insurance until"),
                                     expiry(p.vehicle.insuranceValidUpto),
                                   )}
                                 </div>
                                 <div className="space-y-1.5">
                                   <div className="font-extrabold text-brand-navy text-xs">
-                                    Documents uploaded
+                                    {L("Documents uploaded")}
                                   </div>
                                   {Object.keys(OP_DOC_LABELS).map((k) =>
                                     kv(
-                                      OP_DOC_LABELS[k],
+                                      L(OP_DOC_LABELS[k]),
                                       p.documents && p.documents[k]
                                         ? p.documents[k].name
-                                        : "Missing",
+                                        : L("Missing"),
                                     ),
                                   )}
                                 </div>
                               </div>
                             ) : p ? (
                               <div className="space-y-1.5 text-xs">
-                                {kv("Business", p.businessName)}
-                                {kv("Name", u.fullName)}
-                                {kv("Email", u.email)}
-                                {kv("Phone", u.phone)}
+                                {kv(L("Business"), p.businessName)}
+                                {kv(L("Name"), u.fullName)}
+                                {kv(L("Email"), u.email)}
+                                {kv(L("Phone"), u.phone)}
                                 {kv(
-                                  "Submitted",
+                                  L("Submitted"),
                                   p.submittedAt
-                                    ? new Date(p.submittedAt).toLocaleString()
+                                    ? new Date(p.submittedAt).toLocaleString(language === "HI" ? "hi-IN" : "en-IN")
                                     : "",
                                 )}
                                 <p className="text-slate-500 pt-1">
-                                  Account-only application: identity and
-                                  vehicle details were not collected at
-                                  signup. The operator adds their vehicle
-                                  (with documents) from the operator portal
-                                  after approval, and the vehicle goes
-                                  through its own approval.
+                                  {L("Account-only application: identity and vehicle details were not collected at signup. The operator adds their vehicle (with documents) from the operator portal after approval, and the vehicle goes through its own approval.")}
                                 </p>
                               </div>
                             ) : (
                               <p className="text-xs text-amber-700">
-                                This request was made before verification was
-                                required. No licence, Aadhaar or vehicle details
-                                were submitted. Reject it and ask the applicant
-                                to apply again.
+                                {L("This request was made before verification was required. No licence, Aadhaar or vehicle details were submitted. Reject it and ask the applicant to apply again.")}
                               </p>
                             )}
                             <div className="flex gap-2">
@@ -10337,13 +10256,13 @@ const downloadTicketPdf = async () => {
                                 onClick={() => handleOperatorDecision(u, true)}
                                 className="rounded-lg bg-brand-teal hover:bg-brand-tealDark text-white font-bold text-xs px-4 py-2.5"
                               >
-                                Approve operator
+                                {L("Approve operator")}
                               </button>
                               <button
                                 onClick={() => handleOperatorDecision(u, false)}
                                 className="rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 font-bold text-xs px-4 py-2.5"
                               >
-                                Reject
+                                {L("Reject")}
                               </button>
                             </div>
                           </div>
@@ -10388,7 +10307,7 @@ const downloadTicketPdf = async () => {
                   </div>
                   {adminPaymentConfig?.adminUpiId && (
                     <p className="text-xs text-slate-600">
-                      Current UPI ID:{" "}
+                      {L("Current UPI ID:")}{" "}
                       <span className="font-mono font-bold">
                         {adminPaymentConfig.adminUpiId}
                       </span>
@@ -10445,7 +10364,7 @@ const downloadTicketPdf = async () => {
                                 </div>
                               </div>
                               <span className="self-start text-xs font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
-                                PENDING REVIEW
+                                {L("PENDING REVIEW")}
                               </span>
                             </div>
                             <div className="grid grid-cols-2 gap-3 text-xs">
@@ -10456,7 +10375,7 @@ const downloadTicketPdf = async () => {
                                 <span className="font-bold text-slate-800 text-right">
                                   {r.paymentMode === "UPI_MANUAL"
                                     ? "UPI"
-                                    : "Cash"}{" "}
+                                    : L("Cash")}{" "}
                                   • ₹{r.amount}
                                 </span>
                               </div>
@@ -10503,18 +10422,17 @@ const downloadTicketPdf = async () => {
               <div className="bg-slate-900 text-white rounded-2xl p-6 shadow-md flex justify-between items-center">
                 <div>
                   <span className="bg-amber-500/20 text-amber-400 font-bold px-2 py-0.5 rounded text-xs uppercase border border-amber-500/30">
-                    Regulatory & Enforcement Console
+                    {L("Regulatory & Enforcement Console")}
                   </span>
                   <h2 className="text-2xl font-black mt-1">
-                    UP State Transport Safety Authority
+                    {L("UP State Transport Safety Authority")}
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Verifying commercial vehicles, permits, and enforcing zero
-                    illegal carriageway pickup points.
+                    {L("Verifying commercial vehicles, permits, and enforcing zero illegal carriageway pickup points.")}
                   </p>
                 </div>
                 <span className="text-xs bg-slate-800 text-slate-300 px-3 py-1 rounded font-mono">
-                  Admin: RTO_LKO_SEC_4
+                  {L("Admin: RTO_LKO_SEC_4")}
                 </span>
               </div>
 
@@ -10523,11 +10441,10 @@ const downloadTicketPdf = async () => {
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer" onClick={() => setManifestOpen((v) => !v)}>
                   <div>
                     <h3 className="text-lg font-bold text-brand-navy">
-                      Vehicle Fleet Document Verification Queue
+                      {L("Vehicle Fleet Document Verification Queue")}
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Only vehicles with verified RC, Fitness, and Permit may be
-                      published.
+                      {L("Only vehicles with verified RC, Fitness, and Permit may be published.")}
                     </p>
                   </div>
                 </div>
@@ -10548,26 +10465,24 @@ const downloadTicketPdf = async () => {
                           </div>
                         </div>
                         <span
-                          className={`text-xs font-bold px-2 py-0.5 rounded uppercase ${
-                            veh.status === "APPROVED"
+                          className={`text-xs font-bold px-2 py-0.5 rounded uppercase ${veh.status === "APPROVED"
                               ? "bg-emerald-100 text-emerald-800"
                               : veh.status === "PENDING"
                                 ? "bg-amber-100 text-amber-800"
-                                : "bg-rose-100 text-rose-800"
-                          }`}
+                                : "bg-rose-100 text-rose-800"}`}
                         >
-                          {veh.status}
+                          {L(veh.status)}
                         </span>
                       </div>
 
                       <div className="text-xs text-slate-500 space-y-1">
                         <div>
-                          Model: <strong>{veh.model}</strong>
+                          {L("Model:")} <strong>{veh.model}</strong>
                         </div>
                         <div>
-                          Legal Approved Seating Capacity:{" "}
+                          {L("Legal Approved Seating Capacity:")}{" "}
                           <strong className="text-brand-navy">
-                            {veh.approvedCapacity} Seats
+                            {veh.approvedCapacity} {L("Seats")}
                           </strong>
                         </div>
                       </div>
@@ -10577,7 +10492,7 @@ const downloadTicketPdf = async () => {
                         const badge = rcVerificationBadge(veh);
                         return (
                           <div className="text-xs text-slate-600">
-                            RC check:{" "}
+                            {L("RC check:")}{" "}
                             <span
                               className={
                                 "inline-block rounded-full px-2 py-1 font-bold " +
@@ -10590,9 +10505,9 @@ const downloadTicketPdf = async () => {
                               <span className="ml-2">
                                 {veh.rcVerification.vehicleClass}
                                 {veh.rcVerification.provider === "apisathi"
-                                  ? " · API Sathi"
+                                  ? L(" · API Sathi")
                                   : veh.rcVerification.provider === "way2api"
-                                    ? " · Way2API"
+                                    ? L(" · Way2API")
                                     : ""}
                               </span>
                             )}
@@ -10603,19 +10518,19 @@ const downloadTicketPdf = async () => {
                       {/* Document Badges */}
                       <div className="pt-2 border-t border-slate-200 grid grid-cols-2 gap-1 text-xs">
                         <span className="text-slate-600">
-                          RC:{" "}
+                          {L("RC:")}{" "}
                           <strong className="text-emerald-700">
                             {veh.documents.rc}
                           </strong>
                         </span>
                         <span className="text-slate-600">
-                          Fitness:{" "}
+                          {L("Fitness:")}{" "}
                           <strong className="text-emerald-700">
                             {veh.documents.fitness}
                           </strong>
                         </span>
                         <span className="text-slate-600">
-                          Permit:{" "}
+                          {L("Permit:")}{" "}
                           <strong
                             className={
                               veh.documents.permit === "VERIFIED"
@@ -10627,7 +10542,7 @@ const downloadTicketPdf = async () => {
                           </strong>
                         </span>
                         <span className="text-slate-600">
-                          Insurance:{" "}
+                          {L("Insurance:")}{" "}
                           <strong className="text-emerald-700">
                             {veh.documents.insurance}
                           </strong>
@@ -10642,7 +10557,7 @@ const downloadTicketPdf = async () => {
                           }
                           className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-1.5 rounded text-xs"
                         >
-                          Approve
+                          {L("Approve")}
                         </button>
                         <button
                           onClick={() =>
@@ -10650,7 +10565,7 @@ const downloadTicketPdf = async () => {
                           }
                           className="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-bold py-1.5 rounded text-xs"
                         >
-                          Reject
+                          {L("Reject")}
                         </button>
                       </div>
                     </div>
@@ -10663,27 +10578,27 @@ const downloadTicketPdf = async () => {
                 <div>
                   <h3 className="text-lg font-extrabold text-brand-navy">
                     <i className="fa-solid fa-ticket text-brand-teal mr-2"></i>
-                    Booking Overview
+                    {L("Booking Overview")}
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Review bookings recorded in the cloud.
+                    {L("Review bookings recorded in the cloud.")}
                   </p>
                 </div>
                 {bookings.length === 0 ? (
                   <p className="text-sm text-slate-500">
-                    No bookings recorded.
+                    {L("No bookings recorded.")}
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs text-left">
                       <thead className="bg-slate-50 text-slate-500">
                         <tr>
-                          <th className="p-2">Booking ID</th>
-                          <th className="p-2">Passenger</th>
-                          <th className="p-2">Trip</th>
-                          <th className="p-2">Seats</th>
-                          <th className="p-2">Fare</th>
-                          <th className="p-2">Status</th>
+                          <th className="p-2">{L("Booking ID")}</th>
+                          <th className="p-2">{L("Passenger")}</th>
+                          <th className="p-2">{L("Trip")}</th>
+                          <th className="p-2">{L("Seats")}</th>
+                          <th className="p-2">{L("Fare")}</th>
+                          <th className="p-2">{L("Status")}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -10701,7 +10616,7 @@ const downloadTicketPdf = async () => {
                               {(b.seats || []).join(", ")}
                             </td>
                             <td className="p-2">₹{b.totalFare}</td>
-                            <td className="p-2">{b.status}</td>
+                            <td className="p-2">{L(b.status)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -10716,21 +10631,20 @@ const downloadTicketPdf = async () => {
                   <div>
                     <h3 className="text-lg font-extrabold text-rose-700">
                       <i className="fa-solid fa-triangle-exclamation mr-2"></i>
-                      SOS &amp; Safety Incidents
+                      {L("SOS & Safety Incidents")}
                     </h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      Review incident reports and update their status. Reports are
-                      saved to the cloud and the admin can review them from any device.
+                      {L("Review incident reports and update their status. Reports are saved to the cloud and the admin can review them from any device.")}
                     </p>
                   </div>
                   <span className="rounded-full bg-rose-50 text-rose-700 px-3 py-1 text-xs font-extrabold">
                     {sosIncidents.filter((i) => i.status !== "RESOLVED").length}{" "}
-                    open
+                    {L("open")}
                   </span>
                 </div>
                 {sosIncidents.length === 0 ? (
                   <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">
-                    No SOS reports yet.
+                    {L("No SOS reports yet.")}
                   </p>
                 ) : (
                   <div className="space-y-3">
@@ -10742,21 +10656,21 @@ const downloadTicketPdf = async () => {
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                           <div>
                             <p className="font-extrabold text-slate-800">
-                              {item.id} · {item.type}
+                              {item.id} · {L(item.type)}
                             </p>
                             <p className="text-xs text-slate-500">
                               {item.userRole} · {item.userName} ·{" "}
                               {item.userPhone || item.userEmail} ·{" "}
-                              {new Date(item.createdAt).toLocaleString()}
+                              {new Date(item.createdAt).toLocaleString(language === "HI" ? "hi-IN" : "en-IN")}
                             </p>
                             {item.tripId && (
                               <p className="text-xs text-slate-600">
-                                Trip/booking: {item.tripId}
+                                {L("Trip/booking:")} {item.tripId}
                               </p>
                             )}
                             {item.location && (
                               <p className="text-xs text-slate-600">
-                                Location: {item.location}
+                                {L("Location:")} {item.location}
                               </p>
                             )}
                           </div>
@@ -10774,7 +10688,7 @@ const downloadTicketPdf = async () => {
                             }
                             className="rounded-lg border border-blue-300 px-3 py-2 text-xs font-bold text-blue-800"
                           >
-                            Mark in progress
+                            {L("Mark in progress")}
                           </button>
                           <button
                             onClick={() =>
@@ -10782,7 +10696,7 @@ const downloadTicketPdf = async () => {
                             }
                             className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"
                           >
-                            Mark resolved
+                            {L("Mark resolved")}
                           </button>
                           {item.userPhone && (
                             <a
@@ -10791,7 +10705,7 @@ const downloadTicketPdf = async () => {
                               }
                               className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700"
                             >
-                              Call reporter
+                              {L("Call reporter")}
                             </a>
                           )}
                         </div>
@@ -10800,8 +10714,7 @@ const downloadTicketPdf = async () => {
                   </div>
                 )}
                 <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
-                  SOS reports are saved securely and shown here for admin
-                  review. In a real emergency, call 112 first.
+                  {L("SOS reports are saved securely and shown here for admin review. In a real emergency, call 112 first.")}
                 </p>
               </div>
 
@@ -10811,11 +10724,10 @@ const downloadTicketPdf = async () => {
                   <div>
                     <h3 className="text-lg font-extrabold text-brand-navy">
                       <i className="fa-solid fa-headset text-brand-teal mr-2"></i>
-                      Passenger &amp; Operator Support
+                      {L("Passenger & Operator Support")}
                     </h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      Review requests, update their status and send a response
-                      to the user.
+                      {L("Review requests, update their status and send a response to the user.")}
                     </p>
                   </div>
                   <select
@@ -10823,10 +10735,10 @@ const downloadTicketPdf = async () => {
                     onChange={(e) => setSupportFilter(e.target.value)}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   >
-                    <option value="ALL">All requests</option>
-                    <option value="OPEN">Open</option>
-                    <option value="IN_PROGRESS">In progress</option>
-                    <option value="RESOLVED">Resolved</option>
+                    <option value="ALL">{L("All requests")}</option>
+                    <option value="OPEN">{L("Open")}</option>
+                    <option value="IN_PROGRESS">{L("In progress")}</option>
+                    <option value="RESOLVED">{L("Resolved")}</option>
                   </select>
                 </div>
                 {supportTickets.filter(
@@ -10835,10 +10747,10 @@ const downloadTicketPdf = async () => {
                   <div className="rounded-xl bg-slate-50 p-8 text-center text-sm text-slate-500">
                     <i className="fa-regular fa-circle-check text-2xl mb-2"></i>
                     <p className="font-bold">
-                      No support requests in this view
+                      {L("No support requests in this view")}
                     </p>
                     <p className="text-xs mt-1">
-                      New passenger and operator requests will appear here.
+                      {L("New passenger and operator requests will appear here.")}
                     </p>
                   </div>
                 ) : (
@@ -10870,12 +10782,12 @@ const downloadTicketPdf = async () => {
                               </div>
                               <p className="text-xs text-slate-500 mt-1">
                                 {t.id} · {t.userName} · {t.userEmail} ·{" "}
-                                {new Date(t.createdAt).toLocaleString()}
+                                {new Date(t.createdAt).toLocaleString(language === "HI" ? "hi-IN" : "en-IN")}
                               </p>
                               <p className="text-xs text-slate-500 mt-1">
-                                {t.category} · {t.priority} priority{" "}
+                                {L(t.category)} · {L("{0} priority", L(t.priority))}{" "}
                                 {t.bookingId
-                                  ? "· Reference: " + t.bookingId
+                                  ? L("· Reference: {0}", t.bookingId)
                                   : ""}
                               </p>
                             </div>
@@ -10886,7 +10798,7 @@ const downloadTicketPdf = async () => {
                           {t.adminReply && (
                             <div className="bg-teal-50 rounded-lg p-3 text-sm">
                               <span className="font-bold text-teal-800">
-                                Previous response:{" "}
+                                {L("Previous response:")}{" "}
                               </span>
                               <span className="text-teal-900 whitespace-pre-wrap">
                                 {t.adminReply}
@@ -10900,7 +10812,7 @@ const downloadTicketPdf = async () => {
                               }
                               className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50"
                             >
-                              Mark open
+                              {L("Mark open")}
                             </button>
                             <button
                               onClick={() =>
@@ -10908,7 +10820,7 @@ const downloadTicketPdf = async () => {
                               }
                               className="rounded-lg border border-blue-300 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-50"
                             >
-                              In progress / Reply
+                              {L("In progress / Reply")}
                             </button>
                             <button
                               onClick={() =>
@@ -10916,7 +10828,7 @@ const downloadTicketPdf = async () => {
                               }
                               className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
                             >
-                              Resolve / Reply
+                              {L("Resolve / Reply")}
                             </button>
                           </div>
                         </article>
@@ -10924,16 +10836,14 @@ const downloadTicketPdf = async () => {
                   </div>
                 )}
                 <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-                  Tickets are saved to the cloud and sync between phones and
-                  browsers. The admin reviews and replies from the support
-                  dashboard.
+                  {L("Tickets are saved to the cloud and sync between phones and browsers. The admin reviews and replies from the support dashboard.")}
                 </p>
               </div>
 
               {/* Audit Log Stream */}
               <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
                 <h3 className="text-base font-bold text-brand-navy">
-                  Platform Concurrency & Security Audit Trail
+                  {L("Platform Concurrency & Security Audit Trail")}
                 </h3>
                 <div className="bg-slate-900 text-slate-200 rounded-xl p-4 font-mono text-xs max-h-60 overflow-y-auto space-y-2">
                   {auditLogs.map((log) => (
@@ -10946,7 +10856,7 @@ const downloadTicketPdf = async () => {
                           [{log.time}]
                         </span>{" "}
                         <span className="text-amber-400 font-semibold">
-                          &lt;{log.role}&gt;
+                          &lt;{L(log.role)}&gt;
                         </span>{" "}
                         <span className="text-slate-300">{log.message}</span>
                       </div>
@@ -10963,13 +10873,10 @@ const downloadTicketPdf = async () => {
           !adminCheckLoading && (
             <div className="max-w-3xl mx-auto my-8 rounded-2xl border border-amber-300 bg-amber-50 p-6 text-amber-950">
               <h2 className="text-lg font-black">
-                Admin access is not enabled for this account
+                {L("Admin access is not enabled for this account")}
               </h2>
               <p className="mt-2 text-sm">
-                Sign in with the configured administrator account. In a
-                production deployment, admin access must be granted using
-                trusted server-side authorization and Firebase security
-                rules—not an email check in browser code.
+                {L("Sign in with the configured administrator account. In a production deployment, admin access must be granted using trusted server-side authorization and Firebase security rules—not an email check in browser code.")}
               </p>
             </div>
           )}
@@ -10981,7 +10888,7 @@ const downloadTicketPdf = async () => {
           <div className="max-w-3xl mx-auto space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5">
               <h2 className="text-2xl font-black text-brand-navy border-b border-slate-200 pb-3">
-                Policies &amp; Legal
+                {L("Policies & Legal")}
               </h2>
 
               <div className="flex flex-wrap gap-2">
@@ -10992,91 +10899,67 @@ const downloadTicketPdf = async () => {
                     onClick={() => setLegalTab(tab.id)}
                     className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${legalTab === tab.id ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF] hover:text-[#008CFF]"}`}
                   >
-                    {tab.label}
+                    {L(tab.label)}
                   </button>
                 ))}
               </div>
 
               {legalTab === "refund-policy" ? (
-                <RefundPolicy onBack={() => setLegalTab("regulations")} />
+                <RefundPolicy onBack={() => setLegalTab("regulations")} L={L} />
               ) : legalTab === "regulations" ? (
                 <>
                   <h3 className="text-lg font-bold text-brand-navy">
-                    Expressway Passenger &amp; Operator Regulations
+                    {L("Expressway Passenger & Operator Regulations")}
                   </h3>
                   <div className="space-y-4 text-xs text-slate-600 leading-relaxed">
                 <div className="p-4 bg-teal-50 border border-teal-200 rounded-xl text-teal-900">
                   <h4 className="font-bold text-sm mb-1">
-                    <i className="fa-solid fa-road mr-1"></i> 1. Lawful Boarding
-                    & De-boarding Locations Only
+                    <i className="fa-solid fa-road mr-1"></i> {L("1. Lawful Boarding & De-boarding Locations Only")}
                   </h4>
                   <p>
-                    Boarding or stopping on expressway carriageways,
-                    acceleration ramps, or arbitrary kilometre stones is
-                    strictly prohibited by UPEIDA and Motor Vehicles Rules. All
-                    ConfirmSeats bookings take place exclusively at designated
-                    service plazas, toll hubs, and authorized passenger
-                    interchange loops.
+                    {L("Boarding or stopping on expressway carriageways, acceleration ramps, or arbitrary kilometre stones is strictly prohibited by UPEIDA and Motor Vehicles Rules. All ConfirmSeats bookings take place exclusively at designated service plazas, toll hubs, and authorized passenger interchange loops.")}
                   </p>
                 </div>
 
                 <div>
                   <h4 className="font-bold text-slate-900 text-sm mb-1">
-                    2. The ₹20 Advance Settlement Model
+                    {L("2. The ₹20 Advance Settlement Model")}
                   </h4>
                   <p>
-                    For online payments, every passenger pays a flat ₹20
-                    advance at booking time to guarantee their seat. This ₹20
-                    belongs entirely to the vehicle driver/operator and is
-                    subtracted from the total agreed fare. The remaining balance
-                    is paid directly to the operator or driver upon
-                    boarding. Cash at boarding bookings carry no online
-                    advance — the full fare is settled with the operator at
-                    boarding.
+                    {L("For online payments, every passenger pays a flat ₹20 advance at booking time to guarantee their seat. This ₹20 belongs entirely to the vehicle driver/operator and is subtracted from the total agreed fare. The remaining balance is paid directly to the operator or driver upon boarding. Cash at boarding bookings carry no online advance — the full fare is settled with the operator at boarding.")}
                   </p>
                 </div>
 
                 <div>
                   <h4 className="font-bold text-slate-900 text-sm mb-1">
-                    3. Cancellation & Refund Policy
+                    {L("3. Cancellation & Refund Policy")}
                   </h4>
                   <p>
-                    Cancellations made more than 2 hours prior to scheduled
-                    origin departure are entitled to a refund of the ₹20 advance
-                    minus a ₹10 processing fee. In the rare event of operator
-                    cancellation or vehicle breakdown, the advance is refunded
-                    100% in full.
+                    {L("Cancellations made more than 2 hours prior to scheduled origin departure are entitled to a refund of the ₹20 advance minus a ₹10 processing fee. In the rare event of operator cancellation or vehicle breakdown, the advance is refunded 100% in full.")}
                   </p>
                 </div>
 
                 <div>
                   <h4 className="font-bold text-slate-900 text-sm mb-1">
-                    4. Operator Activation & Commercial Terms
+                    {L("4. Operator Activation & Commercial Terms")}
                   </h4>
                   <p>
-                    Operator activation costs ₹49 for 24 hours. While your
-                    activation is live you can publish trips; trips are hidden
-                    when activation lapses. Passenger booking stays completely
-                    zero-commission.
+                    {L("Operator activation costs ₹49 for 24 hours. While your activation is live you can publish trips; trips are hidden when activation lapses. Passenger booking stays completely zero-commission.")}
                   </p>
                 </div>
 
                 <div>
                   <h4 className="font-bold text-slate-900 text-sm mb-1">
-                    5. Operator Identity & Vehicle Verification
+                    {L("5. Operator Identity & Vehicle Verification")}
                   </h4>
                   <p>
-                    Operators must submit a valid driving licence with a PSV
-                    badge, an Aadhaar number, and the vehicle&apos;s RC, permit,
-                    fitness certificate and insurance before they can publish
-                    trips. Only the last 4 digits of an Aadhaar number are
-                    stored, and all details are used for verification only.
+                    {L("Operators must submit a valid driving licence with a PSV badge, an Aadhaar number, and the vehicle's RC, permit, fitness certificate and insurance before they can publish trips. Only the last 4 digits of an Aadhaar number are stored, and all details are used for verification only.")}
                   </p>
                 </div>
                   </div>
                 </>
               ) : (
-                <LegalDocContent doc={legalTab} />
+                <LegalDocContent doc={legalTab} L={L} />
               )}
             </div>
           </div>
@@ -11093,7 +10976,7 @@ const downloadTicketPdf = async () => {
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "HOME" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-house text-base mb-0.5"></i>
-          <span>Home</span>
+          <span>{L("Home")}</span>
         </button>
         <button
           onClick={() => {
@@ -11107,17 +10990,17 @@ const downloadTicketPdf = async () => {
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "OPERATOR_DASH" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-bus text-base mb-0.5"></i>
-          <span>Trip</span>
+          <span>{L("Trip")}</span>
         </button>
         <button
           onClick={() => setShowBoardingScanner(true)}
           className="flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 text-slate-700"
-          aria-label="Scan passenger ticket"
+          aria-label={L("Scan passenger ticket")}
         >
           <span className="-mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-[#0F172A] text-white shadow-lg shadow-slate-900/30 ring-4 ring-white">
             <i className="fa-solid fa-qrcode text-xl"></i>
           </span>
-          <span className="mt-0.5">Scan</span>
+          <span className="mt-0.5">{L("Scan")}</span>
         </button>
         <button
           onClick={() => {
@@ -11130,7 +11013,7 @@ const downloadTicketPdf = async () => {
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "PROFILE" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-sliders text-base mb-0.5"></i>
-          <span>Profile</span>
+          <span>{L("Profile")}</span>
         </button>
       </nav>
       ) : (
@@ -11140,7 +11023,7 @@ const downloadTicketPdf = async () => {
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "HOME" || currentView === "SEARCH" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-compass text-base mb-0.5"></i>
-          <span>Trip</span>
+          <span>{L("Trip")}</span>
         </button>
         <button
           onClick={() => {
@@ -11150,12 +11033,12 @@ const downloadTicketPdf = async () => {
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "MY_BOOKINGS" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-ticket text-base mb-0.5"></i>
-          <span>My Bookings</span>
+          <span>{L("My Bookings")}</span>
         </button>
         <button
           onClick={() => setCurrentView("SOS")}
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SOS" ? "text-rose-600" : "text-rose-500"}`}
-          aria-label="SOS emergency help"
+          aria-label={L("SOS emergency help")}
         >
           <span className="-mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-rose-600 text-white shadow-lg shadow-rose-900/30 ring-4 ring-white">
             <i className="fa-solid fa-triangle-exclamation text-xl"></i>
@@ -11185,7 +11068,7 @@ const downloadTicketPdf = async () => {
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "PROFILE" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
           <i className="fa-solid fa-user text-base mb-0.5"></i>
-          <span>Profile</span>
+          <span>{L("Profile")}</span>
         </button>
       </nav>
       )}
@@ -11217,15 +11100,15 @@ const downloadTicketPdf = async () => {
               type="button"
               onClick={() => openTripSOS(activeTrip.id)}
               className="flex items-center gap-3 rounded-full bg-rose-600 hover:bg-rose-700 text-white shadow-2xl border-2 border-white px-4 py-3 animate-pulse focus:outline-none focus:ring-4 focus:ring-rose-300"
-              aria-label="Open emergency SOS for active trip"
+              aria-label={L("Open emergency SOS for active trip")}
             >
               <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-rose-600">
                 <i className="fa-solid fa-triangle-exclamation text-xl"></i>
               </span>
               <span className="text-left leading-tight">
-                <strong className="block text-sm">SOS Emergency</strong>
+                <strong className="block text-sm">{L("SOS Emergency")}</strong>
                 <span className="text-xs opacity-90">
-                  Trip {activeTrip.id} · Get help
+                  {L("Trip")} {activeTrip.id} {L("· Get help")}
                 </span>
               </span>
             </button>
@@ -11249,29 +11132,27 @@ const downloadTicketPdf = async () => {
               id="trip-start-title"
               className="text-xl font-black text-slate-900"
             >
-              Confirm trip start
+              {L("Confirm trip start")}
             </h2>
             <p className="text-sm text-slate-600">
-              Are you ready to start this trip? Once confirmed, the trip will be
-              marked <strong>In progress</strong> and the SOS quick action will
-              become available.
+              {L("Are you ready to start this trip? Once confirmed, the trip will be marked")} <strong>{L("In progress")}</strong> {L("and the SOS quick action will become available.")}
             </p>
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-sm space-y-1">
               <p>
-                <span className="text-slate-500">Trip:</span>{" "}
+                <span className="text-slate-500">{L("Trip:")}</span>{" "}
                 <strong>{tripStartCandidate.id}</strong>
               </p>
               <p>
-                <span className="text-slate-500">Vehicle:</span>{" "}
+                <span className="text-slate-500">{L("Vehicle:")}</span>{" "}
                 <strong>
                   {tripStartCandidate.regNo || tripStartCandidate.vehicleModel}
                 </strong>
               </p>
               <p>
-                <span className="text-slate-500">Departure:</span>{" "}
+                <span className="text-slate-500">{L("Departure:")}</span>{" "}
                 <strong>
-                  {tripStartCandidate.date || "Date not set"} ·{" "}
-                  {tripStartCandidate.departureTime || "Time not set"}
+                  {tripStartCandidate.date || L("Date not set")} ·{" "}
+                  {tripStartCandidate.departureTime || L("Time not set")}
                 </strong>
               </p>
             </div>
@@ -11281,14 +11162,14 @@ const downloadTicketPdf = async () => {
                 onClick={() => setTripStartCandidate(null)}
                 className="rounded-xl border border-slate-300 px-4 py-2.5 font-bold text-slate-700"
               >
-                Cancel
+                {L("Cancel")}
               </button>
               <button
                 type="button"
                 onClick={confirmStartTrip}
                 className="rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 font-bold text-white"
               >
-                Yes, start trip
+                {L("Yes, start trip")}
               </button>
             </div>
           </div>
@@ -11317,6 +11198,7 @@ const downloadTicketPdf = async () => {
           setCurrentView(v);
         }}
         onLegal={openLegal}
+        L={L}
       />
       )}
     </div>

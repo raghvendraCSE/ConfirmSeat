@@ -19,7 +19,7 @@ export function ticketQrPayload(booking) {
   });
 }
 
-export default function TicketQR({ booking, size = 200, t }) {
+export default function TicketQR({ booking, size = 200, t, L = (s) => s }) {
   const canvasRef = useRef(null);
   const [qrError, setQrError] = useState("");
   const [shared, setShared] = useState(false);
@@ -35,7 +35,7 @@ export default function TicketQR({ booking, size = 200, t }) {
         margin: 1,
         color: { dark: "#0F172A", light: "#FFFFFF" },
       }).catch(() => {
-        if (!cancelled) setQrError("QR unavailable");
+        if (!cancelled) setQrError(L("QR unavailable"));
       });
     }
     return () => {
@@ -78,7 +78,7 @@ export default function TicketQR({ booking, size = 200, t }) {
       `passenger ${booking.passengerName}.`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: "ConfirmSeats Ticket", text });
+        await navigator.share({ title: L("ConfirmSeats Ticket"), text });
         return;
       } catch {
         return; // user dismissed the share sheet
@@ -104,7 +104,7 @@ export default function TicketQR({ booking, size = 200, t }) {
           <canvas ref={canvasRef} width={size} height={size} />
         )}
         <div className="text-xs font-mono text-slate-400 mt-1 text-center">
-          {t ? t("ticket.qrTitle") : "Conductor Scan"}
+          {t ? t("ticket.qrTitle") : L("Conductor Scan")}
         </div>
       </div>
       <div className="flex gap-2 mt-3">
@@ -113,7 +113,7 @@ export default function TicketQR({ booking, size = 200, t }) {
           className="text-xs font-bold bg-[#008CFF] text-white px-3 py-2 rounded-lg hover:bg-[#0072E6] flex items-center gap-1.5"
         >
           <i className="fa-solid fa-download"></i>
-          {t ? t("ticket.download") : "Download QR"}
+          {t ? t("ticket.download") : L("Download QR")}
         </button>
         <button
           onClick={shareTicket}
@@ -123,10 +123,10 @@ export default function TicketQR({ booking, size = 200, t }) {
           {shared
             ? t
               ? t("ticket.copied")
-              : "Copied!"
+              : L("Copied!")
             : t
               ? t("ticket.share")
-              : "Share Ticket"}
+              : L("Share Ticket")}
         </button>
       </div>
     </div>
@@ -135,7 +135,7 @@ export default function TicketQR({ booking, size = 200, t }) {
 
 // UPI payment QR — encodes a upi://pay link so any UPI app can pay the
 // operator directly. Rendered at checkout for UPI_MANUAL bookings.
-export function UpiQr({ upiString, upiId, size = 200 }) {
+export function UpiQr({ upiString, upiId, size = 200, L = (s) => s }) {
   const canvasRef = useRef(null);
   const [qrError, setQrError] = useState("");
 
@@ -148,7 +148,7 @@ export function UpiQr({ upiString, upiId, size = 200 }) {
         margin: 1,
         color: { dark: "#0F172A", light: "#FFFFFF" },
       }).catch(() => {
-        if (!cancelled) setQrError("QR unavailable");
+        if (!cancelled) setQrError(L("QR unavailable"));
       });
     }
     return () => {

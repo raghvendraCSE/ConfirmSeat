@@ -77,6 +77,7 @@ export default function RescheduleFlow({
   onDone,
   onCancel,
   onCheckout,
+  L = (s) => s,
 }) {
   const [selectedTripId, setSelectedTripId] = useState("");
   const [selectedSeats, setSelectedSeats] = useState(
@@ -139,19 +140,19 @@ export default function RescheduleFlow({
   const handleConfirm = async () => {
     setError("");
     if (!selectedTrip) {
-      setError("Please choose a new trip first.");
+      setError(L("Please choose a new trip first."));
       return;
     }
     if (selectedSeats.length === 0) {
-      setError("Please choose at least one seat.");
+      setError(L("Please choose at least one seat."));
       return;
     }
     if (needsUtr && !/^[A-Z0-9]{6,64}$/.test(utr.trim().toUpperCase())) {
-      setError("Enter the UTR from your UPI app (6–64 letters or digits).");
+      setError(L("Enter the UTR from your UPI app (6–64 letters or digits)."));
       return;
     }
     if (needsCheckout && typeof onCheckout !== "function") {
-      setError("Online payment for the new trip is not available right now.");
+      setError(L("Online payment for the new trip is not available right now."));
       return;
     }
 
@@ -241,12 +242,13 @@ export default function RescheduleFlow({
       setError(
         err?.message === "SEAT_ALREADY_BOOKED" ||
           err?.message === "SEAT_LOCK_COLLISION"
-          ? "Those seats were just taken on the new trip. Your old booking is cancelled — please pick different seats and book again."
+          ? L("Those seats were just taken on the new trip. Your old booking is cancelled — please pick different seats and book again.")
           : err?.message === "UTR_ALREADY_USED"
-            ? "This UTR was already used for another booking."
-            : "Reschedule could not be completed. Your old booking is cancelled and its refund is recorded — please contact support with booking " +
-              booking.id +
-              ".",
+            ? L("This UTR was already used for another booking.")
+            : L(
+                "Reschedule could not be completed. Your old booking is cancelled and its refund is recorded — please contact support with booking {0}.",
+                booking.id,
+              ),
       );
     } finally {
       setBusy(false);
@@ -259,37 +261,35 @@ export default function RescheduleFlow({
     return (
       <div className="space-y-3" aria-live="polite">
         <h3 className="text-lg font-extrabold text-brand-navy">
-          Trip rescheduled
+          {L("Trip rescheduled")}
         </h3>
         <p className="text-sm text-slate-600">
-          Old booking <strong>{done.oldBookingId}</strong> is cancelled
+          {L("Old booking")} <strong>{done.oldBookingId}</strong> {L("is cancelled")}
           {done.refundAmount > 0 &&
-            ` — ₹${done.refundAmount} advance refund recorded as per the cancellation policy`}
+            L(" — ₹{0} advance refund recorded as per the cancellation policy", done.refundAmount)}
           .
         </p>
         {done.newBooking && (
           <p className="text-sm text-slate-600">
-            New booking <strong>{done.newBooking.id}</strong> —{" "}
-            {done.newBooking.tripId} on{" "}
-            {selectedTrip?.date} at {selectedTrip?.departureTime}, seats{" "}
+            {L("New booking")} <strong>{done.newBooking.id}</strong> —{" "}
+            {done.newBooking.tripId} {L("on")}{" "}
+            {selectedTrip?.date} {L("at")} {selectedTrip?.departureTime}{L(", seats")}{" "}
             {done.newBooking.seats.join(", ")}.
           </p>
         )}
         {done.checkoutPending && (
           <p className="text-sm text-slate-600">
-            Complete the payment in checkout to confirm the new booking.
+            {L("Complete the payment in checkout to confirm the new booking.")}
           </p>
         )}
         {done.fareDifference > 0 && (
           <p className="text-sm text-amber-800">
-            The new trip costs ₹{done.fareDifference} more — please pay the
-            difference {booking.paymentMode === "CASH" ? "at boarding" : "in checkout"}.
+            {L("The new trip costs ₹")}{done.fareDifference} {L("more — please pay the difference")} {booking.paymentMode === "CASH" ? L("at boarding") : L("in checkout")}.
           </p>
         )}
         {done.fareDifference < 0 && (
           <p className="text-sm text-slate-600">
-            The new trip costs ₹{-done.fareDifference} less — your balance due
-            is reduced by that amount.
+            {L("The new trip costs ₹")}{-done.fareDifference} {L("less — your balance due is reduced by that amount.")}
           </p>
         )}
       </div>
@@ -304,7 +304,7 @@ export default function RescheduleFlow({
           {booking.tripId}
         </div>
         <div className="text-slate-600">
-          Seats {Array.isArray(booking.seats) ? booking.seats.join(", ") : ""}{" "}
+          {L("Seats")} {Array.isArray(booking.seats) ? booking.seats.join(", ") : ""}{" "}
           • ₹{booking.totalFare} • {booking.paymentMode}
         </div>
       </div>
@@ -314,7 +314,7 @@ export default function RescheduleFlow({
           htmlFor="reschedule-trip"
           className="block text-xs font-bold text-slate-600 mb-1.5"
         >
-          Choose a new trip (same route)
+          {L("Choose a new trip (same route)")}
         </label>
         <select
           id="reschedule-trip"
@@ -322,18 +322,18 @@ export default function RescheduleFlow({
           onChange={(e) => setSelectedTripId(e.target.value)}
           className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm outline-none focus:border-brand-teal"
         >
-          <option value="">Select a trip…</option>
+          <option value="">{L("Select a trip…")}</option>
           {candidates.map((t) => (
             <option key={t.id} value={t.id}>
               {t.date} • {t.departureTime} → {t.estimatedArrivalTime} •{" "}
               ₹{calculateFare(t, booking.originId, booking.destinationId)}{" "}
-              per seat
+              {L("per seat")}
             </option>
           ))}
         </select>
         {candidates.length === 0 && (
           <p className="text-xs text-slate-500 mt-1.5">
-            No other trip on this route is available right now.
+            {L("No other trip on this route is available right now.")}
           </p>
         )}
       </div>
@@ -341,7 +341,7 @@ export default function RescheduleFlow({
       {selectedTrip && (
         <div>
           <span className="block text-xs font-bold text-slate-600 mb-1.5">
-            Choose seats ({selectedSeats.length} selected)
+            {L("Choose seats (")}{selectedSeats.length} {L("selected)")}
           </span>
           <div className="flex flex-wrap gap-2">
             {seatOptions.map(({ seat, taken }) => (
@@ -350,13 +350,11 @@ export default function RescheduleFlow({
                 type="button"
                 disabled={taken}
                 onClick={() => toggleSeat(seat, taken)}
-                className={`w-10 h-10 rounded-lg text-sm font-bold border ${
-                  taken
+                className={`w-10 h-10 rounded-lg text-sm font-bold border ${taken
                     ? "bg-slate-100 text-slate-400 border-slate-200 line-through"
                     : selectedSeats.includes(seat)
                       ? "bg-brand-teal text-white border-brand-teal"
-                      : "bg-white text-slate-700 border-slate-300 hover:border-brand-teal"
-                }`}
+                      : "bg-white text-slate-700 border-slate-300 hover:border-brand-teal"}`}
               >
                 {seat}
               </button>
@@ -368,15 +366,15 @@ export default function RescheduleFlow({
       {selectedTrip && selectedSeats.length > 0 && (
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-sm space-y-1">
           <div className="flex justify-between">
-            <span>New fare</span>
+            <span>{L("New fare")}</span>
             <strong>₹{newTotalFare}</strong>
           </div>
           <div className="flex justify-between">
-            <span>Old fare</span>
+            <span>{L("Old fare")}</span>
             <span>₹{booking.totalFare}</span>
           </div>
           <div className="flex justify-between">
-            <span>Fare difference</span>
+            <span>{L("Fare difference")}</span>
             <strong
               className={
                 fareDifference > 0
@@ -387,15 +385,15 @@ export default function RescheduleFlow({
               }
             >
               {fareDifference > 0
-                ? `+₹${fareDifference} extra`
+                ? L("+₹{0} extra", fareDifference)
                 : fareDifference < 0
                   ? `−₹${-fareDifference}`
-                  : "No change"}
+                  : L("No change")}
             </strong>
           </div>
           <div className="flex justify-between">
-            <span>Refund on old booking</span>
-            <span>₹{refundAmount} (as per cancellation policy)</span>
+            <span>{L("Refund on old booking")}</span>
+            <span>₹{refundAmount} {L("(as per cancellation policy)")}</span>
           </div>
           {needsUtr && (
             <div className="pt-2">
@@ -403,12 +401,12 @@ export default function RescheduleFlow({
                 htmlFor="reschedule-utr"
                 className="block text-xs font-bold text-slate-600 mb-1.5"
               >
-                UTR for the new booking (direct UPI)
+                {L("UTR for the new booking (direct UPI)")}
               </label>
               <input
                 id="reschedule-utr"
                 type="text"
-                placeholder="UPI transaction reference"
+                placeholder={L("UPI transaction reference")}
                 value={utr}
                 onChange={(e) => setUtr(e.target.value.toUpperCase())}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-teal"
@@ -417,8 +415,8 @@ export default function RescheduleFlow({
           )}
           {needsCheckout && (
             <p className="text-xs text-slate-500 pt-1">
-              The old booking is cancelled first; you will then pay the ₹
-              {20 * selectedSeats.length} advance for the new trip in checkout.
+              {L("The old booking is cancelled first; you will then pay the ₹")}
+              {20 * selectedSeats.length} {L("advance for the new trip in checkout.")}
             </p>
           )}
         </div>
@@ -440,7 +438,7 @@ export default function RescheduleFlow({
           disabled={busy}
           className="flex-1 rounded-xl border border-slate-300 text-slate-700 font-extrabold py-3 text-sm disabled:opacity-60"
         >
-          Back
+          {L("Back")}
         </button>
         <button
           type="button"
@@ -448,7 +446,7 @@ export default function RescheduleFlow({
           disabled={busy || !selectedTrip || selectedSeats.length === 0}
           className="flex-1 rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3 text-sm"
         >
-          {busy ? "Rescheduling…" : "Confirm reschedule"}
+          {busy ? L("Rescheduling…") : L("Confirm reschedule")}
         </button>
       </div>
     </div>
