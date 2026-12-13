@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from "react";
 
 import {
   loadUserProfile,
@@ -39,7 +39,6 @@ import {
   saveOperatorUpiId,
   subscribeOperatorStatus,
 } from "./lib/operatorStatus.js";
-import { getFunctions, httpsCallable } from "firebase/functions";
 import {
   doc,
   getDoc,
@@ -84,11 +83,11 @@ import {
 import AppFooter from "./components/AppFooter.jsx";
 import LegalDocContent, { LEGAL_TABS } from "./components/LegalDocs.jsx";
 import TicketQR, { UpiQr } from "./components/TicketQR.jsx";
-import TrackBus from "./components/TrackBus.jsx";
-import BoardingScanner from "./components/BoardingScanner.jsx";
+const TrackBus = lazy(() => import("./components/TrackBus.jsx"));
+const BoardingScanner = lazy(() => import("./components/BoardingScanner.jsx"));
 import PhoneLogin from "./components/PhoneLogin.jsx";
-import RescheduleFlow from "./components/RescheduleFlow.jsx";
-import RefundPolicy from "./components/RefundPolicy.jsx";
+const RescheduleFlow = lazy(() => import("./components/RescheduleFlow.jsx"));
+const RefundPolicy = lazy(() => import("./components/RefundPolicy.jsx"));
 // Passenger High-5 (13 Dec 2026): trip-status banner, driver & car card,
 // family live-trip share, trip alerts opt-in.
 import TripStatusBanner from "./components/TripStatusBanner.jsx";
@@ -3431,6 +3430,7 @@ const downloadTicketPdf = async () => {
         throw new Error("Your verified Firebase session does not match this operator account.");
       }
 
+      const { getFunctions, httpsCallable } = await import("firebase/functions");
       const functions = getFunctions(auth.app, "asia-south1");
       const confirmCompletion = httpsCallable(functions, "confirmTripCompletion");
       await confirmCompletion({ tripId });
@@ -4271,6 +4271,7 @@ const downloadTicketPdf = async () => {
   // No blocking white restoring screen: splash overlay (with logo
   // transition) shows first while auth restores underneath.
   return (
+    <Suspense fallback={null}>
     <div className="min-h-screen flex flex-col bg-[linear-gradient(180deg,#050B1F_0%,#0A1F44_340px,#DCEBFF_720px,#EAF4FF_100%)] text-brand-navy pb-20 md:pb-0">
       {!splashDone && (
         <div
@@ -10954,6 +10955,7 @@ const downloadTicketPdf = async () => {
       />
       )}
     </div>
+    </Suspense>
   );
 }
 
