@@ -1,16 +1,14 @@
 // --- PURVANCHAL EXPRESSWAY AUTHORIZED STOPS ---
     // Strict compliance: Only lawful interchanges, service plazas & toll plazas (No ramp/carriageway stopping)
 export const AUTHORIZED_STOPS = [
-      { id: 'LKO', name: 'Lucknow (Transport Nagar / Chander Nagar)', km: 0, sequence: 0, hub: 'Chander Nagar Depot' },
-      { id: 'BBK', name: 'Barabanki Toll Plaza (Purvanchal Entry 1)', km: 38, sequence: 1, hub: 'Purvanchal Waypoint' },
-      { id: 'AMH', name: 'Amethi / Inhauna Cut Waypoint', km: 82, sequence: 2, hub: 'Inhauna Rest Area' },
-      { id: 'SLN', name: 'Sultanpur Interchange (Kurebhar)', km: 124, sequence: 3, hub: 'Kurebhar Service Plaza' },
-      { id: 'AYD', name: 'Ayodhya Link Connector (Dhanepur Cut)', km: 168, sequence: 4, hub: 'Dhanepur Service Point' },
-      { id: 'AKB', name: 'Ambedkar Nagar (Akbarpur Cut)', km: 215, sequence: 5, hub: 'Dostpur Toll Intercept' },
-      { id: 'AZM', name: 'Azamgarh Bypass Junction (Salempur)', km: 278, sequence: 6, hub: 'Salempur Passenger Hub' },
-      { id: 'MAU', name: 'Mau District Link (Kopaganj Cut)', km: 312, sequence: 7, hub: 'Mau Expressway Lounge' },
-      { id: 'GZP', name: 'Ghazipur Terminal (Haidaria Final Exit)', km: 341, sequence: 8, hub: 'Haidaria Purvanchal Terminus' },
-      { id: 'TND', name: 'Tanda Cut (point no. 221-222 )', km: 341, sequence: 9, hub: 'Purvanchal Terminus' }
+      { id: 'LKO', name: 'Lucknow', km: 0, sequence: 0, hub: 'Lucknow' },
+      { id: 'AZM', name: 'Azamgarh', km: 270, sequence: 1, hub: 'Azamgarh' },
+      { id: 'GZP', name: 'Ghazipur', km: 340, sequence: 2, hub: 'Ghazipur' },
+      { id: 'BUI', name: 'Ballia', km: 380, sequence: 3, hub: 'Ballia' },
+      { id: 'AYD', name: 'Ayodhya', km: 135, sequence: 4, hub: 'Ayodhya' },
+      { id: 'GKP', name: 'Gorakhpur', km: 275, sequence: 5, hub: 'Gorakhpur' },
+      { id: 'MAU', name: 'Mau', km: 320, sequence: 6, hub: 'Mau' },
+      { id: 'VNS', name: 'Varanasi', km: 320, sequence: 7, hub: 'Varanasi' }
     ];
 
     // Default search date (kept for compatibility with the existing App import).
