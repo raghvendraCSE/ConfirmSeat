@@ -4331,7 +4331,7 @@ const downloadTicketPdf = async () => {
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("HOME")}
-              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-compass mr-1.5"></i> {t("nav.findTrips")}
             </button>
@@ -4342,7 +4342,7 @@ const downloadTicketPdf = async () => {
                 if (!currentUser) openAuth("login");
                 else setCurrentView("MY_BOOKINGS");
               }}
-              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-ticket mr-1.5"></i> {t("nav.myBookings")} (
               {currentUser
@@ -4361,7 +4361,7 @@ const downloadTicketPdf = async () => {
                   setCurrentRole("OPERATOR");
                   setCurrentView("OPERATOR_DASH");
                 }}
-                className={`nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+                className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
               >
                 <i className="fa-solid fa-gauge mr-1.5"></i> Dashboard
               </button>
@@ -4370,7 +4370,7 @@ const downloadTicketPdf = async () => {
               <span className="relative">
                 <button
                   onClick={() => setToolsOpen((v) => !v)}
-                  className="nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
+                  className="nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
                 >
                   <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> Tools ▾
                 </button>
@@ -4387,7 +4387,7 @@ const downloadTicketPdf = async () => {
             )}
             <button
               onClick={() => setCurrentView("SOS")}
-              className={`lg:min-w-[132px] text-center px-3 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
+              className={`whitespace-nowrap px-2.5 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
             >
               <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
             </button>
@@ -4398,14 +4398,14 @@ const downloadTicketPdf = async () => {
                   showToast("Please log in to contact support.", "info");
                 } else setCurrentView("SUPPORT");
               }}
-              className={`nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "SUPPORT" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "SUPPORT" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-circle-question mr-1.5"></i> {t("nav.help")}
             </button>
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("TRACK")}
-              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-location-dot mr-1.5"></i> {t("nav.trackBus")}
             </button>
@@ -4413,12 +4413,8 @@ const downloadTicketPdf = async () => {
           </nav>
 
           {/* Role Switcher Sandbox Toolbar */}
-          <div className="hidden md:flex items-center gap-3 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
-            {!isOperatorAccount && (
-              <span className="text-xs font-bold text-slate-500 px-2 uppercase tracking-wider hidden lg:inline">
-                Active Role:
-              </span>
-            )}
+          {(currentUser?.role === "OPERATOR" || isAdminVerified) && (
+          <div className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
 
 {!isOperatorAccount && (
             <button
@@ -4499,6 +4495,7 @@ const downloadTicketPdf = async () => {
               </button>
             )}
           </div>
+          )}
 
           {/* Language toggle (EN / हिंदी) — passenger screens */}
           <div className="hidden lg:flex items-center bg-slate-100 border border-slate-200 rounded-full p-1 shrink-0">
@@ -4529,19 +4526,8 @@ const downloadTicketPdf = async () => {
                   }}
                   className="text-xs font-bold text-[#008CFF] border border-[#008CFF]/40 rounded-full px-3 py-2 hover:bg-[#EAF4FF]"
                 >
-                  <i className="fa-solid fa-user mr-1"></i>Profile
+                  <span className="w-6 h-6 rounded-full bg-[#008CFF] text-white text-[11px] font-extrabold inline-flex items-center justify-center mr-1.5 align-middle">{(currentUser.fullName || "U").charAt(0).toUpperCase()}</span><span className="max-w-24 truncate inline-block align-middle">{currentUser.fullName || "Profile"}</span>
                 </button>
-                <span
-                  className="hidden lg:flex items-center gap-2 bg-slate-100 border border-slate-200 rounded-full pl-1 pr-3 py-1"
-                  title={currentUser.email}
-                >
-                  <span className="w-6 h-6 rounded-full bg-[#008CFF] text-white text-[11px] font-extrabold flex items-center justify-center">
-                    {(currentUser.fullName || "U").charAt(0).toUpperCase()}
-                  </span>
-                  <span className="text-xs font-bold text-slate-700 max-w-28 truncate">
-                    {currentUser.fullName}
-                  </span>
-                </span>
                 <button
                   onClick={handleLogout}
                   className="text-xs font-bold border border-slate-300 text-slate-600 rounded-full px-3 py-2 hover:bg-slate-100"
