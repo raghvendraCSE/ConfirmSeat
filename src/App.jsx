@@ -566,6 +566,7 @@ function App() {
     baseFare: "50",
     acceptedPaymentMethods: "BOTH",
     womenOnly: false,
+    alsoReturnTrip: true,
   });
   const [vehicleForm, setVehicleForm] = useState({
     regNo: "",
@@ -2706,6 +2707,15 @@ const downloadTicketPdf = async () => {
 
   // Lock Seats and Proceed to Checkout
   const proceedToCheckout = async () => {
+    // Women-only trip guard (14 Dec 2026): nobody should book it by
+    // mistake — the passenger must confirm Female in Passenger details.
+    if (selectedTrip?.womenOnly && passengerDetails.gender !== "Female") {
+      showToast(
+        L("This is a women-only ride. Please select Female in Passenger details to book, or choose another trip."),
+        "warning",
+      );
+      return;
+    }
     if (isOperatorAccount) {
       showToast(
         L("Operator accounts cannot book tickets. Please use a passenger account."),
@@ -2980,6 +2990,7 @@ const downloadTicketPdf = async () => {
       // id when this booking replaces a cancelled one. Always present:
       // the rules require this field on EVERY new booking.
       rescheduledFrom: rescheduleMeta?.rescheduledFrom || "",
+      passengerGender: passengerDetails.gender || "",
       luggage: luggageOption,
       pickupLat: pickupPin ? pickupPin.lat : null,
       pickupLng: pickupPin ? pickupPin.lng : null,
@@ -6148,6 +6159,11 @@ const downloadTicketPdf = async () => {
                 {currentUser && (
                   <>
                 <div className="space-y-3 pt-2">
+                  {selectedTrip?.womenOnly && (
+                    <div className="rounded-xl border border-pink-300 bg-pink-50 text-pink-800 text-xs font-bold px-3 py-2.5">
+                      {L("Women-only ride — only female passengers can book this trip. Please select Female below.")}
+                    </div>
+                  )}
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">
                       {t("seats.name")}
@@ -6203,6 +6219,26 @@ const downloadTicketPdf = async () => {
                         placeholder={L("user@mail.com")}
                       />
                     </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      {L("Gender")}
+                    </label>
+                    <select
+                      value={passengerDetails.gender}
+                      onChange={(e) =>
+                        setPassengerDetails((prev) => ({
+                          ...prev,
+                          gender: e.target.value,
+                        }))
+                      }
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-brand-navy focus:outline-none focus:border-[#008CFF]"
+                    >
+                      <option value="">{L("Select gender")}</option>
+                      <option value="Female">{L("Female")}</option>
+                      <option value="Male">{L("Male")}</option>
+                      <option value="Other">{L("Other")}</option>
+                    </select>
                   </div>
                 </div>
                   </>
@@ -9113,6 +9149,46 @@ const downloadTicketPdf = async () => {
                     const tripRef = doc(db, "trips", newTrip.id);
                     await setDoc(tripRef, newTrip);
 
+                    // Reverse trip (14 Dec 2026): publishing A -> B also
+                    // publishes B -> A for the same vehicle/date, departing
+                    // at the outward arrival time, unless the operator
+                    // unticked it or that return trip already exists.
+                    let returnPublished = false;
+                    if (tripForm.alsoReturnTrip !== false) {
+                      const toMinutes = (t) => {
+                        const [h, m] = String(t || "00:00").split(":").map(Number);
+                        return (h || 0) * 60 + (m || 0);
+                      };
+                      const toTime = (mins) => {
+                        const wrapped = ((mins % 1440) + 1440) % 1440;
+                        return String(Math.floor(wrapped / 60)).padStart(2, "0") + ":" + String(wrapped % 60).padStart(2, "0");
+                      };
+                      const duration = Math.max(30, toMinutes(tripForm.estimatedArrivalTime) - toMinutes(tripForm.departureTime));
+                      const returnDeparture = tripForm.estimatedArrivalTime;
+                      const duplicateReturn = trips.find(
+                        (existing) =>
+                          existing.operatorId === currentUser.id &&
+                          existing.vehicleId === vehicle.id &&
+                          existing.originId === to.id &&
+                          existing.destinationId === from.id &&
+                          existing.date === tripForm.date &&
+                          existing.departureTime === returnDeparture &&
+                          existing.status !== "CANCELLED",
+                      );
+                      if (!duplicateReturn) {
+                        const returnTrip = {
+                          ...newTrip,
+                          id: "TRIP-" + (Date.now() + 1).toString().slice(-8),
+                          originId: to.id,
+                          destinationId: from.id,
+                          departureTime: returnDeparture,
+                          estimatedArrivalTime: toTime(toMinutes(returnDeparture) + duration),
+                        };
+                        await setDoc(doc(db, "trips", returnTrip.id), returnTrip);
+                        returnPublished = true;
+                      }
+                    }
+
                     // Do not append to React state or localStorage here.
                     // The Firestore onSnapshot listener is the single source of
                     // truth and will add this trip exactly once when it arrives.
@@ -9123,7 +9199,9 @@ const downloadTicketPdf = async () => {
                     }));
 
                     showToast(
-                      L("Trip published successfully to the shared database."),
+                      returnPublished
+                        ? L("Trip and return trip published successfully.")
+                        : L("Trip published successfully to the shared database."),
                       "success",
                     );
                   } catch (error) {
@@ -9363,6 +9441,15 @@ const downloadTicketPdf = async () => {
                             onChange={(e) => setTripForm((p) => ({ ...p, womenOnly: e.target.checked }))}
                           />
                           {L("Women-only ride")}
+                        </label>
+                        <label className="text-xs font-bold text-slate-600 flex items-center gap-2 pt-6">
+                          <input
+                            type="checkbox"
+                            className="w-4 h-4 accent-[#008CFF]"
+                            checked={tripForm.alsoReturnTrip !== false}
+                            onChange={(e) => setTripForm((p) => ({ ...p, alsoReturnTrip: e.target.checked }))}
+                          />
+                          {L("Also publish return trip")}
                         </label>
                         <div className="sm:col-span-2 lg:col-span-3">
                           <button

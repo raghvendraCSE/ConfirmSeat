@@ -60,6 +60,7 @@ const BOOKING_DOC_KEYS = [
   "bookingTime",
   "groupSize",
   "status",
+  "passengerGender",
   "luggage",
   "pickupLat",
   "pickupLng",

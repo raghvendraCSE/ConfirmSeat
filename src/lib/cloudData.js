@@ -75,6 +75,7 @@ export const BOOKING_CREATE_FIELDS = [
   // Medium car features (13 Dec 2026): luggage choice + optional pickup
   // pin. buildBookingBase always sends them (null pin when not shared);
   // rules allow them optionally so older clients still book fine.
+  "passengerGender",
   "luggage",
   "pickupLat",
   "pickupLng",
