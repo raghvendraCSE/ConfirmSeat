@@ -10442,10 +10442,8 @@ const downloadTicketPdf = async () => {
                   </div>
                 )}
                 <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
-                  Production requirement: connect SOS reports to Firestore with
-                  strict security rules and create an actual admin
-                  alert/response process. This prototype does not dispatch
-                  emergency services.
+                  SOS reports are saved securely and shown here for admin
+                  review. In a real emergency, call 112 first.
                 </p>
               </div>
 
