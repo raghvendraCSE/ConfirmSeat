@@ -72,6 +72,12 @@ export const BOOKING_CREATE_FIELDS = [
   // it (buildBookingBase always sends it) because the rules require the
   // field on ALL new bookings.
   "rescheduledFrom",
+  // Medium car features (13 Dec 2026): luggage choice + optional pickup
+  // pin. buildBookingBase always sends them (null pin when not shared);
+  // rules allow them optionally so older clients still book fine.
+  "luggage",
+  "pickupLat",
+  "pickupLng",
 ];
 
 // Fields that may change after creation (cancellation / balance collection /

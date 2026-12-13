@@ -12,7 +12,7 @@
 // trip carries no driver or vehicle details yet.
 import React from "react";
 
-export default function DriverCarCard({ trip, vehicle, t }) {
+export default function DriverCarCard({ trip, vehicle, t, onMessage }) {
   if (!trip) return null;
   const hasDriver = Boolean(trip.driverName);
   const hasVehicle = Boolean(trip.vehicleModel || trip.regNo);
@@ -36,9 +36,17 @@ export default function DriverCarCard({ trip, vehicle, t }) {
       {hasDriver && (
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 shrink-0 rounded-full bg-[#0F172A] text-white font-extrabold flex items-center justify-center text-sm">
-              {initial}
-            </span>
+            {trip.driverPhotoUrl ? (
+              <img
+                src={trip.driverPhotoUrl}
+                alt={trip.driverName}
+                className="w-9 h-9 shrink-0 rounded-full object-cover border border-slate-200"
+              />
+            ) : (
+              <span className="w-9 h-9 shrink-0 rounded-full bg-[#0F172A] text-white font-extrabold flex items-center justify-center text-sm">
+                {initial}
+              </span>
+            )}
             <div className="min-w-0">
               <div className="font-bold text-slate-900 text-sm truncate">
                 {trip.driverName}
@@ -48,6 +56,16 @@ export default function DriverCarCard({ trip, vehicle, t }) {
               </div>
             </div>
           </div>
+          {onMessage && (
+            <button
+              type="button"
+              onClick={onMessage}
+              className="shrink-0 rounded-xl bg-[#008CFF] hover:bg-[#0070D1] text-white font-bold px-3 py-2 flex items-center gap-2"
+            >
+              <i className="fa-solid fa-message"></i>
+              <span>Chat</span>
+            </button>
+          )}
           {trip.driverPhone && (
             <a
               href={`tel:${String(trip.driverPhone).replace(/[^+0-9]/g, "")}`}

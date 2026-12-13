@@ -24,15 +24,17 @@ export const INITIAL_TRIPS = [];
     
 export const ADMIN_EMAIL = 'rnc93056@gmail.com';
 
+// Car model (13 Dec 2026): one car on Lucknow-Ghazipur, booked per seat
+// or as a whole car. `seats` is passenger seats (driver excluded) and
+// `layout` drives the car seat map: front passenger seat, then rear rows.
 export const OP_VEHICLE_TYPES = [
-      { label: 'AC Seater Coach (2x2)', layout: '2x2' },
-      { label: 'Mini Bus (2x2)', layout: '2x2' },
-      { label: 'Tempo Traveller (Executive)', layout: '2x1' },
-      { label: 'Passenger Van (Maxi Cab)', layout: '1x2' }
+      { label: 'Hatchback (4 seats)', layout: 'car4', seats: 4 },
+      { label: 'Sedan (4 seats)', layout: 'car4', seats: 4 },
+      { label: 'SUV / MUV (6 seats)', layout: 'car6', seats: 6 },
+      { label: 'SUV / MUV (7 seats)', layout: 'car7', seats: 7 }
     ];
 export const OP_DL_TYPES = [
-      { id: 'LMV-TR', label: 'LMV Transport (vans, Tempo Traveller)' },
-      { id: 'HMV-TR', label: 'HMV / HPMV Transport (buses, coaches)' }
+      { id: 'LMV-TR', label: 'LMV Transport (commercial car)' }
     ];
 export const OP_DOC_LABELS = {
       dl: 'Driving licence',
