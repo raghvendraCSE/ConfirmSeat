@@ -17,13 +17,15 @@ export function seatClaimKeys(
     !seats.every((s) => Number.isInteger(s)) ||
     !Number.isInteger(originSeq) ||
     !Number.isInteger(destSeq) ||
-    destSeq <= originSeq
+    destSeq === originSeq
   ) {
     throw new Error("SEAT_CLAIM_INVALID");
   }
+  const lo = Math.min(originSeq, destSeq);
+  const hi = Math.max(originSeq, destSeq);
   const keys: string[] = [];
   seats.forEach((seat) => {
-    for (let unit = originSeq; unit < destSeq; unit += 1) {
+    for (let unit = lo; unit < hi; unit += 1) {
       keys.push(`${seat}_${unit}`);
     }
   });

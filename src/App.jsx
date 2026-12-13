@@ -2752,8 +2752,8 @@ const downloadTicketPdf = async () => {
       lockId: "LOCK-" + Date.now(),
       tripId: selectedTrip.id,
       seats: selectedSeats,
-      originSeq: fromStop.sequence,
-      destSeq: toStop.sequence,
+      originSeq: Math.min(fromStop.sequence, toStop.sequence),
+      destSeq: Math.max(fromStop.sequence, toStop.sequence),
       expiresAt: Date.now() + 10 * 60 * 1000, // 10 minutes
     };
 
@@ -2959,8 +2959,8 @@ const downloadTicketPdf = async () => {
       seats: selectedSeats,
       originId: fromStop.id,
       destinationId: toStop.id,
-      originSeq: fromStop.sequence,
-      destSeq: toStop.sequence,
+      originSeq: Math.min(fromStop.sequence, toStop.sequence),
+      destSeq: Math.max(fromStop.sequence, toStop.sequence),
       totalFare,
       advancePaid, // Strict rule: ₹20 belongs strictly to operator
       balanceDue: totalFare - advancePaid,
