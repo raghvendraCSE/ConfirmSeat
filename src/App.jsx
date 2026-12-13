@@ -4265,18 +4265,8 @@ const downloadTicketPdf = async () => {
       </form>
     );
   };
-  if (authInitializing) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-brand-surface">
-        <div className="text-center">
-          <img src="/confirmseats-logo.svg" alt="ConfirmSeats logo" className="w-24 h-24 rounded-3xl mx-auto shadow-lg" /><div className="text-lg font-bold text-brand-navy mt-4">ConfirmSeats</div>
-          <p className="mt-2 text-sm text-slate-500">
-            Restoring your session...
-          </p>
-        </div>
-      </div>
-    );
-  }
+  // No blocking white restoring screen: splash overlay (with logo
+  // transition) shows first while auth restores underneath.
   return (
     <div className="min-h-screen flex flex-col bg-[linear-gradient(180deg,#050B1F_0%,#0A1F44_340px,#DCEBFF_720px,#EAF4FF_100%)] text-brand-navy pb-20 md:pb-0">
       {!splashDone && (
