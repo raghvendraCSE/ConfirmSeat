@@ -192,7 +192,10 @@ service cloud.firestore {
       let firstKey = string(b.seats[0]) + '_' + string(b.originSeq);
       let lastKey = string(b.seats[b.seats.size() - 1]) + '_' + string(b.destSeq - 1);
       return b.keys().hasAll(bookingFields())
-        && b.keys().hasOnly(bookingFields().concat(['id', 'updatedAt']))
+        && b.keys().hasOnly(bookingFields().concat(['id', 'updatedAt', 'luggage', 'pickupLat', 'pickupLng']))
+        && (!('luggage' in b) || b.luggage is string)
+        && (!('pickupLat' in b) || b.pickupLat == null || b.pickupLat is number)
+        && (!('pickupLng' in b) || b.pickupLng == null || b.pickupLng is number)
         && (!('id' in b) || b.id == bookingId)
         && b.passengerId == request.auth.uid
         && b.operatorId is string
@@ -560,7 +563,8 @@ service cloud.firestore {
           ))
         && request.resource.data.keys().hasOnly([
           'id', 'vehicleId', 'operatorId', 'operatorName', 'vehicleModel', 'regNo',
-          'vehicleColour', 'driverId', 'driverName', 'driverPhone',
+          'vehicleColour', 'driverId', 'driverName', 'driverPhone', 'driverPhotoUrl',
+          'womenOnly',
           'originId', 'destinationId', 'departureTime', 'estimatedArrivalTime',
           'date', 'farePerKm', 'baseFare', 'acceptedPaymentMethods', 'status',
           'safetyInspectionCompleted', 'legacyImportedAt', 'legacyImportedBy'
@@ -570,7 +574,11 @@ service cloud.firestore {
         && (!('driverName' in request.resource.data)
           || request.resource.data.driverName is string)
         && (!('driverPhone' in request.resource.data)
-          || request.resource.data.driverPhone is string);
+          || request.resource.data.driverPhone is string)
+        && (!('driverPhotoUrl' in request.resource.data)
+          || request.resource.data.driverPhotoUrl is string)
+        && (!('womenOnly' in request.resource.data)
+          || request.resource.data.womenOnly is bool);
       allow update: if verifiedUser()
         && resource.data.operatorId == request.auth.uid
         && (
@@ -734,7 +742,7 @@ service cloud.firestore {
         && request.resource.data.status == 'PENDING'
         && request.resource.data.keys().hasOnly([
           'id', 'operatorId', 'operatorName', 'regNo', 'category', 'model', 'colour', 'year',
-          'approvedCapacity', 'capacity', 'layoutType', 'documents',
+          'approvedCapacity', 'capacity', 'layoutType', 'documents', 'comfortTags',
           'status', 'rating', 'submittedAt',
           'legacyImportedAt', 'legacyImportedBy'
         ]);
@@ -756,7 +764,7 @@ service cloud.firestore {
         && resource.data.status == 'PENDING'
         && request.resource.data.operatorId == resource.data.operatorId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'operatorName', 'regNo', 'category', 'model', 'colour', 'approvedCapacity', 'layoutType'
+          'operatorName', 'regNo', 'category', 'model', 'colour', 'approvedCapacity', 'layoutType', 'comfortTags'
         ]);
       // v2.5: RC verification write-back from the Cloudflare Worker flow.
       // The Worker cannot write to Firestore, so the app writes the
@@ -821,6 +829,18 @@ service cloud.firestore {
           && request.resource.data.status == 'CANCELLED'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rescheduledTo', 'updatedAt'])
           && request.resource.data.rescheduledTo is string)
+        ||
+        // Passenger in-app message to driver/operator (number stays
+        // hidden) and backup-car request after operator cancellation.
+        (resource.data.passengerId == request.auth.uid
+          && resource.data.status == 'CONFIRMED'
+          && request.resource.data.status == 'CONFIRMED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['passengerMessage', 'backupRequested', 'updatedAt'])
+          && (!('passengerMessage' in request.resource.data)
+            || (request.resource.data.passengerMessage is string
+              && request.resource.data.passengerMessage.size() <= 500))
+          && (!('backupRequested' in request.resource.data)
+            || request.resource.data.backupRequested is bool))
         ||
         (resource.data.operatorId == request.auth.uid
           && resource.data.status == 'CONFIRMED'

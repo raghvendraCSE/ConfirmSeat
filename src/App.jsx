@@ -129,6 +129,7 @@ import "./styles.css";
 // ---------------------------------------------------------------------------
 const RATING_POPUP_VIEWS = ["HOME", "SEARCH", "SEATS", "MY_BOOKINGS", "TRACK"];
 
+
 function RatingStar({ filled, size = 44, outline = false }) {
   const emptyFill = outline ? "#FFFFFF" : "#E2E8F0";
   const emptyStroke = outline ? "#475569" : "#CBD5E1";
@@ -565,19 +566,21 @@ function App() {
     farePerKm: "1.2",
     baseFare: "50",
     acceptedPaymentMethods: "BOTH",
+    womenOnly: false,
   });
   const [vehicleForm, setVehicleForm] = useState({
     regNo: "",
-    category: "AC Seater Coach (2x2)",
+    category: "Sedan (4 seats)",
     model: "",
     colour: "",
     year: String(new Date().getFullYear()),
-    capacity: "16",
+    capacity: "4",
     rcOwner: "",
     permitNo: "",
     permitValidUpto: "",
     fitnessValidUpto: "",
     insuranceValidUpto: "",
+    comfortTags: [],
   });
   // RC verification for the vehicle form (API Sathi primary, Way2API
   // fallback — both called from the verifyVehicleRc Cloud Function).
@@ -630,6 +633,7 @@ function App() {
   // Trip-result filters (MMT style).
   const [resultSort, setResultSort] = useState("RECOMMENDED");
   const [resultAcOnly, setResultAcOnly] = useState(false);
+  const [resultWomenOnly, setResultWomenOnly] = useState(false);
   const [resultTimeOfDay, setResultTimeOfDay] = useState("ALL");
   // Operator 24h activation — ₹49 recharge. Ticking clock so the
   // remaining-time countdown on the dashboard refreshes live.
@@ -1004,6 +1008,10 @@ function App() {
     age: "",
     emergencyContact: "",
   });
+  // Medium car features (13 Dec 2026): luggage choice and optional
+  // pickup location pin, saved on the booking for the driver/operator.
+  const [luggageOption, setLuggageOption] = useState("SMALL_BAG");
+  const [pickupPin, setPickupPin] = useState(null); // { lat, lng } | null
   const [activeLockTimer, setActiveLockTimer] = useState(null); // remaining seconds
   const [lockingSeats, setLockingSeats] = useState(false); // remote lock in flight
   const [latestBooking, setLatestBooking] = useState(null);
@@ -2523,6 +2531,9 @@ const downloadTicketPdf = async () => {
         (tr.vehicle?.category || "").toUpperCase().includes("AC"),
       );
     }
+    if (resultWomenOnly) {
+      list = list.filter((tr) => tr.womenOnly === true);
+    }
     if (resultTimeOfDay !== "ALL") {
       list = list.filter((tr) => {
         const h = parseInt(
@@ -2547,7 +2558,7 @@ const downloadTicketPdf = async () => {
         String(b.departureTime).localeCompare(String(a.departureTime)),
       );
     return list;
-  }, [searchResults, resultSort, resultAcOnly, resultTimeOfDay]);
+  }, [searchResults, resultSort, resultAcOnly, resultWomenOnly, resultTimeOfDay]);
 
   // Handle Initiating Seat Selection. Guests may VIEW the seat map (preview
   // mode, 11 Dec 2026): the map shows live occupied seats from the public
@@ -2922,6 +2933,9 @@ const downloadTicketPdf = async () => {
       // id when this booking replaces a cancelled one. Always present:
       // the rules require this field on EVERY new booking.
       rescheduledFrom: rescheduleMeta?.rescheduledFrom || "",
+      luggage: luggageOption,
+      pickupLat: pickupPin ? pickupPin.lat : null,
+      pickupLng: pickupPin ? pickupPin.lng : null,
     };
   };
 
@@ -3985,7 +3999,7 @@ const downloadTicketPdf = async () => {
         category: v.category,
         model: v.model,
         approvedCapacity: v.capacity,
-        layoutType: type ? type.layout : "2x2",
+        layoutType: type ? type.layout : "car4",
         documents: {
           rc: "VERIFIED",
           fitness: "VERIFIED",
@@ -4475,7 +4489,7 @@ const downloadTicketPdf = async () => {
                 title={
                   isOperatorActive(currentUser, nowTick)
                     ? "Operator — Active (recharged)"
-                    : "Switch to Bus/Van Operator Portal"
+                    : "Switch to Operator Portal"
                 }
               >
                 <i className="fa-solid fa-bus text-xs"></i>
@@ -5436,7 +5450,7 @@ const downloadTicketPdf = async () => {
                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                     aria-label={t("search.passengers")}
                   >
-                    {[1, 2, 3, 4, 5, 6, 8, 10, 12].map((num) => (
+                    {[1, 2, 3, 4, 5, 6, 7].map((num) => (
                       <option key={num} value={num}>{num} {num === 1 ? t("search.solo") : t("search.group")}</option>
                     ))}
                   </select>
@@ -5550,6 +5564,12 @@ const downloadTicketPdf = async () => {
                 >
                   <i className="fa-solid fa-snowflake mr-1"></i> {t("filter.acOnly")}
                 </button>
+                <button
+                  onClick={() => setResultWomenOnly((v) => !v)}
+                  className={`text-xs font-bold px-3 py-1.5 rounded-full border ${resultWomenOnly ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF]"}`}
+                >
+                  <i className="fa-solid fa-person-dress mr-1"></i> Women-only rides
+                </button>
                 {["ALL", "MORNING", "AFTERNOON", "EVENING"].map((slot) => (
                   <button
                     key={slot}
@@ -5567,11 +5587,13 @@ const downloadTicketPdf = async () => {
                 ))}
                 {(resultSort !== "RECOMMENDED" ||
                   resultAcOnly ||
+                  resultWomenOnly ||
                   resultTimeOfDay !== "ALL") && (
                   <button
                     onClick={() => {
                       setResultSort("RECOMMENDED");
                       setResultAcOnly(false);
+                      setResultWomenOnly(false);
                       setResultTimeOfDay("ALL");
                     }}
                     className="text-xs font-bold text-rose-600 hover:underline"
@@ -5651,7 +5673,7 @@ const downloadTicketPdf = async () => {
                     >
                       {/* Photo thumbnail */}
                       <div className="shrink-0 -mx-5 -mt-5 sm:-mx-6 sm:-mt-6 md:mx-0 md:mt-0 mb-1 md:mb-0 md:self-stretch">
-                        <img src="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=600&q=70" alt="AC coach bus" loading="lazy" className="w-full md:w-44 h-36 md:h-full object-cover md:rounded-xl" />
+                        <img src="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=600&q=70" alt="Car on the expressway" loading="lazy" className="w-full md:w-44 h-36 md:h-full object-cover md:rounded-xl" />
                       </div>
                       {/* Left Column: Operator & Timing */}
                       <div className="space-y-3 flex-1">
@@ -5659,6 +5681,20 @@ const downloadTicketPdf = async () => {
                           <span className="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-teal-50 text-brand-teal border border-teal-200">
                             {trip.vehicle.category}
                           </span>
+                          {trip.womenOnly && (
+                            <span className="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-pink-50 text-pink-700 border border-pink-200">
+                              <i className="fa-solid fa-person-dress mr-1"></i>
+                              Women-only
+                            </span>
+                          )}
+                          {(trip.vehicle?.comfortTags || []).map((tag) => (
+                            <span
+                              key={tag}
+                              className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200"
+                            >
+                              {tag}
+                            </span>
+                          ))}
                           <span className="text-xs font-semibold text-slate-500 flex items-center">
                             <i className="fa-solid fa-star text-amber-400 mr-1"></i>{" "}
                             {trip.vehicle?.rating ? trip.vehicle.rating : "New"}
@@ -5878,70 +5914,128 @@ const downloadTicketPdf = async () => {
                   </div>
                 </div>
 
-                {/* Bus Blueprint Enclosure */}
+                {/* Car seat layout: front passenger seat beside the
+                    driver, then rear rows. Hatchback/sedan = 4 passenger
+                    seats, SUV/MUV = 6 or 7. Older larger vehicles keep the
+                    previous grid so their trips still render. */}
                 <div className="py-8 max-w-sm mx-auto">
                   <div className="border-4 border-slate-200 rounded-3xl p-4 bg-white relative shadow-xl">
-                    {/* Front Windshield & Driver Cabin */}
                     <div className="border-b-2 border-dashed border-slate-300 pb-3 mb-6 flex justify-between items-center text-xs text-slate-400 font-bold uppercase">
                       <span>Front / Windshield</span>
                       <span className="bg-slate-200 text-slate-700 px-2 py-1 rounded flex items-center">
                         <i className="fa-solid fa-steering-wheel mr-1"></i>{" "}
-                        Driver Seat
+                        Driver
                       </span>
                     </div>
-
-                    {/* Seat Grid Generator based on Vehicle Capacity */}
-                    <div className="grid gap-3" style={{ gridTemplateColumns: "1fr 1fr 24px 1fr 1fr" }}>
-                      {Array.from(
-                        { length: selectedTrip.totalCapacity },
-                        (_, i) => i + 1,
-                      ).map((seatNum) => {
-                        const isOccupied = getOccupiedSeatsForSegment(
-                          selectedTrip.id,
-                          fromStop.sequence,
-                          toStop.sequence,
-                          bookings,
-                          effectiveSeatLocks,
-                          selectedTrip.blockedSeats || [],
-                        ).includes(seatNum);
+                    {(() => {
+                      const capacity = selectedTrip.totalCapacity || 0;
+                      const carRows =
+                        capacity === 4
+                          ? [[1], [2, 3, 4]]
+                          : capacity === 6
+                            ? [[1], [2, 3], [4, 5, 6]]
+                            : capacity === 7
+                              ? [[1], [2, 3, 4], [5, 6, 7]]
+                              : null;
+                      const occupiedSeats = getOccupiedSeatsForSegment(
+                        selectedTrip.id,
+                        fromStop.sequence,
+                        toStop.sequence,
+                        bookings,
+                        effectiveSeatLocks,
+                        selectedTrip.blockedSeats || [],
+                      );
+                      const seatLabel = (seatNum) =>
+                        seatNum === 1
+                          ? "Front"
+                          : capacity === 4
+                            ? seatNum === 3
+                              ? "Rear middle"
+                              : "Rear window"
+                            : seatNum === 3 || seatNum === 6
+                              ? "Middle"
+                              : "Window";
+                      const renderSeat = (seatNum) => {
+                        const isOccupied = occupiedSeats.includes(seatNum);
                         const isSelected = selectedSeats.includes(seatNum);
-
-                        // Format as 2x2 layout with aisle in column 2
-                        const isAisleSpacer = seatNum % 4 === 2;
-
                         return (
-                          <React.Fragment key={seatNum}>
-                            <motion.button
-                              disabled={isOccupied || !currentUser}
-                              onClick={() => toggleSeatSelection(seatNum)}
-                              whileTap={{ scale: isOccupied ? 1 : 0.9 }}
-                              animate={{ scale: isSelected ? 1.07 : 1 }}
-                              transition={{ type: "spring", stiffness: 500, damping: 22 }}
-                              className={`h-12 rounded-xl font-bold text-sm transition-colors flex flex-col items-center justify-center relative ${
-                                isOccupied
-                                  ? "bg-slate-200 text-slate-400 cursor-not-allowed border border-slate-300 line-through"
-                                  : isSelected
-                                    ? "seat-glow bg-[#008CFF] text-white shadow-lg ring-2 ring-[#66B8FF]"
-                                    : "bg-white hover:bg-[#EAF4FF] text-slate-700 border border-slate-300 hover:border-[#008CFF] hover:shadow-md shadow-sm"
-                              }`}
-                            >
-                              <i className="fa-solid fa-chair text-xs mb-0.5"></i>
-                              <span>{seatNum}</span>
-                              {isSelected && (
-                                <span className="absolute -top-1 -right-1 w-3 h-3 bg-white text-brand-teal rounded-full text-[8px] flex items-center justify-center">
-                                  ✓
-                                </span>
-                              )}
-                            </motion.button>
-                            {isAisleSpacer && <div aria-hidden="true"></div>}
-                          </React.Fragment>
+                          <motion.button
+                            key={seatNum}
+                            disabled={isOccupied || !currentUser}
+                            onClick={() => toggleSeatSelection(seatNum)}
+                            whileTap={{ scale: isOccupied ? 1 : 0.9 }}
+                            animate={{ scale: isSelected ? 1.07 : 1 }}
+                            transition={{ type: "spring", stiffness: 500, damping: 22 }}
+                            className={`h-14 rounded-xl font-bold text-sm transition-colors flex flex-col items-center justify-center relative ${
+                              isOccupied
+                                ? "bg-slate-200 text-slate-400 cursor-not-allowed border border-slate-300 line-through"
+                                : isSelected
+                                  ? "seat-glow bg-[#008CFF] text-white shadow-lg ring-2 ring-[#66B8FF]"
+                                  : "bg-white hover:bg-[#EAF4FF] text-slate-700 border border-slate-300 hover:border-[#008CFF] hover:shadow-md shadow-sm"
+                            }`}
+                          >
+                            <i className="fa-solid fa-chair text-xs mb-0.5"></i>
+                            <span>{seatNum}</span>
+                            {carRows && (
+                              <span className="text-[9px] font-semibold opacity-70 leading-none">
+                                {seatLabel(seatNum)}
+                              </span>
+                            )}
+                            {isSelected && (
+                              <span className="absolute -top-1 -right-1 w-3 h-3 bg-white text-brand-teal rounded-full text-[8px] flex items-center justify-center">
+                                ✓
+                              </span>
+                            )}
+                          </motion.button>
                         );
-                      })}
-                    </div>
-
-                    {/* Rear Emergency Exit */}
+                      };
+                      if (!carRows) {
+                        return (
+                          <div className="grid gap-3" style={{ gridTemplateColumns: "1fr 1fr 24px 1fr 1fr" }}>
+                            {Array.from({ length: capacity }, (_, i) => i + 1).map(
+                              (seatNum) => (
+                                <React.Fragment key={seatNum}>
+                                  {renderSeat(seatNum)}
+                                  {seatNum % 4 === 2 && <div aria-hidden="true"></div>}
+                                </React.Fragment>
+                              ),
+                            )}
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="space-y-4">
+                          {carRows.map((row, rowIdx) => (
+                            <div key={rowIdx}>
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                                {rowIdx === 0
+                                  ? "Front row"
+                                  : rowIdx === carRows.length - 1
+                                    ? "Rear row"
+                                    : "Middle row"}
+                              </p>
+                              {rowIdx === 0 ? (
+                                <div className="grid grid-cols-2 gap-3">
+                                  <div className="h-14 rounded-xl bg-slate-100 border border-dashed border-slate-300 text-slate-400 text-xs font-bold flex flex-col items-center justify-center">
+                                    <i className="fa-solid fa-steering-wheel mb-0.5"></i>
+                                    Driver
+                                  </div>
+                                  {row.map(renderSeat)}
+                                </div>
+                              ) : (
+                                <div
+                                  className={`grid gap-3 ${row.length === 2 ? "grid-cols-2 px-8" : "grid-cols-3"}`}
+                                >
+                                  {row.map(renderSeat)}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                     <div className="mt-8 pt-3 border-t-2 border-dashed border-slate-300 text-center text-xs text-slate-400 font-bold uppercase tracking-wider">
-                      Rear Passenger Compartment
+                      Rear
                     </div>
                   </div>
                 </div>
@@ -6053,6 +6147,103 @@ const downloadTicketPdf = async () => {
                 </div>
                   </>
                 )}
+
+                {/* Medium car features: luggage, pickup pin, co-passengers */}
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Luggage
+                    </label>
+                    <select
+                      value={luggageOption}
+                      onChange={(e) => setLuggageOption(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-brand-navy focus:outline-none focus:border-[#008CFF]"
+                    >
+                      <option value="NONE">No luggage</option>
+                      <option value="SMALL_BAG">Small bag</option>
+                      <option value="LARGE_BAG">Large bag</option>
+                      <option value="EXTRA">Extra luggage</option>
+                    </select>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      Sedan/CNG me boot space kam hota hai — driver ko pehle
+                      se pata rahega.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
+                    <div className="font-bold text-slate-700">
+                      <i className="fa-solid fa-location-dot text-[#008CFF] mr-1.5"></i>
+                      Pickup location pin (optional)
+                    </div>
+                    {pickupPin ? (
+                      <p className="text-slate-600">
+                        Pin set hai: {pickupPin.lat.toFixed(5)},{" "}
+                        {pickupPin.lng.toFixed(5)}{" "}
+                        <a
+                          href={`https://www.google.com/maps?q=${pickupPin.lat},${pickupPin.lng}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-bold text-[#008CFF] hover:underline"
+                        >
+                          Map par dekho
+                        </a>{" "}
+                        <button
+                          type="button"
+                          onClick={() => setPickupPin(null)}
+                          className="font-bold text-rose-600 hover:underline"
+                        >
+                          Hatao
+                        </button>
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!navigator.geolocation) {
+                            showToast("Location is device par supported nahi hai.", "info");
+                            return;
+                          }
+                          navigator.geolocation.getCurrentPosition(
+                            (pos) =>
+                              setPickupPin({
+                                lat: pos.coords.latitude,
+                                lng: pos.coords.longitude,
+                              }),
+                            () =>
+                              showToast(
+                                "Location nahi mili. Permission allow karo ya fixed stop se board karo.",
+                                "info",
+                              ),
+                          );
+                        }}
+                        className="rounded-lg bg-white border border-[#008CFF] text-[#008CFF] font-bold px-3 py-2 hover:bg-[#EAF4FF]"
+                      >
+                        <i className="fa-solid fa-crosshairs mr-1.5"></i>
+                        Use my location
+                      </button>
+                    )}
+                  </div>
+                  {(() => {
+                    const bookedCount = getOccupiedSeatsForSegment(
+                      selectedTrip.id,
+                      fromStop.sequence,
+                      toStop.sequence,
+                      bookings,
+                      effectiveSeatLocks,
+                      selectedTrip.blockedSeats || [],
+                    ).length;
+                    return (
+                      <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600">
+                        <span className="font-bold text-slate-700">
+                          <i className="fa-solid fa-users text-[#008CFF] mr-1.5"></i>
+                          Co-passengers:{" "}
+                        </span>
+                        {bookedCount > 0
+                          ? `${bookedCount} seat(s) is segment par pehle se booked hain. Privacy ke liye co-passenger ke naam booking ke baad hi share honge.`
+                          : "Abhi is segment par koi aur booking nahi hai — pehle passenger tum ho sakte ho."}
+                      </div>
+                    );
+                  })()}
+                </div>
 
                 {/* Whole-car booking (13 Dec 2026): one tap takes every
                     seat of the vehicle. Only when all seats on this
@@ -6582,7 +6773,7 @@ const downloadTicketPdf = async () => {
                               ? t("success.cashNote")
                               : latestBooking.paymentMode === "UPI_MANUAL"
                                 ? `${t("bookings.payUpiUtr")} ${latestBooking.utr}`
-                                : "* Please tender exact cash or direct UPI to the vehicle conductor upon boarding at the authorized toll hub."}
+                                : "* Please tender exact cash or direct UPI to the driver upon boarding at the authorized toll hub."}
                           </p>
                         </div>
 
@@ -6690,7 +6881,7 @@ const downloadTicketPdf = async () => {
                   <div className="font-bold text-slate-800">Vehicles</div>
                   {opVehicles.map((v) => (
                     <div key={v.id} className="flex justify-between bg-slate-50 rounded-lg px-3 py-2 text-xs">
-                      <span className="font-semibold">{v.model || v.category || "Bus"}</span>
+                      <span className="font-semibold">{v.model || v.category || "Car"}</span>
                       <span className="font-mono">{v.regNo}</span>
                     </div>
                   ))}
@@ -7508,7 +7699,75 @@ const downloadTicketPdf = async () => {
                             trip={trip}
                             vehicle={vehicle}
                             t={t}
+                            onMessage={async () => {
+                              const msg = window.prompt(
+                                "Message for the driver/operator (your number stays hidden)",
+                                bkg.passengerMessage || "",
+                              );
+                              if (msg === null) return;
+                              try {
+                                await updateDoc(doc(db, "bookings", bkg.id), {
+                                  passengerMessage: msg,
+                                  updatedAt: serverTimestamp(),
+                                });
+                                showToast("Message sent to the operator.", "success");
+                              } catch {
+                                showToast("Could not send the message.", "error");
+                              }
+                            }}
                           />
+                        )}
+                        {trip?.status === "CANCELLED" &&
+                          bkg.status === "CONFIRMED" && (
+                            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-amber-900">
+                                {bkg.backupRequested
+                                  ? "Backup car requested. Operator ko bhej diya gaya hai — refund upar dikh raha hai."
+                                  : "Trip cancel ho gayi hai. Backup car chahiye to request bhejo, ya refund ka wait karo."}
+                              </span>
+                              {!bkg.backupRequested && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await updateDoc(doc(db, "bookings", bkg.id), {
+                                        backupRequested: true,
+                                        updatedAt: serverTimestamp(),
+                                      });
+                                      showToast("Backup car requested.", "success");
+                                    } catch {
+                                      showToast("Could not send the backup request.", "error");
+                                    }
+                                  }}
+                                  className="rounded-xl bg-[#008CFF] hover:bg-[#0070D1] text-white font-bold px-3 py-2"
+                                >
+                                  Request backup car
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        {bkg.status === "CONFIRMED" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery((prev) => ({
+                                ...prev,
+                                fromStopId: bkg.destinationId,
+                                toStopId: bkg.originId,
+                                passengersCount:
+                                  (bkg.seats || []).length || 1,
+                              }));
+                              setCurrentView("HOME");
+                              showToast(
+                                "Return ride ke liye route ulta set kar diya hai — date chun kar search karo.",
+                                "info",
+                              );
+                            }}
+                            className="rounded-xl bg-white border border-[#008CFF] text-[#008CFF] font-bold px-4 py-2.5 text-xs hover:bg-[#EAF4FF]"
+                          >
+                            <i className="fa-solid fa-arrow-right-arrow-left mr-1.5"></i>
+                            Book return ride
+                          </button>
                         )}
                         {bkg.status === "CONFIRMED" &&
                           trip &&
@@ -8257,7 +8516,7 @@ const downloadTicketPdf = async () => {
                       !(
                         Number.isInteger(capacity) &&
                         capacity >= 4 &&
-                        capacity <= 60
+                        capacity <= 7
                       )
                     ) {
                       showToast(
@@ -8302,7 +8561,7 @@ const downloadTicketPdf = async () => {
                           OP_VEHICLE_TYPES.find(
                             (x) => x.label === vehicleForm.category,
                           ) || {}
-                        ).layout || "2x2",
+                        ).layout || "car4",
                       rcOwner: vehicleForm.rcOwner.trim(),
                       permitNo: vehicleForm.permitNo.trim(),
                       permitValidUpto: vehicleForm.permitValidUpto,
@@ -8314,6 +8573,9 @@ const downloadTicketPdf = async () => {
                         permit: "PENDING_REVIEW",
                         insurance: "PENDING_REVIEW",
                       },
+                      ...(vehicleForm.comfortTags.length
+                        ? { comfortTags: vehicleForm.comfortTags }
+                        : {}),
                       status: "PENDING",
                       rating: 0,
                       submittedAt: new Date().toISOString(),
@@ -8333,16 +8595,17 @@ const downloadTicketPdf = async () => {
                     ]);
                     setVehicleForm({
                       regNo: "",
-                      category: "AC Seater Coach (2x2)",
+                      category: "Sedan (4 seats)",
                       model: "",
                       colour: "",
                       year: String(new Date().getFullYear()),
-                      capacity: "16",
+                      capacity: "4",
                       rcOwner: "",
                       permitNo: "",
                       permitValidUpto: "",
                       fitnessValidUpto: "",
                       insuranceValidUpto: "",
+                      comfortTags: [],
                     });
                     showToast(
                       "Vehicle submitted for admin review. It cannot publish trips until approved.",
@@ -8493,18 +8756,49 @@ const downloadTicketPdf = async () => {
                     <select
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
                       value={vehicleForm.category}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const type = OP_VEHICLE_TYPES.find(
+                          (x) => x.label === e.target.value,
+                        );
                         setVehicleForm((p) => ({
                           ...p,
                           category: e.target.value,
-                        }))
-                      }
+                          capacity: type ? String(type.seats) : p.capacity,
+                        }));
+                      }}
                     >
                       {OP_VEHICLE_TYPES.map((v) => (
                         <option key={v.label}>{v.label}</option>
                       ))}
                     </select>
                   </label>
+                  <div className="text-xs font-bold text-slate-600 sm:col-span-2 lg:col-span-3">
+                    Comfort tags
+                    <div className="flex flex-wrap gap-2 mt-1.5">
+                      {["AC", "Boot space", "CNG", "Music", "No smoking"].map(
+                        (tag) => {
+                          const active = vehicleForm.comfortTags.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() =>
+                                setVehicleForm((p) => ({
+                                  ...p,
+                                  comfortTags: active
+                                    ? p.comfortTags.filter((x) => x !== tag)
+                                    : [...p.comfortTags, tag],
+                                }))
+                              }
+                              className={`px-3 py-1.5 rounded-full border text-xs font-bold ${active ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF]"}`}
+                            >
+                              {tag}
+                            </button>
+                          );
+                        },
+                      )}
+                    </div>
+                  </div>
                   <label className="text-xs font-bold text-slate-600">
                     Make / model
                     <input
@@ -8547,7 +8841,7 @@ const downloadTicketPdf = async () => {
                       required
                       type="number"
                       min="4"
-                      max="60"
+                      max="7"
                       value={vehicleForm.capacity}
                       onChange={(e) =>
                         setVehicleForm((p) => ({
@@ -8768,11 +9062,20 @@ const downloadTicketPdf = async () => {
                       farePerKm: Number(tripForm.farePerKm),
                       baseFare: Number(tripForm.baseFare),
                       acceptedPaymentMethods: tripForm.acceptedPaymentMethods,
+                      ...(tripForm.womenOnly ? { womenOnly: true } : {}),
                       ...(selectedApprovedDriver
                         ? {
                             driverId: approvedDriverKey(selectedApprovedDriver),
                             driverName: selectedApprovedDriver.name,
                             driverPhone: selectedApprovedDriver.phone || "",
+                            ...(selectedApprovedDriver.photo ||
+                            selectedApprovedDriver.photoURL
+                              ? {
+                                  driverPhotoUrl:
+                                    selectedApprovedDriver.photo ||
+                                    selectedApprovedDriver.photoURL,
+                                }
+                              : {}),
                           }
                         : {}),
                       status: "SCHEDULED",
@@ -9027,6 +9330,15 @@ const downloadTicketPdf = async () => {
                             <option value="ON_BOARD">On board only</option>
                           </select>
                         </label>
+                        <label className="text-xs font-bold text-slate-600 flex items-center gap-2 pt-6">
+                          <input
+                            type="checkbox"
+                            className="w-4 h-4 accent-[#008CFF]"
+                            checked={tripForm.womenOnly}
+                            onChange={(e) => setTripForm((p) => ({ ...p, womenOnly: e.target.checked }))}
+                          />
+                          Women-only ride
+                        </label>
                         <div className="sm:col-span-2 lg:col-span-3">
                           <button
                             type="submit"
@@ -9185,6 +9497,7 @@ const downloadTicketPdf = async () => {
                                               farePerKm: String(trip.farePerKm ?? "1.2"),
                                               baseFare: String(trip.baseFare ?? "50"),
                                               acceptedPaymentMethods: trip.acceptedPaymentMethods || "BOTH",
+                                              womenOnly: Boolean(trip.womenOnly),
                                             });
                                             setAddTripOpen(true); showToast("Trip copied — just pick a date and publish.", "success");
                                             document.querySelector('input[type="date"]')?.scrollIntoView({ behavior: "smooth" });
@@ -9198,7 +9511,7 @@ const downloadTicketPdf = async () => {
                                         {trip.status === "SCHEDULED" && (
                                           <span className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:gap-3 sm:w-auto">
                                             <button type="button" className="text-xs font-bold text-amber-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
-                                              const mins = window.prompt("How many minutes late is the bus?", String(trip.delayMinutes || 30));
+                                              const mins = window.prompt("How many minutes late is the car?", String(trip.delayMinutes || 30));
                                               if (mins === null) return;
                                               try { await updateDoc(doc(db, "trips", trip.id), { delayMinutes: Math.max(0, Number(mins) || 0) }); showToast("Delay updated.", "success"); }
                                               catch { showToast("Could not update delay.", "error"); }
@@ -9294,7 +9607,7 @@ const downloadTicketPdf = async () => {
                                           </div>
                                           {liveSharingTripId === trip.id ? (
                                             <span className="text-xs text-emerald-700 font-bold">
-                                              ● Sharing live — passengers can see the bus move
+                                              ● Sharing live — passengers can see the car move
                                             </span>
                                           ) : (
                                             <span className="text-xs text-slate-500">
@@ -9596,6 +9909,34 @@ const downloadTicketPdf = async () => {
                             ✓ Settled
                           </span>
                         ) : null}
+                        {bkg.luggage && bkg.luggage !== "NONE" && (
+                          <span className="bg-slate-100 text-slate-700 font-semibold px-2 py-1 rounded text-xs">
+                            <i className="fa-solid fa-suitcase mr-1"></i>
+                            {bkg.luggage.replace("_", " ").toLowerCase()}
+                          </span>
+                        )}
+                        {bkg.pickupLat != null && bkg.pickupLng != null && (
+                          <a
+                            href={`https://www.google.com/maps?q=${bkg.pickupLat},${bkg.pickupLng}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="bg-[#EAF4FF] text-[#008CFF] font-bold px-2 py-1 rounded text-xs"
+                          >
+                            <i className="fa-solid fa-location-dot mr-1"></i>
+                            Pickup pin
+                          </a>
+                        )}
+                        {bkg.passengerMessage && (
+                          <span className="bg-[#EAF4FF] text-slate-700 font-semibold px-2 py-1 rounded text-xs">
+                            <i className="fa-solid fa-message mr-1 text-[#008CFF]"></i>
+                            {bkg.passengerMessage}
+                          </span>
+                        )}
+                        {bkg.backupRequested && (
+                          <span className="bg-amber-100 text-amber-800 font-bold px-2 py-1 rounded text-xs">
+                            Backup car requested
+                          </span>
+                        )}
                         {bkg.status === "CONFIRMED" && bkg.operatorId === currentUser?.id && !bkg.noShow ? (
                           <button
                             onClick={async () => {
@@ -10671,7 +11012,7 @@ const downloadTicketPdf = async () => {
                     advance at booking time to guarantee their seat. This ₹20
                     belongs entirely to the vehicle driver/operator and is
                     subtracted from the total agreed fare. The remaining balance
-                    is paid directly to the operator or conductor upon
+                    is paid directly to the operator or driver upon
                     boarding. Cash at boarding bookings carry no online
                     advance — the full fare is settled with the operator at
                     boarding.

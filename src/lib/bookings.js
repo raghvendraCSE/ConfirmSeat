@@ -60,6 +60,9 @@ const BOOKING_DOC_KEYS = [
   "bookingTime",
   "groupSize",
   "status",
+  "luggage",
+  "pickupLat",
+  "pickupLng",
 ];
 
 function bookingToLocal(docSnap) {
