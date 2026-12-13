@@ -60,6 +60,22 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
     }, 1000);
   };
 
+  // Paste can bring "+91 98765 43210", "091-98765-43210" or spaces and
+  // dashes. Keep the LAST 10 digits: slicing the FIRST 10 of
+  // "919876543210" would send the OTP to 9198765432 — a wrong number.
+  const normalizePastedPhone = (value) => {
+    const digits = String(value || "").replace(/\D/g, "");
+    return digits.length > 10 ? digits.slice(-10) : digits;
+  };
+
+  // An OTP paste can bring a whole SMS ("123456 is your code…"). Keep
+  // the last 6 digits so a number written before the code cannot push
+  // the real code out.
+  const normalizePastedOtp = (value) => {
+    const digits = String(value || "").replace(/\D/g, "");
+    return digits.length > 6 ? digits.slice(-6) : digits;
+  };
+
   const handleSendOtp = async (event) => {
     event?.preventDefault();
     setError("");
@@ -134,6 +150,14 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
                 onChange={(e) =>
                   setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
                 }
+                onPaste={(e) => {
+                  e.preventDefault();
+                  setPhone(
+                    normalizePastedPhone(
+                      e.clipboardData?.getData("text") || "",
+                    ),
+                  );
+                }}
                 className="flex-1 px-3 py-3 text-sm outline-none"
               />
             </div>
@@ -195,6 +219,12 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
               onChange={(e) =>
                 setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
               }
+              onPaste={(e) => {
+                e.preventDefault();
+                setOtp(
+                  normalizePastedOtp(e.clipboardData?.getData("text") || ""),
+                );
+              }}
               className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm tracking-[0.3em] text-center outline-none focus:border-brand-teal focus:ring-2 focus:ring-teal-100"
             />
           </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from "react";
 
 import {
   loadUserProfile,
@@ -17,6 +17,8 @@ import {
   updateProfile,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
 } from "firebase/auth";
 
 import { auth, db, authReady } from "./lib/firebase.js";
@@ -32,11 +34,11 @@ import {
   submitTripRating,
   subscribeTripRatings,
 } from "./lib/cloudData.js";
+import { getOperatorStaff, getOperatorExpenses, addOperatorStaff, addOperatorExpense } from "./lib/operatorRecords.js";
 import {
   saveOperatorUpiId,
   subscribeOperatorStatus,
 } from "./lib/operatorStatus.js";
-import { getFunctions, httpsCallable } from "firebase/functions";
 import {
   doc,
   getDoc,
@@ -81,11 +83,11 @@ import {
 import AppFooter from "./components/AppFooter.jsx";
 import LegalDocContent, { LEGAL_TABS } from "./components/LegalDocs.jsx";
 import TicketQR, { UpiQr } from "./components/TicketQR.jsx";
-import TrackBus from "./components/TrackBus.jsx";
-import BoardingScanner from "./components/BoardingScanner.jsx";
+const TrackBus = lazy(() => import("./components/TrackBus.jsx"));
+const BoardingScanner = lazy(() => import("./components/BoardingScanner.jsx"));
 import PhoneLogin from "./components/PhoneLogin.jsx";
-import RescheduleFlow from "./components/RescheduleFlow.jsx";
-import RefundPolicy from "./components/RefundPolicy.jsx";
+const RescheduleFlow = lazy(() => import("./components/RescheduleFlow.jsx"));
+const RefundPolicy = lazy(() => import("./components/RefundPolicy.jsx"));
 // Passenger High-5 (13 Dec 2026): trip-status banner, driver & car card,
 // family live-trip share, trip alerts opt-in.
 import TripStatusBanner from "./components/TripStatusBanner.jsx";
@@ -554,6 +556,7 @@ function App() {
   const tripPublishInProgress = useRef(false);
   const [tripForm, setTripForm] = useState({
     vehicleId: "",
+    driverId: "",
     originId: "LKO",
     destinationId: "GZP",
     date: "",
@@ -649,13 +652,15 @@ function App() {
   const [showBoardingScanner, setShowBoardingScanner] = useState(false);
   const [publicOperator, setPublicOperator] = useState(null);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [operatorStaffList, setOperatorStaffList] = useState([]);
+  useEffect(() => { if (currentUser?.id) getOperatorStaff(currentUser.id).then(setOperatorStaffList).catch(() => {}); }, [currentUser?.id]);
   const operatorTools = [
-                      ["Add staff", () => { const name = window.prompt("Staff name"); if (!name) return; const phone = window.prompt("Staff phone") || ""; const role = window.prompt("Role (Manager / Conductor / Driver)", "Conductor") || "Staff"; const key = `cs-staff-${currentUser?.id}`; const list = JSON.parse(localStorage.getItem(key) || "[]"); list.push({ name, phone, role }); localStorage.setItem(key, JSON.stringify(list)); showToast(`Staff added: ${name}`, "success"); }],
-                      ["View staff", () => { const list = JSON.parse(localStorage.getItem(`cs-staff-${currentUser?.id}`) || "[]"); window.alert(list.length ? list.map((x) => `${x.name} · ${x.role} · ${x.phone}`).join("\n") : "No staff added yet."); }],
-                      ["Add expense", () => { const label = window.prompt("Expense (Diesel / Toll / Driver)"); if (!label) return; const amount = Number(window.prompt("Amount (₹)") || 0); if (!amount) return; const key = `cs-expenses-${currentUser?.id}`; const list = JSON.parse(localStorage.getItem(key) || "[]"); list.push({ label, amount, date: new Date().toISOString().slice(0,10) }); localStorage.setItem(key, JSON.stringify(list)); showToast(`Expense saved: ${label} ₹${amount}`, "success"); }],
-                      ["View expenses", () => { const list = JSON.parse(localStorage.getItem(`cs-expenses-${currentUser?.id}`) || "[]"); window.alert(list.length ? list.map((x) => `${x.date} · ${x.label} · ₹${x.amount}`).join("\n") : "No expenses yet."); }],
+                      ["Add staff", async () => { const name = window.prompt("Staff name"); if (!name) return; const phone = window.prompt("Staff phone") || ""; const role = window.prompt("Role (Manager / Conductor / Driver)", "Conductor") || "Staff"; try { await addOperatorStaff(currentUser.id, { name, phone, role }); showToast(`Staff added: ${name}`, "success"); } catch { showToast("Could not save staff.", "error"); } }],
+                      ["View staff", async () => { const list = await getOperatorStaff(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.name} · ${x.role} · ${x.phone}`).join("\n") : "No staff added yet."); }],
+                      ["Add expense", async () => { const label = window.prompt("Expense (Diesel / Toll / Driver)"); if (!label) return; const amount = Number(window.prompt("Amount (₹)") || 0); if (!amount) return; try { await addOperatorExpense(currentUser.id, { label, amount, date: new Date().toISOString().slice(0,10) }); showToast(`Expense saved: ${label} ₹${amount}`, "success"); } catch { showToast("Could not save expense.", "error"); } }],
+                      ["View expenses", async () => { const list = await getOperatorExpenses(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.date} · ${x.label} · ₹${x.amount}`).join("\n") : "No expenses yet."); }],
                       ["Coupon", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date} (Waitlist: ${t.waitlistCount || 0})`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const code = window.prompt("Coupon code", trip.couponCode || "REGULAR50"); if (code === null) return; const off = window.prompt("Discount amount (₹)", String(trip.couponDiscount || 50)); if (off === null) return; try { await updateDoc(doc(db, "trips", trip.id), { couponCode: code.toUpperCase(), couponDiscount: Number(off) || 0 }); showToast("Coupon saved.", "success"); } catch { showToast("Could not save coupon.", "error"); } }],
-                      ["Payout statement", () => { const mine = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED"); const expenses = JSON.parse(localStorage.getItem(`cs-expenses-${currentUser?.id}`) || "[]"); const totalExp = expenses.reduce((a, x) => a + x.amount, 0); const earned = mine.reduce((a, b) => a + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0); const rows = [["Payout statement"],["Operator", currentUser?.businessName || currentUser?.fullName || ""],["Date", new Date().toISOString().slice(0,10)],[""],["Booking","Advance","Balance","Collected"], ...mine.map((b) => [b.id, b.advancePaid || 0, b.balanceDue || 0, b.operatorReportedCollected || b.cashCollected ? "Yes" : "No"]), [""],["Total earnings", earned],["Total expenses", totalExp],["Net", earned - totalExp]]; const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payout-statement.csv"; a.click(); URL.revokeObjectURL(a.href); }],
+                      ["Payout statement", async () => { const mine = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED"); const expenses = await getOperatorExpenses(currentUser.id).catch(() => []); const totalExp = expenses.reduce((a, x) => a + x.amount, 0); const earned = mine.reduce((a, b) => a + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0); const rows = [["Payout statement"],["Operator", currentUser?.businessName || currentUser?.fullName || ""],["Date", new Date().toISOString().slice(0,10)],[""],["Booking","Advance","Balance","Collected"], ...mine.map((b) => [b.id, b.advancePaid || 0, b.balanceDue || 0, b.operatorReportedCollected || b.cashCollected ? "Yes" : "No"]), [""],["Total earnings", earned],["Total expenses", totalExp],["Net", earned - totalExp]]; const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payout-statement.csv"; a.click(); URL.revokeObjectURL(a.href); }],
                       ["Message passengers", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date}`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || ""); if (msg === null) return; try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); } catch { showToast("Could not send message.", "error"); } }],
                       ["Earnings & Manifest", () => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); }],
                     ];
@@ -1529,6 +1534,18 @@ function App() {
     setCurrentView("AUTH");
   };
 
+  // Phone par site khulte hi pehle login/signup (owner request, 13 Dec 2026):
+  // mobile width, not logged in, once per session after splash. Desktop and
+  // logged-in users land on HOME as before; guests can still go back/home.
+  useEffect(() => {
+    if (authInitializing || !splashDone || currentUser) return;
+    if (window.innerWidth >= 768) return;
+    if (sessionStorage.getItem("cs-mobile-auth-first") === "1") return;
+    sessionStorage.setItem("cs-mobile-auth-first", "1");
+    openAuth("login", "PASSENGER");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authInitializing, splashDone, currentUser]);
+
   const completeSignupAfterVerification = async (firebaseUser) => {
     const email = (firebaseUser.email || pendingVerificationEmail)
       .trim()
@@ -1849,12 +1866,71 @@ function App() {
   // Google sign-in (passenger): Firebase popup shows the verified
   // ConfirmSeats branding on Google's consent screen. Google accounts are
   // email-verified, so the shared post-login setup runs directly.
+  //
+  // Popups are blocked in in-app browsers (WhatsApp / Instagram) and can
+  // get stuck in an installed iOS app, so phones and in-app browsers use
+  // a full-page redirect instead — the page reloads and the auth-state
+  // listener signs the user in on return. Desktop keeps the popup.
+  const shouldUseGoogleRedirect = () => {
+    if (typeof window === "undefined") return false;
+    const ua = window.navigator.userAgent || "";
+    const standalone =
+      window.matchMedia?.("(display-mode: standalone)")?.matches ||
+      window.navigator.standalone === true;
+    const inAppBrowser = /FBAN|FBAV|Instagram|WhatsApp|Line|; wv\)/i.test(ua);
+    const mobile = /Mobi|Android|iPhone|iPad|iPod/i.test(ua);
+    return standalone || inAppBrowser || mobile;
+  };
+
+  // One error mapping for both Google paths (popup + redirect): redirect
+  // errors surface through getRedirectResult, not the auth listener.
+  const googleSignInErrorMessage = (err) => {
+    if (
+      err.code === "auth/popup-closed-by-user" ||
+      err.code === "auth/cancelled-popup-request"
+    ) {
+      return "Google sign-in was cancelled. Please try again.";
+    }
+    if (err.code === "auth/popup-blocked") {
+      return "Your browser blocked the Google sign-in popup. Allow popups for this site and try again.";
+    }
+    if (err.code === "auth/operation-not-allowed") {
+      return "Google sign-in is not enabled yet. Please use email or phone OTP login.";
+    }
+    if (err.code === "auth/unauthorized-domain") {
+      return "This domain is not authorized for Google sign-in yet. Please use email or phone OTP login.";
+    }
+    if (err.code === "auth/account-exists-with-different-credential") {
+      return "An account with this email already exists with a different sign-in method. Please log in with email and password.";
+    }
+    return err.message || "Could not sign in with Google.";
+  };
+
+  // Surface Google redirect sign-in errors after a redirect return.
+  // Success needs no handling here: the auth-state listener signs the
+  // user in when the session is restored on page load.
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth).catch((err) => {
+      if (!active) return;
+      console.error("Google redirect sign-in failed:", err);
+      setAuthError(googleSignInErrorMessage(err));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleGoogleSignIn = async () => {
     setAuthError("");
     setAuthBusy(true);
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
+      if (shouldUseGoogleRedirect()) {
+        await signInWithRedirect(auth, provider);
+        return;
+      }
       const credential = await signInWithPopup(auth, provider);
       await completeSignIn(
         credential.user,
@@ -1862,30 +1938,7 @@ function App() {
       );
     } catch (err) {
       console.error("Google sign-in failed:", err);
-      if (
-        err.code === "auth/popup-closed-by-user" ||
-        err.code === "auth/cancelled-popup-request"
-      ) {
-        setAuthError("Google sign-in was cancelled. Please try again.");
-      } else if (err.code === "auth/popup-blocked") {
-        setAuthError(
-          "Your browser blocked the Google sign-in popup. Allow popups for this site and try again.",
-        );
-      } else if (err.code === "auth/operation-not-allowed") {
-        setAuthError(
-          "Google sign-in is not enabled yet. Please use email or phone OTP login.",
-        );
-      } else if (err.code === "auth/unauthorized-domain") {
-        setAuthError(
-          "This domain is not authorized for Google sign-in yet. Please use email or phone OTP login.",
-        );
-      } else if (err.code === "auth/account-exists-with-different-credential") {
-        setAuthError(
-          "An account with this email already exists with a different sign-in method. Please log in with email and password.",
-        );
-      } else {
-        setAuthError(err.message || "Could not sign in with Google.");
-      }
+      setAuthError(googleSignInErrorMessage(err));
     } finally {
       setAuthBusy(false);
     }
@@ -2152,6 +2205,12 @@ function App() {
 // PNG). Renders the #print-ticket card with html2pdf.js (lazy-loaded so
 // the main bundle stays small); falls back to window.print() if the
 // library fails to load or render.
+//
+// 13 Dec 2026: the PDF is built as a blob first. On iOS the blob is
+// opened in a new tab instead of downloaded — iOS Safari and installed
+// PWAs cannot reliably download blobs, and window.print() can fail
+// silently there, so the browser's own PDF viewer (with its Share/Save
+// options) is the way the passenger actually keeps the ticket.
 const downloadTicketPdf = async () => {
   if (!latestBooking || downloadingTicket) return;
   const el = document.getElementById("print-ticket");
@@ -2161,23 +2220,46 @@ const downloadTicketPdf = async () => {
   }
   setDownloadingTicket(true);
   showToast(t("success.downloadingTicket"), "info");
+  let blobUrl = null;
   try {
     const html2pdf = (await import("html2pdf.js")).default;
-    await html2pdf()
+    const filename = `${latestBooking.id}-ticket.pdf`;
+    const blob = await html2pdf()
       .set({
         margin: 8,
-        filename: `${latestBooking.id}-ticket.pdf`,
+        filename,
         image: { type: "jpeg", quality: 0.95 },
         html2canvas: { scale: 2, useCORS: true },
         jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
       })
       .from(el)
-      .save();
-    showToast(t("success.ticketDownloaded"), "success");
+      .output("blob");
+    blobUrl = URL.createObjectURL(blob);
+    const isIOS = /iPhone|iPad|iPod/i.test(
+      window.navigator.userAgent || "",
+    );
+    if (isIOS) {
+      const opened = window.open(blobUrl, "_blank");
+      if (opened) {
+        showToast(t("success.ticketOpened"), "success");
+      } else {
+        // Popup blocked: fall back to the in-page print path.
+        window.print();
+      }
+    } else {
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast(t("success.ticketDownloaded"), "success");
+    }
   } catch {
     showToast(t("success.ticketDownloadFailed"), "warning");
     window.print();
   } finally {
+    if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
     setDownloadingTicket(false);
   }
 };
@@ -3348,6 +3430,7 @@ const downloadTicketPdf = async () => {
         throw new Error("Your verified Firebase session does not match this operator account.");
       }
 
+      const { getFunctions, httpsCallable } = await import("firebase/functions");
       const functions = getFunctions(auth.app, "asia-south1");
       const confirmCompletion = httpsCallable(functions, "confirmTripCompletion");
       await confirmCompletion({ tripId });
@@ -4111,7 +4194,8 @@ const downloadTicketPdf = async () => {
             <label className={OP_LABEL}>Phone number</label>
             <input
               type="tel"
-              autoComplete="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
               value={authForm.phone}
               onChange={(e) =>
                 setAuthForm((p) => ({ ...p, phone: e.target.value }))
@@ -4184,19 +4268,10 @@ const downloadTicketPdf = async () => {
       </form>
     );
   };
-  if (authInitializing) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-brand-surface">
-        <div className="text-center">
-          <img src="/confirmseats-logo.svg" alt="ConfirmSeats logo" className="w-24 h-24 rounded-3xl mx-auto shadow-lg" /><div className="text-lg font-bold text-brand-navy mt-4">ConfirmSeats</div>
-          <p className="mt-2 text-sm text-slate-500">
-            Restoring your session...
-          </p>
-        </div>
-      </div>
-    );
-  }
+  // No blocking white restoring screen: splash overlay (with logo
+  // transition) shows first while auth restores underneath.
   return (
+    <Suspense fallback={null}>
     <div className="min-h-screen flex flex-col bg-[linear-gradient(180deg,#050B1F_0%,#0A1F44_340px,#DCEBFF_720px,#EAF4FF_100%)] text-brand-navy pb-20 md:pb-0">
       {!splashDone && (
         <div
@@ -4262,7 +4337,7 @@ const downloadTicketPdf = async () => {
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("HOME")}
-              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-compass mr-1.5"></i> {t("nav.findTrips")}
             </button>
@@ -4273,7 +4348,7 @@ const downloadTicketPdf = async () => {
                 if (!currentUser) openAuth("login");
                 else setCurrentView("MY_BOOKINGS");
               }}
-              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-ticket mr-1.5"></i> {t("nav.myBookings")} (
               {currentUser
@@ -4292,7 +4367,7 @@ const downloadTicketPdf = async () => {
                   setCurrentRole("OPERATOR");
                   setCurrentView("OPERATOR_DASH");
                 }}
-                className={`nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+                className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
               >
                 <i className="fa-solid fa-gauge mr-1.5"></i> Dashboard
               </button>
@@ -4301,7 +4376,7 @@ const downloadTicketPdf = async () => {
               <span className="relative">
                 <button
                   onClick={() => setToolsOpen((v) => !v)}
-                  className="nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
+                  className="nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
                 >
                   <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> Tools ▾
                 </button>
@@ -4318,7 +4393,7 @@ const downloadTicketPdf = async () => {
             )}
             <button
               onClick={() => setCurrentView("SOS")}
-              className={`lg:min-w-[132px] text-center px-3 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
+              className={`whitespace-nowrap px-2.5 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
             >
               <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
             </button>
@@ -4329,14 +4404,14 @@ const downloadTicketPdf = async () => {
                   showToast("Please log in to contact support.", "info");
                 } else setCurrentView("SUPPORT");
               }}
-              className={`nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "SUPPORT" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "SUPPORT" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-circle-question mr-1.5"></i> {t("nav.help")}
             </button>
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("TRACK")}
-              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-location-dot mr-1.5"></i> {t("nav.trackBus")}
             </button>
@@ -4344,12 +4419,8 @@ const downloadTicketPdf = async () => {
           </nav>
 
           {/* Role Switcher Sandbox Toolbar */}
-          <div className="hidden md:flex items-center gap-3 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
-            {!isOperatorAccount && (
-              <span className="text-xs font-bold text-slate-500 px-2 uppercase tracking-wider hidden lg:inline">
-                Active Role:
-              </span>
-            )}
+          {(currentUser?.role === "OPERATOR" || isAdminVerified) && (
+          <div className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
 
 {!isOperatorAccount && (
             <button
@@ -4430,6 +4501,7 @@ const downloadTicketPdf = async () => {
               </button>
             )}
           </div>
+          )}
 
           {/* Language toggle (EN / हिंदी) — passenger screens */}
           <div className="hidden lg:flex items-center bg-slate-100 border border-slate-200 rounded-full p-1 shrink-0">
@@ -4460,19 +4532,8 @@ const downloadTicketPdf = async () => {
                   }}
                   className="text-xs font-bold text-[#008CFF] border border-[#008CFF]/40 rounded-full px-3 py-2 hover:bg-[#EAF4FF]"
                 >
-                  <i className="fa-solid fa-user mr-1"></i>Profile
+                  <span className="w-6 h-6 rounded-full bg-[#008CFF] text-white text-[11px] font-extrabold inline-flex items-center justify-center mr-1.5 align-middle">{(currentUser.fullName || "U").charAt(0).toUpperCase()}</span><span className="max-w-24 truncate inline-block align-middle">{currentUser.fullName || "Profile"}</span>
                 </button>
-                <span
-                  className="hidden lg:flex items-center gap-2 bg-slate-100 border border-slate-200 rounded-full pl-1 pr-3 py-1"
-                  title={currentUser.email}
-                >
-                  <span className="w-6 h-6 rounded-full bg-[#008CFF] text-white text-[11px] font-extrabold flex items-center justify-center">
-                    {(currentUser.fullName || "U").charAt(0).toUpperCase()}
-                  </span>
-                  <span className="text-xs font-bold text-slate-700 max-w-28 truncate">
-                    {currentUser.fullName}
-                  </span>
-                </span>
                 <button
                   onClick={handleLogout}
                   className="text-xs font-bold border border-slate-300 text-slate-600 rounded-full px-3 py-2 hover:bg-slate-100"
@@ -4517,10 +4578,12 @@ const downloadTicketPdf = async () => {
               <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "OPERATOR_DASH" ? "text-[#008CFF]" : ""}`}>
                 <i className="fa-solid fa-gauge mr-1.5"></i> Dashboard
               </button>
-              <div className="py-2 border-b border-slate-100">
-                <p className="py-1 text-xs font-bold uppercase tracking-wide text-slate-400"><i className="fa-solid fa-screwdriver-wrench mr-1.5"></i>Tools</p>
-                {operatorTools.map(([label, action]) => (
-                  <button key={label} type="button" onClick={() => { setMobileMenuOpen(false); action(); }} className="block w-full text-left py-2 pl-5 hover:text-[#008CFF]">
+              <div className="border-b border-slate-100">
+                <button type="button" onClick={() => setToolsOpen((v) => !v)} className="w-full text-left py-3 hover:text-[#008CFF]" aria-expanded={toolsOpen}>
+                  <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> Tools {toolsOpen ? "▴" : "▾"}
+                </button>
+                {toolsOpen && operatorTools.map(([label, action]) => (
+                  <button key={label} type="button" onClick={() => { setToolsOpen(false); setMobileMenuOpen(false); action(); }} className="block w-full text-left py-2 pl-5 hover:text-[#008CFF]">
                     {label}
                   </button>
                 ))}
@@ -4977,7 +5040,8 @@ const downloadTicketPdf = async () => {
                               <input
                                 required
                                 type="tel"
-                                autoComplete="tel"
+                                inputMode="numeric"
+                                autoComplete="tel-national"
                                 value={authForm.phone}
                                 onChange={(e) =>
                                   setAuthForm((p) => ({
@@ -5945,7 +6009,9 @@ const downloadTicketPdf = async () => {
                         {t("seats.phone")}
                       </label>
                       <input
-                        type="text"
+                        type="tel"
+                        inputMode="numeric"
+                        autoComplete="tel-national"
                         value={passengerDetails.phone}
                         onChange={(e) =>
                           setPassengerDetails((prev) => ({
@@ -7258,13 +7324,14 @@ const downloadTicketPdf = async () => {
                     Phone number
                   </label>
                   <input
+                    type="tel"
                     value={profileForm.phone}
                     onChange={(e) =>
                       setProfileForm((p) => ({ ...p, phone: e.target.value }))
                     }
                     className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
-                    inputMode="tel"
-                    autoComplete="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
                     placeholder="Enter phone number"
                   />
                 </div>
@@ -7927,10 +7994,9 @@ const downloadTicketPdf = async () => {
                             </p>
                           </div>
                         )}
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 gap-2">
                           {[
                             { id: "UPI_MANUAL", label: t("activation.manualUpi") },
-                            { id: "CASH", label: t("activation.manualCash") },
                           ].map((m) => (
                             <button
                               key={m.id}
@@ -8576,6 +8642,15 @@ const downloadTicketPdf = async () => {
 
               {/* Publish a trip: only vehicles approved for this operator are selectable */}
               {(() => {
+                // Only drivers whose identity is approved may be selected
+                // here. The driver identity-approval flow is still to be
+                // built; until then this list stays empty and the field is
+                // optional so trip publishing is not blocked.
+                const approvedDrivers = operatorStaffList.filter((x) => x.identityApproved === true && /driver/i.test(x.role || ""));
+                const approvedDriverKey = (d) => String(d.id || d.phone || d.name || "");
+                const selectedApprovedDriver = approvedDrivers.find(
+                  (d) => approvedDriverKey(d) === tripForm.driverId,
+                );
                 const myApprovedVehicles = vehicles.filter(
                   (v) =>
                     v.operatorId === currentUser?.id && v.status === "APPROVED",
@@ -8684,6 +8759,13 @@ const downloadTicketPdf = async () => {
                       farePerKm: Number(tripForm.farePerKm),
                       baseFare: Number(tripForm.baseFare),
                       acceptedPaymentMethods: tripForm.acceptedPaymentMethods,
+                      ...(selectedApprovedDriver
+                        ? {
+                            driverId: approvedDriverKey(selectedApprovedDriver),
+                            driverName: selectedApprovedDriver.name,
+                            driverPhone: selectedApprovedDriver.phone || "",
+                          }
+                        : {}),
                       status: "SCHEDULED",
                       safetyInspectionCompleted: true,
                     };
@@ -8782,6 +8864,24 @@ const downloadTicketPdf = async () => {
                               </option>
                             ))}
                           </select>
+                        </label>
+                        <label className="text-xs font-bold text-slate-600">
+                          Approved driver
+                          <select
+                            className={fieldClass + " mt-1"}
+                            value={tripForm.driverId}
+                            onChange={(e) => setTripForm((p) => ({ ...p, driverId: e.target.value }))}
+                          >
+                            <option value="">Select approved driver (optional)</option>
+                            {approvedDrivers.map((d) => (
+                              <option key={approvedDriverKey(d)} value={approvedDriverKey(d)}>
+                                {d.name}{d.phone ? ` · ${d.phone}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                          {approvedDrivers.length === 0 && (
+                            <span className="block mt-1 font-normal text-slate-400">Only identity-approved drivers will appear here. Driver identity approval coming soon.</span>
+                          )}
                         </label>
                         <label className="text-xs font-bold text-slate-600">
                           From
@@ -9016,6 +9116,23 @@ const downloadTicketPdf = async () => {
                                           {trip.date} · {trip.departureTime} · Arrival: {trip.estimatedArrivalTime || "Not specified"}
                                         </div>
                                         <div className="text-slate-600">
+                                          <i className="fa-solid fa-id-card mr-1 text-slate-400"></i>
+                                          Driver:{" "}
+                                          {trip.driverName ? (
+                                            <>
+                                              <span className="font-bold text-slate-800">{trip.driverName}</span>
+                                              {trip.driverPhone && (
+                                                <>
+                                                  {" · "}
+                                                  <a href={`tel:${trip.driverPhone}`} className="font-bold text-[#008CFF] hover:underline">{trip.driverPhone}</a>
+                                                </>
+                                              )}
+                                            </>
+                                          ) : (
+                                            "Not assigned"
+                                          )}
+                                        </div>
+                                        <div className="text-slate-600">
                                           {awaiting
                                             ? "Awaiting operator completion confirmation"
                                             : trip.status === "IN_PROGRESS"
@@ -9050,6 +9167,7 @@ const downloadTicketPdf = async () => {
                                           onClick={() => {
                                             setTripForm({
                                               vehicleId: trip.vehicleId || "",
+                                              driverId: trip.driverId || "",
                                               originId: trip.originId || "LKO",
                                               destinationId: trip.destinationId || "GZP",
                                               date: "",
@@ -9083,14 +9201,6 @@ const downloadTicketPdf = async () => {
                                               catch { showToast("Could not block seats.", "error"); }
                                             }}>Block seats{(trip.blockedSeats || []).length ? ` (${trip.blockedSeats.join(",")})` : ""}</button>
                                             <button type="button" className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
-                                              const name = window.prompt("Driver name", trip.driverName || "");
-                                              if (name === null) return;
-                                              const phone = window.prompt("Driver phone", trip.driverPhone || "");
-                                              if (phone === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { driverName: name, driverPhone: phone }); showToast("Driver assigned.", "success"); }
-                                              catch { showToast("Could not assign driver.", "error"); }
-                                            }}>Driver{trip.driverName ? `: ${trip.driverName}` : " assign"}</button>
-                                            <button type="button" className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const time = window.prompt("Departure time (HH:MM)", trip.departureTime || "");
                                               if (time === null) return;
                                               const fare = window.prompt("Base fare (₹)", String(trip.baseFare ?? ""));
@@ -9108,14 +9218,8 @@ const downloadTicketPdf = async () => {
                                               try { await updateDoc(doc(db, "trips", trip.id), patch); showToast("Trip updated.", "success"); }
                                               catch { showToast("Could not update trip.", "error"); }
                                             }}>Edit time / fare</button>
-                                            <button type="button" className="text-xs font-bold text-[#008CFF] bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
-                                              const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || "");
-                                              if (msg === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); }
-                                              catch { showToast("Could not send message.", "error"); }
-                                            }}>Message passengers</button>
-                                            <span className="text-xs text-slate-500">Waitlist: {trip.waitlistCount || 0}</span>
-                                            <button type="button" className="text-xs font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
+                                            <span className="text-xs text-slate-500 self-center text-center sm:text-left">Waitlist: {trip.waitlistCount || 0}</span>
+                                            <button type="button" className="col-span-2 sm:col-span-1 text-xs font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const reason = window.prompt("Reason for cancelling this trip (passengers will see it)");
                                               if (!reason) return;
                                               if (!window.confirm("Cancel this trip? Booked passengers will be refunded.")) return;
@@ -10684,14 +10788,23 @@ const downloadTicketPdf = async () => {
           <span>My Bookings</span>
         </button>
         <button
-          onClick={() => {
-            if (!currentUser) openAuth("login");
-            else setCurrentView("SUPPORT");
-          }}
-          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SUPPORT" ? "text-[#008CFF]" : "text-slate-500"}`}
+          onClick={() => setCurrentView("SOS")}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SOS" ? "text-rose-600" : "text-rose-500"}`}
+          aria-label="SOS emergency help"
         >
-          <i className="fa-solid fa-headset text-base mb-0.5"></i>
-          <span>Help &amp; Support</span>
+          <span className="-mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-rose-600 text-white shadow-lg shadow-rose-900/30 ring-4 ring-white">
+            <i className="fa-solid fa-triangle-exclamation text-xl"></i>
+          </span>
+          <span className="mt-0.5">{t("nav.sos")}</span>
+        </button>
+        {/* Track lives here for one-tap access during a trip; Help &
+            Support stays in the menu. */}
+        <button
+          onClick={() => setCurrentView("TRACK")}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "TRACK" ? "text-[#008CFF]" : "text-slate-500"}`}
+        >
+          <i className="fa-solid fa-location-dot text-base mb-0.5"></i>
+          <span>{t("nav.trackBus")}</span>
         </button>
         <button
           onClick={() => {
@@ -10842,6 +10955,7 @@ const downloadTicketPdf = async () => {
       />
       )}
     </div>
+    </Suspense>
   );
 }
 
