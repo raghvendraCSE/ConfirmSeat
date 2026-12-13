@@ -6,9 +6,10 @@ import ErrorBoundary from './components/ErrorBoundary.jsx';
 import UpdateBanner from './components/UpdateBanner.jsx';
 import { registerAppServiceWorker } from './lib/notifications.js';
 
-// App-shell service worker (offline cache, public/sw.js). Registered
-// once at startup; the push service worker (firebase-messaging-sw.js)
-// is registered separately, only when the passenger opts into alerts.
+// The single service worker (offline cache + background push,
+// public/sw.js, scope /). Registered once at startup; enabling trip
+// alerts later reuses this same registration, so the cache worker is
+// never evicted by a second worker.
 registerAppServiceWorker();
 
 createRoot(document.getElementById('root')).render(

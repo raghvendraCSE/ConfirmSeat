@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from "react";
 
 import {
   loadUserProfile,
@@ -34,11 +34,11 @@ import {
   submitTripRating,
   subscribeTripRatings,
 } from "./lib/cloudData.js";
+import { getOperatorStaff, getOperatorExpenses, addOperatorStaff, addOperatorExpense } from "./lib/operatorRecords.js";
 import {
   saveOperatorUpiId,
   subscribeOperatorStatus,
 } from "./lib/operatorStatus.js";
-import { getFunctions, httpsCallable } from "firebase/functions";
 import {
   doc,
   getDoc,
@@ -83,11 +83,11 @@ import {
 import AppFooter from "./components/AppFooter.jsx";
 import LegalDocContent, { LEGAL_TABS } from "./components/LegalDocs.jsx";
 import TicketQR, { UpiQr } from "./components/TicketQR.jsx";
-import TrackBus from "./components/TrackBus.jsx";
-import BoardingScanner from "./components/BoardingScanner.jsx";
+const TrackBus = lazy(() => import("./components/TrackBus.jsx"));
+const BoardingScanner = lazy(() => import("./components/BoardingScanner.jsx"));
 import PhoneLogin from "./components/PhoneLogin.jsx";
-import RescheduleFlow from "./components/RescheduleFlow.jsx";
-import RefundPolicy from "./components/RefundPolicy.jsx";
+const RescheduleFlow = lazy(() => import("./components/RescheduleFlow.jsx"));
+const RefundPolicy = lazy(() => import("./components/RefundPolicy.jsx"));
 // Passenger High-5 (13 Dec 2026): trip-status banner, driver & car card,
 // family live-trip share, trip alerts opt-in.
 import TripStatusBanner from "./components/TripStatusBanner.jsx";
@@ -652,13 +652,15 @@ function App() {
   const [showBoardingScanner, setShowBoardingScanner] = useState(false);
   const [publicOperator, setPublicOperator] = useState(null);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [operatorStaffList, setOperatorStaffList] = useState([]);
+  useEffect(() => { if (currentUser?.id) getOperatorStaff(currentUser.id).then(setOperatorStaffList).catch(() => {}); }, [currentUser?.id]);
   const operatorTools = [
-                      ["Add staff", () => { const name = window.prompt("Staff name"); if (!name) return; const phone = window.prompt("Staff phone") || ""; const role = window.prompt("Role (Manager / Conductor / Driver)", "Conductor") || "Staff"; const key = `cs-staff-${currentUser?.id}`; const list = JSON.parse(localStorage.getItem(key) || "[]"); list.push({ name, phone, role }); localStorage.setItem(key, JSON.stringify(list)); showToast(`Staff added: ${name}`, "success"); }],
-                      ["View staff", () => { const list = JSON.parse(localStorage.getItem(`cs-staff-${currentUser?.id}`) || "[]"); window.alert(list.length ? list.map((x) => `${x.name} · ${x.role} · ${x.phone}`).join("\n") : "No staff added yet."); }],
-                      ["Add expense", () => { const label = window.prompt("Expense (Diesel / Toll / Driver)"); if (!label) return; const amount = Number(window.prompt("Amount (₹)") || 0); if (!amount) return; const key = `cs-expenses-${currentUser?.id}`; const list = JSON.parse(localStorage.getItem(key) || "[]"); list.push({ label, amount, date: new Date().toISOString().slice(0,10) }); localStorage.setItem(key, JSON.stringify(list)); showToast(`Expense saved: ${label} ₹${amount}`, "success"); }],
-                      ["View expenses", () => { const list = JSON.parse(localStorage.getItem(`cs-expenses-${currentUser?.id}`) || "[]"); window.alert(list.length ? list.map((x) => `${x.date} · ${x.label} · ₹${x.amount}`).join("\n") : "No expenses yet."); }],
+                      ["Add staff", async () => { const name = window.prompt("Staff name"); if (!name) return; const phone = window.prompt("Staff phone") || ""; const role = window.prompt("Role (Manager / Conductor / Driver)", "Conductor") || "Staff"; try { await addOperatorStaff(currentUser.id, { name, phone, role }); showToast(`Staff added: ${name}`, "success"); } catch { showToast("Could not save staff.", "error"); } }],
+                      ["View staff", async () => { const list = await getOperatorStaff(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.name} · ${x.role} · ${x.phone}`).join("\n") : "No staff added yet."); }],
+                      ["Add expense", async () => { const label = window.prompt("Expense (Diesel / Toll / Driver)"); if (!label) return; const amount = Number(window.prompt("Amount (₹)") || 0); if (!amount) return; try { await addOperatorExpense(currentUser.id, { label, amount, date: new Date().toISOString().slice(0,10) }); showToast(`Expense saved: ${label} ₹${amount}`, "success"); } catch { showToast("Could not save expense.", "error"); } }],
+                      ["View expenses", async () => { const list = await getOperatorExpenses(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.date} · ${x.label} · ₹${x.amount}`).join("\n") : "No expenses yet."); }],
                       ["Coupon", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date} (Waitlist: ${t.waitlistCount || 0})`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const code = window.prompt("Coupon code", trip.couponCode || "REGULAR50"); if (code === null) return; const off = window.prompt("Discount amount (₹)", String(trip.couponDiscount || 50)); if (off === null) return; try { await updateDoc(doc(db, "trips", trip.id), { couponCode: code.toUpperCase(), couponDiscount: Number(off) || 0 }); showToast("Coupon saved.", "success"); } catch { showToast("Could not save coupon.", "error"); } }],
-                      ["Payout statement", () => { const mine = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED"); const expenses = JSON.parse(localStorage.getItem(`cs-expenses-${currentUser?.id}`) || "[]"); const totalExp = expenses.reduce((a, x) => a + x.amount, 0); const earned = mine.reduce((a, b) => a + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0); const rows = [["Payout statement"],["Operator", currentUser?.businessName || currentUser?.fullName || ""],["Date", new Date().toISOString().slice(0,10)],[""],["Booking","Advance","Balance","Collected"], ...mine.map((b) => [b.id, b.advancePaid || 0, b.balanceDue || 0, b.operatorReportedCollected || b.cashCollected ? "Yes" : "No"]), [""],["Total earnings", earned],["Total expenses", totalExp],["Net", earned - totalExp]]; const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payout-statement.csv"; a.click(); URL.revokeObjectURL(a.href); }],
+                      ["Payout statement", async () => { const mine = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED"); const expenses = await getOperatorExpenses(currentUser.id).catch(() => []); const totalExp = expenses.reduce((a, x) => a + x.amount, 0); const earned = mine.reduce((a, b) => a + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0); const rows = [["Payout statement"],["Operator", currentUser?.businessName || currentUser?.fullName || ""],["Date", new Date().toISOString().slice(0,10)],[""],["Booking","Advance","Balance","Collected"], ...mine.map((b) => [b.id, b.advancePaid || 0, b.balanceDue || 0, b.operatorReportedCollected || b.cashCollected ? "Yes" : "No"]), [""],["Total earnings", earned],["Total expenses", totalExp],["Net", earned - totalExp]]; const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payout-statement.csv"; a.click(); URL.revokeObjectURL(a.href); }],
                       ["Message passengers", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date}`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || ""); if (msg === null) return; try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); } catch { showToast("Could not send message.", "error"); } }],
                       ["Earnings & Manifest", () => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); }],
                     ];
@@ -1532,6 +1534,18 @@ function App() {
     setCurrentView("AUTH");
   };
 
+  // Phone par site khulte hi pehle login/signup (owner request, 13 Dec 2026):
+  // mobile width, not logged in, once per session after splash. Desktop and
+  // logged-in users land on HOME as before; guests can still go back/home.
+  useEffect(() => {
+    if (authInitializing || !splashDone || currentUser) return;
+    if (window.innerWidth >= 768) return;
+    if (sessionStorage.getItem("cs-mobile-auth-first") === "1") return;
+    sessionStorage.setItem("cs-mobile-auth-first", "1");
+    openAuth("login", "PASSENGER");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authInitializing, splashDone, currentUser]);
+
   const completeSignupAfterVerification = async (firebaseUser) => {
     const email = (firebaseUser.email || pendingVerificationEmail)
       .trim()
@@ -2342,7 +2356,7 @@ const downloadTicketPdf = async () => {
 
   // Foreground push alerts (13 Dec 2026): while the app is open, an
   // incoming FCM message shows as a toast. Background delivery is
-  // handled by public/firebase-messaging-sw.js.
+  // handled by the same single service worker, public/sw.js.
   useEffect(() => {
     if (!currentUser?.id) return undefined;
     return listenForegroundAlerts((payload) => {
@@ -3416,6 +3430,7 @@ const downloadTicketPdf = async () => {
         throw new Error("Your verified Firebase session does not match this operator account.");
       }
 
+      const { getFunctions, httpsCallable } = await import("firebase/functions");
       const functions = getFunctions(auth.app, "asia-south1");
       const confirmCompletion = httpsCallable(functions, "confirmTripCompletion");
       await confirmCompletion({ tripId });
@@ -4253,19 +4268,10 @@ const downloadTicketPdf = async () => {
       </form>
     );
   };
-  if (authInitializing) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-brand-surface">
-        <div className="text-center">
-          <img src="/confirmseats-logo.svg" alt="ConfirmSeats logo" className="w-24 h-24 rounded-3xl mx-auto shadow-lg" /><div className="text-lg font-bold text-brand-navy mt-4">ConfirmSeats</div>
-          <p className="mt-2 text-sm text-slate-500">
-            Restoring your session...
-          </p>
-        </div>
-      </div>
-    );
-  }
+  // No blocking white restoring screen: splash overlay (with logo
+  // transition) shows first while auth restores underneath.
   return (
+    <Suspense fallback={null}>
     <div className="min-h-screen flex flex-col bg-[linear-gradient(180deg,#050B1F_0%,#0A1F44_340px,#DCEBFF_720px,#EAF4FF_100%)] text-brand-navy pb-20 md:pb-0">
       {!splashDone && (
         <div
@@ -4331,7 +4337,7 @@ const downloadTicketPdf = async () => {
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("HOME")}
-              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-compass mr-1.5"></i> {t("nav.findTrips")}
             </button>
@@ -4342,7 +4348,7 @@ const downloadTicketPdf = async () => {
                 if (!currentUser) openAuth("login");
                 else setCurrentView("MY_BOOKINGS");
               }}
-              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-ticket mr-1.5"></i> {t("nav.myBookings")} (
               {currentUser
@@ -4361,7 +4367,7 @@ const downloadTicketPdf = async () => {
                   setCurrentRole("OPERATOR");
                   setCurrentView("OPERATOR_DASH");
                 }}
-                className={`nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+                className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
               >
                 <i className="fa-solid fa-gauge mr-1.5"></i> Dashboard
               </button>
@@ -4370,7 +4376,7 @@ const downloadTicketPdf = async () => {
               <span className="relative">
                 <button
                   onClick={() => setToolsOpen((v) => !v)}
-                  className="nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
+                  className="nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
                 >
                   <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> Tools ▾
                 </button>
@@ -4387,7 +4393,7 @@ const downloadTicketPdf = async () => {
             )}
             <button
               onClick={() => setCurrentView("SOS")}
-              className={`lg:min-w-[132px] text-center px-3 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
+              className={`whitespace-nowrap px-2.5 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
             >
               <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
             </button>
@@ -4398,14 +4404,14 @@ const downloadTicketPdf = async () => {
                   showToast("Please log in to contact support.", "info");
                 } else setCurrentView("SUPPORT");
               }}
-              className={`nav-link lg:min-w-[132px] text-center px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "SUPPORT" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "SUPPORT" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-circle-question mr-1.5"></i> {t("nav.help")}
             </button>
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("TRACK")}
-              className={`nav-link px-3 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-location-dot mr-1.5"></i> {t("nav.trackBus")}
             </button>
@@ -4413,12 +4419,8 @@ const downloadTicketPdf = async () => {
           </nav>
 
           {/* Role Switcher Sandbox Toolbar */}
-          <div className="hidden md:flex items-center gap-3 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
-            {!isOperatorAccount && (
-              <span className="text-xs font-bold text-slate-500 px-2 uppercase tracking-wider hidden lg:inline">
-                Active Role:
-              </span>
-            )}
+          {(currentUser?.role === "OPERATOR" || isAdminVerified) && (
+          <div className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
 
 {!isOperatorAccount && (
             <button
@@ -4499,6 +4501,7 @@ const downloadTicketPdf = async () => {
               </button>
             )}
           </div>
+          )}
 
           {/* Language toggle (EN / हिंदी) — passenger screens */}
           <div className="hidden lg:flex items-center bg-slate-100 border border-slate-200 rounded-full p-1 shrink-0">
@@ -4529,19 +4532,8 @@ const downloadTicketPdf = async () => {
                   }}
                   className="text-xs font-bold text-[#008CFF] border border-[#008CFF]/40 rounded-full px-3 py-2 hover:bg-[#EAF4FF]"
                 >
-                  <i className="fa-solid fa-user mr-1"></i>Profile
+                  <span className="w-6 h-6 rounded-full bg-[#008CFF] text-white text-[11px] font-extrabold inline-flex items-center justify-center mr-1.5 align-middle">{(currentUser.fullName || "U").charAt(0).toUpperCase()}</span><span className="max-w-24 truncate inline-block align-middle">{currentUser.fullName || "Profile"}</span>
                 </button>
-                <span
-                  className="hidden lg:flex items-center gap-2 bg-slate-100 border border-slate-200 rounded-full pl-1 pr-3 py-1"
-                  title={currentUser.email}
-                >
-                  <span className="w-6 h-6 rounded-full bg-[#008CFF] text-white text-[11px] font-extrabold flex items-center justify-center">
-                    {(currentUser.fullName || "U").charAt(0).toUpperCase()}
-                  </span>
-                  <span className="text-xs font-bold text-slate-700 max-w-28 truncate">
-                    {currentUser.fullName}
-                  </span>
-                </span>
                 <button
                   onClick={handleLogout}
                   className="text-xs font-bold border border-slate-300 text-slate-600 rounded-full px-3 py-2 hover:bg-slate-100"
@@ -8011,10 +8003,9 @@ const downloadTicketPdf = async () => {
                             </p>
                           </div>
                         )}
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 gap-2">
                           {[
                             { id: "UPI_MANUAL", label: t("activation.manualUpi") },
-                            { id: "CASH", label: t("activation.manualCash") },
                           ].map((m) => (
                             <button
                               key={m.id}
@@ -8664,7 +8655,7 @@ const downloadTicketPdf = async () => {
                 // here. The driver identity-approval flow is still to be
                 // built; until then this list stays empty and the field is
                 // optional so trip publishing is not blocked.
-                const approvedDrivers = (() => { try { return JSON.parse(localStorage.getItem(`cs-staff-${currentUser?.id}`) || "[]").filter((x) => x.identityApproved === true && /driver/i.test(x.role || "")); } catch { return []; } })();
+                const approvedDrivers = operatorStaffList.filter((x) => x.identityApproved === true && /driver/i.test(x.role || ""));
                 const approvedDriverKey = (d) => String(d.id || d.phone || d.name || "");
                 const selectedApprovedDriver = approvedDrivers.find(
                   (d) => approvedDriverKey(d) === tripForm.driverId,
@@ -10973,6 +10964,7 @@ const downloadTicketPdf = async () => {
       />
       )}
     </div>
+    </Suspense>
   );
 }
 
