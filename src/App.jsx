@@ -2426,7 +2426,7 @@ const downloadTicketPdf = async () => {
   const toStop =
     AUTHORIZED_STOPS.find((s) => s.id === searchQuery.toStopId) ||
     AUTHORIZED_STOPS[8];
-  const isReverseTrip = fromStop.sequence >= toStop.sequence;
+  const isReverseTrip = fromStop.id === toStop.id;
 
   // Filter Available Trips with Segment-Based Availability & Group Size Criteria
   // OPERATOR 24H ACTIVATION — a trip is visible to passengers only while
@@ -5400,7 +5400,7 @@ const downloadTicketPdf = async () => {
                     className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
                   >
                     {AUTHORIZED_STOPS.map((stop) => (
-                      <option key={"from-" + stop.id} value={stop.id}>{shortStopName(stop.name)}</option>
+                      <option key={"from-" + stop.id} value={stop.id} style={{ fontSize: "16px", fontWeight: 500 }}>{shortStopName(stop.name)}</option>
                     ))}
                   </select>
                   <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -5421,7 +5421,7 @@ const downloadTicketPdf = async () => {
                     className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
                   >
                     {AUTHORIZED_STOPS.map((stop) => (
-                      <option key={"to-" + stop.id} value={stop.id}>{shortStopName(stop.name)}</option>
+                      <option key={"to-" + stop.id} value={stop.id} style={{ fontSize: "16px", fontWeight: 500 }}>{shortStopName(stop.name)}</option>
                     ))}
                   </select>
                   <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -5491,7 +5491,7 @@ const downloadTicketPdf = async () => {
                 <div className="mt-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center space-x-2">
                   <i className="fa-solid fa-triangle-exclamation text-rose-600 text-sm"></i>
                   <span>
-                    {shortStopName(fromStop.name)} to {shortStopName(toStop.name)} is not on this route — vehicles run from Lucknow towards Ghazipur. Try swapping From/To.
+                    From aur To ek hi city hai — dusri city chuno.
                   </span>
                   <button
                     type="button"
