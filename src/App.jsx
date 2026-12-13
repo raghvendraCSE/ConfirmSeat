@@ -1532,6 +1532,18 @@ function App() {
     setCurrentView("AUTH");
   };
 
+  // Phone par site khulte hi pehle login/signup (owner request, 13 Dec 2026):
+  // mobile width, not logged in, once per session after splash. Desktop and
+  // logged-in users land on HOME as before; guests can still go back/home.
+  useEffect(() => {
+    if (authInitializing || !splashDone || currentUser) return;
+    if (window.innerWidth >= 768) return;
+    if (sessionStorage.getItem("cs-mobile-auth-first") === "1") return;
+    sessionStorage.setItem("cs-mobile-auth-first", "1");
+    openAuth("login", "PASSENGER");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authInitializing, splashDone, currentUser]);
+
   const completeSignupAfterVerification = async (firebaseUser) => {
     const email = (firebaseUser.email || pendingVerificationEmail)
       .trim()
