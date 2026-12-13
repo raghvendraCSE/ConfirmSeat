@@ -7990,10 +7990,9 @@ const downloadTicketPdf = async () => {
                             </p>
                           </div>
                         )}
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 gap-2">
                           {[
                             { id: "UPI_MANUAL", label: t("activation.manualUpi") },
-                            { id: "CASH", label: t("activation.manualCash") },
                           ].map((m) => (
                             <button
                               key={m.id}

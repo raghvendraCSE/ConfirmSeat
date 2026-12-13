@@ -274,7 +274,7 @@ export const STRINGS = {
     // v2.2: manual activation (operator pays ₹49 via UPI/cash, admin approves).
     "activation.manualTitle": "Request activation manually",
     "activation.manualNote":
-      "Pay ₹49 via UPI or cash and an admin will activate your account for 24 hours.",
+      "Pay ₹49 via UPI and an admin will activate your account for 24 hours.",
     "activation.manualUpi": "Pay via UPI",
     "activation.manualCash": "Pay cash",
     "activation.manualUpiHint":
