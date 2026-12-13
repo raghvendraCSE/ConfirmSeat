@@ -211,6 +211,21 @@ export const STRINGS = {
       "Could not turn on alerts. Allow notifications and try again.",
     "alerts.needKey":
       "Push alerts need a Web Push key from the Firebase console — ask the app owner to add it.",
+    "alerts.iosInstallTitle":
+      "On iPhone, alerts need the app on your Home Screen",
+    "alerts.iosInstallStep1": "In Safari, tap Share",
+    "alerts.iosInstallStep2": "Choose “Add to Home Screen”",
+    "alerts.iosInstallStep3":
+      "Open the app from your Home Screen, then turn alerts on here",
+    "alerts.iosInstallNote":
+      "Alerts will work once the app is on your Home Screen.",
+    "alerts.iosRecheck": "I installed it — check again",
+    "alerts.iosTooOld":
+      "Your iPhone needs iOS 16.4 or newer for trip alerts. Please update iOS and try again.",
+    "alerts.inAppBrowser":
+      "Alerts can't be turned on inside WhatsApp or Instagram. Open confirmseats.in in Safari or Chrome and try again.",
+    "alerts.unsupported":
+      "This browser can't receive push alerts. Try Chrome on Android or Safari on iPhone.",
     "shareTrip.share": "Share live trip",
     "shareTrip.copy": "Copy link",
     "shareTrip.stop": "Stop sharing",
@@ -569,6 +584,21 @@ export const STRINGS = {
       "अलर्ट चालू नहीं हो सके। नोटिफिकेशन की अनुमति देकर फिर कोशिश करें।",
     "alerts.needKey":
       "पुश अलर्ट के लिए Firebase console से Web Push key चाहिए — ऐप मालिक से कहें कि वह इसे जोड़ें।",
+    "alerts.iosInstallTitle":
+      "iPhone पर अलर्ट के लिए ऐप को Home Screen पर जोड़ें",
+    "alerts.iosInstallStep1": "Safari में Share दबाएं",
+    "alerts.iosInstallStep2": "“Add to Home Screen” चुनें",
+    "alerts.iosInstallStep3":
+      "Home Screen से ऐप खोलें, फिर यहाँ अलर्ट चालू करें",
+    "alerts.iosInstallNote":
+      "ऐप Home Screen पर आते ही अलर्ट काम करेंगे।",
+    "alerts.iosRecheck": "मैंने इंस्टॉल कर लिया — दोबारा जांचें",
+    "alerts.iosTooOld":
+      "आपके iPhone में यात्रा अलर्ट के लिए iOS 16.4 या नया चाहिए। iOS अपडेट करके फिर कोशिश करें।",
+    "alerts.inAppBrowser":
+      "WhatsApp या Instagram के अंदर अलर्ट चालू नहीं हो सकते। confirmseats.in को Safari या Chrome में खोलकर फिर कोशिश करें।",
+    "alerts.unsupported":
+      "यह ब्राउज़र पुश अलर्ट नहीं ले सकता। Android पर Chrome या iPhone पर Safari आज़माएं।",
     "shareTrip.share": "लाइव यात्रा शेयर करें",
     "shareTrip.copy": "लिंक कॉपी करें",
     "shareTrip.stop": "शेयरिंग रोकें",
