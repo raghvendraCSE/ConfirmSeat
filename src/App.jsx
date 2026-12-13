@@ -434,7 +434,10 @@ function tripCompletedMillis(trip) {
 // Short stop label for narrow screens: "Lucknow (Transport Nagar / Chander Nagar)"
 // -> "Lucknow". Cities are unique on this corridor, so the city part is enough.
 function shortStopName(name) {
-  return (name || "").split("(")[0].trim();
+  return (name || "")
+    .split("(")[0]
+    .replace(/\s+(Toll Plaza|Cut Waypoint|Interchange|Link Connector|Bypass Junction|District Link|Terminal|Cut)$/i, "")
+    .trim();
 }
 
 // Dates are IST (UTC+5:30), matching DEMO_DATE, so the chips never show "tomorrow"
