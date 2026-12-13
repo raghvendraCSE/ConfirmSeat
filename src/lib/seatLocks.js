@@ -40,7 +40,7 @@ import {
 
 export const SEAT_LOCK_COLLECTION = "seatLocks";
 export const SEAT_MAP_COLLECTION = "seatMaps";
-export const SEAT_LOCK_TTL_MS = 10 * 60 * 1000; // 10 minutes, matches the local lock
+export { SEAT_LOCK_TTL_MS, seatClaimKeys } from "./coreLogic.ts";
 
 const CLAIM_NEVER_EXPIRES = Number.MAX_SAFE_INTEGER;
 
@@ -48,26 +48,6 @@ const CLAIM_NEVER_EXPIRES = Number.MAX_SAFE_INTEGER;
 // original one-argument signature.
 const ownLocks = new Map();
 
-// Claim keys for a booking: one per seat per route-segment unit.
-export function seatClaimKeys(seats, originSeq, destSeq) {
-  if (
-    !Array.isArray(seats) ||
-    !seats.length ||
-    !seats.every((s) => Number.isInteger(s)) ||
-    !Number.isInteger(originSeq) ||
-    !Number.isInteger(destSeq) ||
-    destSeq <= originSeq
-  ) {
-    throw new Error("SEAT_CLAIM_INVALID");
-  }
-  const keys = [];
-  seats.forEach((seat) => {
-    for (let unit = originSeq; unit < destSeq; unit += 1) {
-      keys.push(`${seat}_${unit}`);
-    }
-  });
-  return keys;
-}
 
 function holdToLocal(tripId, hold) {
   if (!hold || typeof hold !== "object") return null;
