@@ -5832,7 +5832,7 @@ const downloadTicketPdf = async () => {
             {/* WHY CONFIRMSEAT — premium feature strip */}
             <motion.div initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }} className="pt-2">
               <h3 className="text-xl sm:text-2xl font-black text-brand-navy text-center">
-                {t("why.title")} <span className="text-[#008CFF]">ConfirmSeats</span>
+                {t("why.title")} Confirm<span className="text-[#008CFF]">Seats</span>
               </h3>
               <p className="text-xs sm:text-sm text-slate-500 text-center mt-1 mb-5">
                 {t("why.sub")}
