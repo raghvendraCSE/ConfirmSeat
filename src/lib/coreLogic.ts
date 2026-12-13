@@ -1,0 +1,78 @@
+// ConfirmSeats core pure logic — first TypeScript file (13 Dec 2026).
+// New lib files should be .ts like this; existing .js files migrate slowly.
+// Pure functions only (no Firebase) so unit tests run in plain Node.
+
+export const SEAT_LOCK_TTL_MS: number = 10 * 60 * 1000;
+export const ACTIVATION_RECHARGE_RUPEES: number = 49;
+export const ACTIVATION_DURATION_MS: number = 24 * 60 * 60 * 1000;
+
+export function seatClaimKeys(
+  seats: number[],
+  originSeq: number,
+  destSeq: number,
+): string[] {
+  if (
+    !Array.isArray(seats) ||
+    !seats.length ||
+    !seats.every((s) => Number.isInteger(s)) ||
+    !Number.isInteger(originSeq) ||
+    !Number.isInteger(destSeq) ||
+    destSeq <= originSeq
+  ) {
+    throw new Error("SEAT_CLAIM_INVALID");
+  }
+  const keys: string[] = [];
+  seats.forEach((seat) => {
+    for (let unit = originSeq; unit < destSeq; unit += 1) {
+      keys.push(`${seat}_${unit}`);
+    }
+  });
+  return keys;
+}
+
+export interface OperatorActivation {
+  activeUntil?: number | null;
+}
+
+export function isOperatorActive(
+  operatorRecord: OperatorActivation | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  return Boolean(
+    operatorRecord?.activeUntil && operatorRecord.activeUntil > now,
+  );
+}
+
+export function isActivationExpired(
+  operatorRecord: OperatorActivation | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  return Boolean(
+    operatorRecord?.activeUntil && operatorRecord.activeUntil <= now,
+  );
+}
+
+export function activationRemainingMs(
+  operatorRecord: OperatorActivation | null | undefined,
+  now: number = Date.now(),
+): number {
+  if (!operatorRecord?.activeUntil) return 0;
+  return Math.max(0, operatorRecord.activeUntil - now);
+}
+
+export function formatActivationRemaining(
+  operatorRecord: OperatorActivation | null | undefined,
+  now: number = Date.now(),
+): string {
+  const remaining = activationRemainingMs(operatorRecord, now);
+  const totalMinutes = Math.floor(remaining / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (totalMinutes <= 0) return "<1m";
+  if (hours <= 0) return `${minutes}m`;
+  return `${hours}h ${minutes}m`;
+}
+
+export function computeNewActiveUntil(now: number = Date.now()): number {
+  return now + ACTIVATION_DURATION_MS;
+}
