@@ -27,7 +27,7 @@ test("seatClaimKeys: overlapping segments share keys, disjoint do not", () => {
 test("seatClaimKeys: invalid input throws", () => {
   assert.throws(() => seatClaimKeys([], 0, 2));
   assert.throws(() => seatClaimKeys([1], 5, 5));
-  assert.throws(() => seatClaimKeys([1], 5, 2));
+  assert.deepEqual(seatClaimKeys([1], 5, 2), ["1_2", "1_3", "1_4"]); // reverse route
   assert.throws(() => seatClaimKeys([1.5], 0, 2));
 });
 
