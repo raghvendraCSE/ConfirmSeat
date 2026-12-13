@@ -34,6 +34,6 @@ export default [
     },
   },
   {
-    ignores: ["dist/**", "node_modules/**", "src/functions/**"],
+    ignores: ["dist/**", "node_modules/**", "src/functions/**", "src/**/*.ts", "src/**/*.tsx"], // TS files checked by tsc until TS eslint parser added
   },
 ];
