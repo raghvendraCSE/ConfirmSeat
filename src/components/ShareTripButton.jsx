@@ -18,7 +18,7 @@ import {
   getTripShare,
 } from "../lib/notifications.js";
 
-export default function ShareTripButton({ trip, user, t, showToast }) {
+export default function ShareTripButton({ trip, user, t, showToast, L = (s) => s }) {
   const [shared, setShared] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -48,7 +48,7 @@ export default function ShareTripButton({ trip, user, t, showToast }) {
     ) {
       try {
         await navigator.share({
-          title: "ConfirmSeats — live trip",
+          title: L("ConfirmSeats — live trip"),
           text: t("shareTrip.note"),
           url: link,
         });

@@ -203,20 +203,20 @@ const DOCS = {
   },
 };
 
-export default function LegalDocContent({ doc }) {
+export default function LegalDocContent({ doc, L = (s) => s }) {
   const d = DOCS[doc];
   if (!d) return null;
   return (
     <div className="space-y-4 text-xs text-slate-600 leading-relaxed">
-      <h3 className="text-lg font-bold text-brand-navy">{d.title}</h3>
-      <p className="text-slate-400">Last updated: 11 December 2026</p>
-      <p>{d.intro}</p>
+      <h3 className="text-lg font-bold text-brand-navy">{L(d.title)}</h3>
+      <p className="text-slate-400">{L("Last updated: 11 December 2026")}</p>
+      <p>{L(d.intro)}</p>
       {d.sections.map(([heading, text], i) => (
         <div key={i}>
           <h4 className="font-bold text-slate-900 text-sm mb-1">
-            {i + 1}. {heading}
+            {i + 1}. {L(heading)}
           </h4>
-          <p>{text}</p>
+          <p>{L(text)}</p>
         </div>
       ))}
     </div>

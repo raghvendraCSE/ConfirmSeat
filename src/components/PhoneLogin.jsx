@@ -20,6 +20,7 @@ import {
   clearRecaptcha,
   ensurePhoneUserProfile,
   friendlyPhoneAuthError,
+  isPhoneSessionExpired,
   normalizePhoneNumber,
   startPhoneLink,
   startPhoneLogin,
@@ -28,7 +29,7 @@ import {
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
-export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", linkMode = false }) {
+export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", linkMode = false, L = (s) => s }) {
   const [step, setStep] = useState("phone"); // "phone" | "otp" | "done"
   const [phone, setPhone] = useState(initialPhone);
   const [otp, setOtp] = useState("");
@@ -38,6 +39,9 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
   const [profileNote, setProfileNote] = useState("");
   const confirmationRef = useRef(null);
   const timerRef = useRef(null);
+  // After any failed send/verify the cached reCAPTCHA verifier is spent;
+  // the next send must build a fresh one or it keeps failing.
+  const verifierSpentRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -85,6 +89,10 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
     }
     setBusy(true);
     try {
+      if (verifierSpentRef.current) {
+        clearRecaptcha();
+        verifierSpentRef.current = false;
+      }
       confirmationRef.current = linkMode ? await startPhoneLink(phone) : await startPhoneLogin(phone);
       setStep("otp");
       setOtp("");
@@ -93,6 +101,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
       console.error("Could not send OTP:", err);
       setError(friendlyPhoneAuthError(err));
       clearRecaptcha();
+      verifierSpentRef.current = true;
     } finally {
       setBusy(false);
     }
@@ -117,6 +126,17 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
     } catch (err) {
       console.error("OTP verification failed:", err);
       setError(friendlyPhoneAuthError(err));
+      verifierSpentRef.current = true;
+      if (isPhoneSessionExpired(err)) {
+        // Dead session: this ConfirmationResult can never succeed.
+        // Drop it and unlock Resend so a fresh code can be requested
+        // right away instead of retrying into the same error.
+        confirmationRef.current = null;
+        clearRecaptcha();
+        if (timerRef.current) clearInterval(timerRef.current);
+        setCooldown(0);
+        setOtp("");
+      }
     } finally {
       setBusy(false);
     }
@@ -134,7 +154,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
               htmlFor="phone-login-number"
               className="block text-xs font-bold text-slate-600 mb-1.5"
             >
-              Mobile number
+              {L("Mobile number")}
             </label>
             <div className="flex rounded-xl border border-slate-300 overflow-hidden focus-within:border-brand-teal focus-within:ring-2 focus-within:ring-teal-100">
               <span className="px-3 py-3 bg-slate-50 text-sm font-bold text-slate-600 border-r border-slate-300">
@@ -162,8 +182,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
               />
             </div>
             <p className="text-xs text-slate-500 mt-1.5">
-              We will send a 6-digit code by SMS. Standard SMS charges may
-              apply.
+              {L("We will send a 6-digit code by SMS. Standard SMS charges may apply.")}
             </p>
           </div>
 
@@ -172,7 +191,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
               role="alert"
               className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs p-3"
             >
-              {error}
+              {L(error)}
             </div>
           )}
 
@@ -181,7 +200,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
             disabled={busy || phone.replace(/\D/g, "").length !== 10}
             className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm"
           >
-            {busy ? "Sending code…" : "Send OTP"}
+            {busy ? L("Sending code…") : L("Send OTP")}
           </button>
         </form>
       )}
@@ -189,7 +208,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
       {step === "otp" && (
         <form onSubmit={handleVerifyOtp} className="space-y-4">
           <p className="text-sm text-slate-600">
-            Code sent to <strong>+91 {phone.replace(/\D/g, "")}</strong>.{" "}
+            {L("Code sent to +91 {0}.", phone.replace(/\D/g, ""))}{" "}
             <button
               type="button"
               onClick={() => {
@@ -198,7 +217,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
               }}
               className="font-bold text-brand-teal hover:underline"
             >
-              Change number
+              {L("Change number")}
             </button>
           </p>
 
@@ -207,7 +226,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
               htmlFor="phone-login-otp"
               className="block text-xs font-bold text-slate-600 mb-1.5"
             >
-              6-digit code
+              {L("6-digit code")}
             </label>
             <input
               id="phone-login-otp"
@@ -234,7 +253,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
               role="alert"
               className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs p-3"
             >
-              {error}
+              {L(error)}
             </div>
           )}
 
@@ -243,7 +262,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
             disabled={busy || otp.replace(/\D/g, "").length !== 6}
             className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold py-3.5 text-sm"
           >
-            {busy ? "Verifying…" : linkMode ? "Verify & link phone" : "Verify & sign in"}
+            {busy ? L("Verifying…") : linkMode ? L("Verify & link phone") : L("Verify & sign in")}
           </button>
 
           <button
@@ -252,7 +271,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
             disabled={busy || cooldown > 0}
             className="w-full text-xs font-bold text-brand-teal hover:underline disabled:opacity-60 disabled:no-underline"
           >
-            {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
+            {cooldown > 0 ? L("Resend code in {0}s", cooldown) : L("Resend code")}
           </button>
         </form>
       )}
@@ -262,7 +281,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
           role="status"
           className="rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-xs p-3"
         >
-          {profileNote}
+          {L(profileNote)}
         </div>
       )}
 
@@ -272,7 +291,7 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
           onClick={onUseEmail}
           className="w-full text-xs font-bold text-slate-500 hover:text-brand-teal"
         >
-          Use email instead
+          {L("Use email instead")}
         </button>
       )}
     </div>
