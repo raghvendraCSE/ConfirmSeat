@@ -680,6 +680,7 @@ function App() {
   const [manifestOpen, setManifestOpen] = useState(false);
   const [openTripPassengers, setOpenTripPassengers] = useState(null);
   const [manifestFilter, setManifestFilter] = useState("ALL");
+  const [openPastManifestTrips, setOpenPastManifestTrips] = useState([]);
   const [myTripsOpen, setMyTripsOpen] = useState(false);
   const [pastTripsOpen, setPastTripsOpen] = useState(false);
   // Keep the live-position doc's passenger list fresh while sharing, so
@@ -1871,6 +1872,30 @@ function App() {
   const handlePhoneLoginSuccess = async (credential) => {
     setPhoneLoginOpen(false);
     setAuthError("");
+    // Phone OTP sign-in silently CREATES an account when the number is not
+    // registered. That must not happen: a new number goes to Sign up
+    // instead, and the just-created empty account is removed (14 Dec 2026).
+    const fbUser = credential.user;
+    const createdMs = Date.parse(fbUser.metadata?.creationTime || "");
+    const lastSignInMs = Date.parse(fbUser.metadata?.lastSignInTime || "");
+    const isNewPhoneAccount =
+      credential.additionalUserInfo?.isNewUser === true ||
+      (Number.isFinite(createdMs) &&
+        Number.isFinite(lastSignInMs) &&
+        Math.abs(lastSignInMs - createdMs) < 5000 &&
+        !fbUser.email);
+    if (isNewPhoneAccount) {
+      const phoneDigits = (fbUser.phoneNumber || "").replace(/\D/g, "").slice(-10);
+      try { await fbUser.delete(); } catch { try { await signOut(auth); } catch { /* ignore */ } }
+      setCurrentUser(null);
+      setAuthMode("signup");
+      setAuthForm((prev) => ({ ...prev, phone: phoneDigits || prev.phone }));
+      setCurrentView("AUTH");
+      setAuthError(
+        "No account found with this phone number. Please sign up first, then log in.",
+      );
+      return;
+    }
     try {
       await completeSignIn(credential.user, credential.user.email || "");
     } catch (err) {
@@ -2972,6 +2997,29 @@ const downloadTicketPdf = async () => {
     successToast,
     logMessage,
   ) => {
+    // A stale ID token can still say email_verified=false after the user
+    // verified their email, and Firestore rules then reject the booking
+    // with permission-denied. Refresh the token first; if the email is
+    // genuinely unverified, say so clearly and resend the link.
+    try {
+      const fbUser = auth.currentUser;
+      if (fbUser) {
+        await fbUser.reload();
+        await fbUser.getIdToken(true);
+        const isPhoneUser =
+          (fbUser.providerData || []).some((pr) => pr.providerId === "phone") ||
+          !!fbUser.phoneNumber;
+        if (!fbUser.emailVerified && !isPhoneUser) {
+          try { await sendEmailVerification(fbUser); } catch { /* already sent recently */ }
+          setPaymentSimState("FAILED");
+          showToast(
+            "Your email is not verified yet, so the booking cannot be saved. We have sent a verification link to your inbox — open it, then try booking again.",
+            "error",
+          );
+          return false;
+        }
+      }
+    } catch { /* token refresh is best-effort; booking attempt continues */ }
     try {
       await createBookingWithSeats(newBooking, currentUser);
     } catch (error) {
@@ -9728,6 +9776,12 @@ const downloadTicketPdf = async () => {
                   return { tr, count, statusLabel };
                 };
                 const isFirstOfTrip = (idx) => idx === 0 || displayBookings[idx - 1].tripId !== displayBookings[idx].tripId;
+                // Past/cancelled trip passengers stay hidden until the
+                // operator clicks that trip row (14 Dec 2026).
+                const isPastTripBooking = () => true; // every trip group (active/upcoming/past) opens on row click
+                const isPastTripOpen = (bkg) => openPastManifestTrips.includes(bkg.tripId);
+                const togglePastTrip = (bkg) => setOpenPastManifestTrips((prev) =>
+                  prev.includes(bkg.tripId) ? prev.filter((id) => id !== bkg.tripId) : [...prev, bkg.tripId]);
                 // Cash/balance can be marked collected only once the trip
                 // has started (or passenger checked in / trip finished) —
                 // never before boarding (14 Dec 2026).
@@ -9804,8 +9858,18 @@ const downloadTicketPdf = async () => {
                   const sum = (days) => confirmed.filter((b) => {
                     const t = Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0;
                     return now - t <= days * 86400000;
-                  }).reduce((acc, b) => acc + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0);
-                  const pending = confirmed.filter((b) => !b.operatorReportedCollected && !b.cashCollected).reduce((a, b) => a + (Number(b.balanceDue) || 0), 0);
+                  }).reduce((acc, b) => acc
+                    + (b.paymentMode !== "CASH" || b.cashCollected || b.operatorReportedCollected ? Number(b.advancePaid) || 0 : 0)
+                    + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0), 0);
+                  // Cash booking: nothing is paid yet, so the operator's
+                  // pending amount is the TOTAL fare until cash is marked
+                  // collected at boarding (14 Dec 2026).
+                  const pendingAmount = (b) => b.operatorReportedCollected
+                    ? 0
+                    : b.paymentMode === "CASH" && !b.cashCollected
+                      ? Number(b.totalFare) || (Number(b.advancePaid) || 0) + (Number(b.balanceDue) || 0)
+                      : Number(b.balanceDue) || 0;
+                  const pending = confirmed.reduce((a, b) => a + pendingAmount(b), 0);
                   return (
                     <div className="space-y-3">
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
@@ -9878,12 +9942,16 @@ const downloadTicketPdf = async () => {
                 <div className="sm:hidden space-y-3">
                   {displayBookings.map((bkg, idx) => (
                     <React.Fragment key={bkg.id}>
-                    {isFirstOfTrip(idx) && (() => { const h = tripHeaderInfo(bkg); return (
-                      <div className="rounded-xl bg-brand-navy text-white px-3 py-2.5 text-xs font-bold">
+                    {isFirstOfTrip(idx) && (() => { const h = tripHeaderInfo(bkg); const past = isPastTripBooking(bkg); return (
+                      <div
+                        className={`rounded-xl bg-brand-navy text-white px-3 py-2.5 text-xs font-bold ${past ? "cursor-pointer" : ""}`}
+                        onClick={past ? () => togglePastTrip(bkg) : undefined}
+                      >
                         {h.statusLabel}: {h.tr ? `${h.tr.originId} → ${h.tr.destinationId} · ${h.tr.date} · ${h.tr.departureTime}${h.tr.regNo ? ` · ${h.tr.regNo}` : ""}` : bkg.tripId}
                         <span className="block font-semibold text-blue-200">{L("{0} passenger(s) on this trip", h.count)}</span>
                       </div>
                     ); })()}
+                    {(!isPastTripBooking(bkg) || isPastTripOpen(bkg)) && (
                     <div
                       className="rounded-xl border border-slate-200 p-3 space-y-2 bg-white"
                     >
@@ -10046,6 +10114,7 @@ const downloadTicketPdf = async () => {
                         ) : null}
                       </div>
                     </div>
+                    )}
                     </React.Fragment>
                   ))}
                 </div>
@@ -10068,14 +10137,15 @@ const downloadTicketPdf = async () => {
                     <tbody className="divide-y divide-slate-100">
                       {displayBookings.map((bkg, idx) => (
                         <React.Fragment key={bkg.id}>
-                        {isFirstOfTrip(idx) && (() => { const h = tripHeaderInfo(bkg); return (
-                          <tr className="bg-brand-navy text-white">
+                        {isFirstOfTrip(idx) && (() => { const h = tripHeaderInfo(bkg); const past = isPastTripBooking(bkg); return (
+                          <tr className={`bg-brand-navy text-white ${past ? "cursor-pointer" : ""}`} onClick={past ? () => togglePastTrip(bkg) : undefined}>
                             <td colSpan={9} className="py-2.5 px-3 font-bold">
                               {h.statusLabel}: {h.tr ? `${h.tr.originId} → ${h.tr.destinationId} · ${h.tr.date} · ${h.tr.departureTime}${h.tr.regNo ? ` · ${h.tr.regNo}` : ""}` : bkg.tripId}
                               <span className="font-semibold text-blue-200"> · {L("{0} passenger(s) on this trip", h.count)}</span>
                             </td>
                           </tr>
                         ); })()}
+                        {(!isPastTripBooking(bkg) || isPastTripOpen(bkg)) && (
                         <tr className="hover:bg-slate-50/80">
                           <td className="py-3 px-3 font-bold text-slate-500">
                             {idx + 1}
@@ -10202,6 +10272,7 @@ const downloadTicketPdf = async () => {
                             </div>
                           </td>
                         </tr>
+                        )}
                       </React.Fragment>
                       ))}
                     </tbody>

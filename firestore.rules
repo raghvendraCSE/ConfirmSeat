@@ -90,9 +90,15 @@ service cloud.firestore {
     // in the future. No operatorStatus document means NOT active. A trip with
     // no operator at all (admin-created) is not gated.
     function operatorIsActive(operatorId) {
+      // activeUntil may be stored as epoch-ms number or as a timestamp
+      // depending on which activation path wrote it; accept both so a
+      // type mismatch cannot silently block every booking (14 Dec 2026).
+      let status = exists(/databases/$(database)/documents/operatorStatus/$(operatorId)) ? get(/databases/$(database)/documents/operatorStatus/$(operatorId)).data : {};
       return operatorId == ''
         || (exists(/databases/$(database)/documents/operatorStatus/$(operatorId))
-            && get(/databases/$(database)/documents/operatorStatus/$(operatorId)).data.activeUntil > request.time.toMillis());
+            && ((status.activeUntil is number && status.activeUntil > request.time.toMillis())
+                || (status.activeUntil is timestamp && status.activeUntil > request.time)
+                || (status.activeUntil is string && int(status.activeUntil) > request.time.toMillis())));
     }
     // v2: Razorpay payment id shape. Client-supplied: friction, NOT verification.
     function isPaymentId(value) {
