@@ -131,6 +131,22 @@ export async function ensurePhoneUserProfile(user) {
   }
 }
 
+// True when the verification session is dead (expired / already used /
+// invalidated by a resend): the old ConfirmationResult can never succeed,
+// so the UI must drop it, reset the reCAPTCHA verifier and let the user
+// resend instead of retrying the same code into a generic error.
+export function isPhoneSessionExpired(error) {
+  const code = error?.code || error?.message || "";
+  return [
+    "OTP_SESSION_EXPIRED",
+    "auth/code-expired",
+    "auth/session-expired",
+    "auth/invalid-verification-id",
+    "auth/missing-verification-id",
+    "auth/internal-error",
+  ].includes(code);
+}
+
 // User-facing messages. Firebase error codes are never shown raw.
 export function friendlyPhoneAuthError(error) {
   const code = error?.code || error?.message || "";
@@ -147,7 +163,12 @@ export function friendlyPhoneAuthError(error) {
     case "auth/invalid-verification-code":
       return "Wrong code. Please check the SMS and try again.";
     case "auth/code-expired":
-      return "This code has expired. Please request a new one.";
+    case "auth/session-expired":
+    case "auth/invalid-verification-id":
+    case "auth/missing-verification-id":
+      return "This code has expired. Tap Resend code to get a new one.";
+    case "auth/missing-verification-code":
+      return "Enter the 6-digit code sent to your phone.";
     case "auth/too-many-requests":
       return "Too many attempts. Please wait a while and try again.";
     case "auth/quota-exceeded":
@@ -157,15 +178,28 @@ export function friendlyPhoneAuthError(error) {
     case "auth/operation-not-allowed":
       return "Phone sign-in is not enabled yet. Please use email login for now.";
     case "auth/credential-already-in-use":
-      return "This phone number is already linked to another account. Sign in with that account, or use a different number.";
+    case "auth/account-exists-with-different-credential":
+      // The number already belongs to another Firebase account (e.g. an
+      // earlier phone-OTP sign-in created one), so it cannot be linked
+      // here. Say so plainly instead of a generic failure.
+      return "This phone number is already registered with another ConfirmSeats account. Skip linking, or sign in with phone OTP to use that account.";
     case "auth/provider-already-linked":
       return "A phone number is already linked to this account.";
+    case "auth/requires-recent-login":
+      return "For security, sign in again and then link your phone number from your profile.";
+    case "auth/user-token-expired":
+    case "auth/invalid-user-token":
+    case "auth/user-not-found":
+      return "Your session has expired. Please sign in again.";
     case "auth/user-disabled":
       return "This account is disabled. Please contact support.";
     case "auth/network-request-failed":
       return "No internet connection. Please check and try again.";
     case "auth/invalid-app-credential":
-      return "Phone sign-in is not set up correctly. Please use email login for now.";
+    case "auth/app-not-authorized":
+      return "Phone sign-in is not set up correctly for this website. Please use email login for now.";
+    case "auth/internal-error":
+      return "This code has expired. Tap Resend code to get a new one.";
     default:
       return "Something went wrong. Please try again.";
   }

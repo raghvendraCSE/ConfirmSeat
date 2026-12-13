@@ -12,7 +12,7 @@
 // trip carries no driver or vehicle details yet.
 import React from "react";
 
-export default function DriverCarCard({ trip, vehicle, t, onMessage }) {
+export default function DriverCarCard({ trip, vehicle, t, onMessage, L = (s) => s }) {
   if (!trip) return null;
   const hasDriver = Boolean(trip.driverName);
   const hasVehicle = Boolean(trip.vehicleModel || trip.regNo);
@@ -63,7 +63,7 @@ export default function DriverCarCard({ trip, vehicle, t, onMessage }) {
               className="shrink-0 rounded-xl bg-[#008CFF] hover:bg-[#0070D1] text-white font-bold px-3 py-2 flex items-center gap-2"
             >
               <i className="fa-solid fa-message"></i>
-              <span>Chat</span>
+              <span>{L("Chat")}</span>
             </button>
           )}
           {trip.driverPhone && (

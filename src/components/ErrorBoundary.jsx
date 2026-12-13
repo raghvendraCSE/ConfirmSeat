@@ -1,4 +1,15 @@
 import React from "react";
+import { translateText } from "../lib/i18n.js";
+
+// Standalone like UpdateBanner: reads the saved language directly,
+// since this boundary wraps the whole app (no props from App).
+function L(text, ...vars) {
+  const lang =
+    (typeof localStorage !== "undefined" &&
+      localStorage.getItem("confirmseat_language")) ||
+    "EN";
+  return translateText(lang, text, vars);
+}
 
 // Error boundary (12 Dec 2026): the app previously had NO error boundary,
 // so a single bad Firestore record (e.g. a booking without a seats array)
@@ -29,15 +40,14 @@ export default class ErrorBoundary extends React.Component {
             Confirm Seats
           </div>
           <p className="font-bold text-slate-800">
-            Something went wrong while opening this page.
+            {L("Something went wrong while opening this page.")}
           </p>
           <p className="text-sm text-slate-500">
-            Your booking and account are safe. Please reload the page to
-            continue.
+            {L("Your booking and account are safe. Please reload the page to continue.")}
           </p>
           {this.state.error ? (
             <p className="text-xs text-slate-400 break-words">
-              {String(this.state.error.message || this.state.error)}
+              {L(String(this.state.error.message || this.state.error))}
             </p>
           ) : null}
           <button
@@ -45,7 +55,7 @@ export default class ErrorBoundary extends React.Component {
             onClick={() => window.location.reload()}
             className="bg-[#008CFF] hover:bg-[#0066CC] text-white font-bold text-sm px-5 py-3 rounded-xl shadow-md w-full"
           >
-            Reload page
+            {L("Reload page")}
           </button>
         </div>
       </div>

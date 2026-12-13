@@ -7,7 +7,7 @@ const LEGAL_LINKS = [
   { label: 'Disclaimer', doc: 'disclaimer' },
 ];
 
-export default function AppFooter({ onNavigate, onLegal }) {
+export default function AppFooter({ onNavigate, onLegal, L = (s) => s }) {
   return (
     <footer className="relative bg-gradient-to-b from-white to-[#F4F9FF] text-slate-500 text-xs border-t border-slate-200">
       <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#008CFF] via-[#5CB3FF] to-[#F59E0B]" />
@@ -17,7 +17,7 @@ export default function AppFooter({ onNavigate, onLegal }) {
           <div className="flex items-center gap-2">
             <img
               src="/confirmseats-logo.svg"
-              alt="ConfirmSeats logo"
+              alt={L("ConfirmSeats logo")}
               className="w-6 h-6 sm:w-8 sm:h-8 rounded-lg shadow-sm"
             />
             <div className="leading-tight">
@@ -25,19 +25,19 @@ export default function AppFooter({ onNavigate, onLegal }) {
                 Confirm<span className="text-[#008CFF]">Seats</span>
               </span>
               <span className="hidden sm:block text-[11px]">
-                Your Journey. Your Seat. Confirmed.
+                {L("Your Journey. Your Seat. Confirmed.")}
               </span>
             </div>
           </div>
           <div className="hidden sm:flex flex-wrap justify-center md:justify-start gap-1.5">
             <span className="rounded-full bg-white border border-[#BFE0FF] text-[#0066CC] font-semibold px-2 py-0.5 sm:px-2.5 shadow-sm">
-              <i className="fa-solid fa-route mr-1"></i>Purvanchal Expressway • 341 km • 10 stops
+              <i className="fa-solid fa-route mr-1"></i>{L("Purvanchal Expressway • 341 km • 10 stops")}
             </span>
             <span className="rounded-full bg-white border border-[#BFE0FF] text-[#0066CC] font-semibold px-2 py-0.5 sm:px-2.5 shadow-sm">
-              <i className="fa-solid fa-indian-rupee-sign mr-1"></i>₹20 flat advance
+              <i className="fa-solid fa-indian-rupee-sign mr-1"></i>{L("₹20 flat advance")}
             </span>
             <span className="rounded-full bg-white border border-[#BFE0FF] text-[#0066CC] font-semibold px-2 py-0.5 sm:px-2.5 shadow-sm">
-              <i className="fa-solid fa-circle-check mr-1"></i>Verified operators
+              <i className="fa-solid fa-circle-check mr-1"></i>{L("Verified operators")}
             </span>
           </div>
         </div>
@@ -49,7 +49,7 @@ export default function AppFooter({ onNavigate, onLegal }) {
               onClick={() => onNavigate('POLICIES')}
               className="font-semibold hover:text-[#008CFF]"
             >
-              Safety Policy
+              {L("Safety Policy")}
             </button>
             {LEGAL_LINKS.map((link) => (
               <button
@@ -57,21 +57,20 @@ export default function AppFooter({ onNavigate, onLegal }) {
                 onClick={() => onLegal && onLegal(link.doc)}
                 className="font-semibold hover:text-[#008CFF]"
               >
-                {link.label}
+                {L(link.label)}
               </button>
             ))}
           </div>
           <p className="text-[11px] text-slate-400 text-center md:text-right leading-relaxed">
-            © {new Date().getFullYear()} ConfirmSeats • Uttar Pradesh, India
+            © {new Date().getFullYear()} {L("ConfirmSeats • Uttar Pradesh, India")}
             <span className="hidden sm:inline">
-              {' '}• Booking platform connecting passengers with verified
-              independent operators.
+              {' '}{L("• Booking platform connecting passengers with verified independent operators.")}
             </span>{' '}
             <button
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
               className="font-bold text-[#008CFF] hover:underline"
             >
-              Back to top <i className="fa-solid fa-arrow-up text-[10px]"></i>
+              {L("Back to top")} <i className="fa-solid fa-arrow-up text-[10px]"></i>
             </button>
           </p>
         </div>

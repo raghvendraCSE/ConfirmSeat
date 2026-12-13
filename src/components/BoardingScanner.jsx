@@ -39,6 +39,7 @@ export default function BoardingScanner({
   currentUser,
   onCheckedIn,
   onClose,
+  L = (s) => s,
 }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -86,12 +87,12 @@ export default function BoardingScanner({
       }
       if (booking.status !== "CONFIRMED") {
         throw new Error(
-          `This ticket is ${booking.status} — boarding is allowed only on a CONFIRMED ticket.`,
+          L("This ticket is {0} — boarding is allowed only on a CONFIRMED ticket.", L(booking.status)),
         );
       }
       if (booking.checkedIn) {
         throw new Error(
-          `${booking.passengerName} is already checked in (seats ${(booking.seats || []).join(", ")}).`,
+          L("{0} is already checked in (seats {1}).", booking.passengerName, (booking.seats || []).join(", ")),
         );
       }
       await markCheckedIn(booking, currentUser);
@@ -192,16 +193,16 @@ export default function BoardingScanner({
       <div className="w-full max-w-[520px] max-h-[88vh] rounded-2xl overflow-y-auto bg-black flex flex-col shadow-2xl">
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <div>
-            <div className="text-sm font-extrabold">Scan ticket — boarding check-in</div>
+            <div className="text-sm font-extrabold">{L("Scan ticket — boarding check-in")}</div>
             <div className="text-xs text-white/60">
-              Keep the passenger ticket QR inside the frame
+              {L("Keep the passenger ticket QR inside the frame")}
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="shrink-0 rounded-full bg-white/15 hover:bg-white/25 w-9 h-9 text-lg leading-none"
-            aria-label="Close scanner"
+            aria-label={L("Close scanner")}
           >
             ×
           </button>
@@ -218,7 +219,7 @@ export default function BoardingScanner({
               />
               <div className="absolute inset-8 rounded-2xl border-2 border-dashed border-white/80 pointer-events-none">
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-black/70 text-[11px] font-bold px-2 py-0.5 rounded whitespace-nowrap">
-                  Keep the QR inside the frame
+                  {L("Keep the QR inside the frame")}
                 </div>
               </div>
             </div>
@@ -226,8 +227,8 @@ export default function BoardingScanner({
             <div className="px-4 py-3 space-y-3">
               <p className="text-xs text-white/75 text-center">
                 {busy
-                  ? "Checking in…"
-                  : "The passenger will be checked in automatically once the QR is detected."}
+                  ? L("Checking in…")
+                  : L("The passenger will be checked in automatically once the QR is detected.")}
               </p>
               <div className="flex gap-2">
                 <input
@@ -236,7 +237,7 @@ export default function BoardingScanner({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") submitManualId();
                   }}
-                  placeholder="Booking ID — e.g. CS-952104"
+                  placeholder={L("Booking ID — e.g. CS-952104")}
                   className="flex-1 min-w-0 rounded-xl bg-white/10 border border-white/25 px-3 py-2.5 text-sm placeholder:text-white/40 outline-none focus:border-white/60"
                 />
                 <button
@@ -244,11 +245,11 @@ export default function BoardingScanner({
                   onClick={submitManualId}
                   className="rounded-xl bg-white text-slate-900 px-4 py-2.5 text-sm font-extrabold"
                 >
-                  Check in
+                  {L("Check in")}
                 </button>
               </div>
               <p className="text-[11px] text-white/50 text-center">
-                If the camera does not open or the QR is damaged, check in with the booking ID.
+                {L("If the camera does not open or the QR is damaged, check in with the booking ID.")}
               </p>
             </div>
           </>
@@ -262,7 +263,7 @@ export default function BoardingScanner({
             <div>
               <div className="font-extrabold text-lg">{checkedIn.booking.passengerName}</div>
               <div className="text-sm text-white/75">
-                Seats {(checkedIn.booking.seats || []).join(", ")} ·{" "}
+                {L("Seats")} {(checkedIn.booking.seats || []).join(", ")} ·{" "}
                 {checkedIn.booking.id}
               </div>
               <div className="text-xs text-white/60 mt-1">
@@ -270,21 +271,21 @@ export default function BoardingScanner({
                 {checkedIn.booking.originId} → {checkedIn.booking.destinationId}
               </div>
             </div>
-            <p className="text-xs text-emerald-200 font-bold">Checked in ✓</p>
+            <p className="text-xs text-emerald-200 font-bold">{L("Checked in ✓")}</p>
             <div className="flex gap-3 w-full max-w-xs mt-2">
               <button
                 type="button"
                 onClick={scanAgain}
                 className="flex-1 rounded-xl bg-white text-slate-900 py-3 text-sm font-extrabold"
               >
-                Scan next ticket
+                {L("Scan next ticket")}
               </button>
               <button
                 type="button"
                 onClick={onClose}
                 className="flex-1 rounded-xl border border-white/40 py-3 text-sm font-bold"
               >
-                Close
+                {L("Close")}
               </button>
             </div>
           </div>
@@ -292,7 +293,7 @@ export default function BoardingScanner({
 
         {phase === "error" && (
           <div className="flex flex-col items-center gap-4 px-6 py-6 text-center">
-            <p className="text-sm leading-relaxed text-white/85">{error}</p>
+            <p className="text-sm leading-relaxed text-white/85">{L(error)}</p>
             <div className="flex gap-2 w-full max-w-sm">
               <input
                 value={manualId}
@@ -300,7 +301,7 @@ export default function BoardingScanner({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") submitManualId();
                 }}
-                placeholder="Booking ID — e.g. CS-952104"
+                placeholder={L("Booking ID — e.g. CS-952104")}
                 className="flex-1 min-w-0 rounded-xl bg-white/10 border border-white/25 px-3 py-2.5 text-sm placeholder:text-white/40 outline-none focus:border-white/60"
               />
               <button
@@ -308,7 +309,7 @@ export default function BoardingScanner({
                 onClick={submitManualId}
                 className="rounded-xl bg-white text-slate-900 px-4 py-2.5 text-sm font-extrabold"
               >
-                Check in
+                {L("Check in")}
               </button>
             </div>
             <div className="flex gap-3 w-full max-w-xs">
@@ -317,14 +318,14 @@ export default function BoardingScanner({
                 onClick={scanAgain}
                 className="flex-1 rounded-xl bg-white text-slate-900 py-3 text-sm font-extrabold"
               >
-                Scan again
+                {L("Scan again")}
               </button>
               <button
                 type="button"
                 onClick={onClose}
                 className="flex-1 rounded-xl border border-white/40 py-3 text-sm font-bold"
               >
-                Close
+                {L("Close")}
               </button>
             </div>
           </div>
