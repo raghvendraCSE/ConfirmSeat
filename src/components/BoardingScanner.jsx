@@ -194,7 +194,7 @@ export default function BoardingScanner({
           <div>
             <div className="text-sm font-extrabold">Scan ticket — boarding check-in</div>
             <div className="text-xs text-white/60">
-              Keep the passenger's ticket QR inside the frame
+              Keep the passenger ticket QR inside the frame
             </div>
           </div>
           <button

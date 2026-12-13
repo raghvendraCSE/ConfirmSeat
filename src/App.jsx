@@ -2612,17 +2612,29 @@ const downloadTicketPdf = async () => {
       return;
     }
 
+    // Multi-seat booking (14 Dec 2026): a passenger can select more
+    // seats than they searched for — the passenger count follows the
+    // seats actually selected, so fare/advance/checkout stay in sync.
+    // Cap is the vehicle capacity (and the 12-seat booking-rule limit).
+    const seatCap = Math.min(selectedTrip.totalCapacity || 12, 12);
     if (selectedSeats.includes(seatNum)) {
-      setSelectedSeats((prev) => prev.filter((s) => s !== seatNum));
+      const next = selectedSeats.filter((s) => s !== seatNum);
+      setSelectedSeats(next);
+      setSearchQuery((prev) => ({
+        ...prev,
+        passengersCount: Math.max(1, next.length),
+      }));
     } else {
-      if (selectedSeats.length >= searchQuery.passengersCount) {
+      if (selectedSeats.length >= seatCap) {
         showToast(
-          `You searched for ${searchQuery.passengersCount} passenger(s). Deselect a seat first.`,
+          `You can book up to ${seatCap} seat(s) on this vehicle.`,
           "info",
         );
         return;
       }
-      setSelectedSeats((prev) => [...prev, seatNum].sort((a, b) => a - b));
+      const next = [...selectedSeats, seatNum].sort((a, b) => a - b);
+      setSelectedSeats(next);
+      setSearchQuery((prev) => ({ ...prev, passengersCount: next.length }));
     }
   };
 
@@ -5894,6 +5906,9 @@ const downloadTicketPdf = async () => {
                     <p className="text-xs text-slate-500">
                       {selectedTrip.vehicle.model} • Registration:{" "}
                       {selectedTrip.regNo}
+                    </p>
+                    <p className="text-xs font-semibold text-[#008CFF] mt-1">
+                      Tap seats to select — you can book more than one seat.
                     </p>
                   </div>
 
