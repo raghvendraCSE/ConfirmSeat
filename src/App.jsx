@@ -663,9 +663,9 @@ function App() {
                       ["View staff", async () => { const list = await getOperatorStaff(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.name} · ${x.role} · ${x.phone}`).join("\n") : "No staff added yet."); }],
                       ["Add expense", async () => { const label = window.prompt("Expense (Diesel / Toll / Driver)"); if (!label) return; const amount = Number(window.prompt("Amount (₹)") || 0); if (!amount) return; try { await addOperatorExpense(currentUser.id, { label, amount, date: new Date().toISOString().slice(0,10) }); showToast(`Expense saved: ${label} ₹${amount}`, "success"); } catch { showToast("Could not save expense.", "error"); } }],
                       ["View expenses", async () => { const list = await getOperatorExpenses(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.date} · ${x.label} · ₹${x.amount}`).join("\n") : "No expenses yet."); }],
-                      ["Coupon", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date} (Waitlist: ${t.waitlistCount || 0})`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const code = window.prompt("Coupon code", trip.couponCode || "REGULAR50"); if (code === null) return; const off = window.prompt("Discount amount (₹)", String(trip.couponDiscount || 50)); if (off === null) return; try { await updateDoc(doc(db, "trips", trip.id), { couponCode: code.toUpperCase(), couponDiscount: Number(off) || 0 }); showToast("Coupon saved.", "success"); } catch { showToast("Could not save coupon.", "error"); } }],
+                      ["Coupon", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date} (Waitlist: ${t.waitlistCount || 0})`).join("\n") + "\n\nEnter trip number"); const trip = mine[Number(pick) - 1]; if (!trip) return; const code = window.prompt("Coupon code", trip.couponCode || "REGULAR50"); if (code === null) return; const off = window.prompt("Discount amount (₹)", String(trip.couponDiscount || 50)); if (off === null) return; try { await updateDoc(doc(db, "trips", trip.id), { couponCode: code.toUpperCase(), couponDiscount: Number(off) || 0 }); showToast("Coupon saved.", "success"); } catch { showToast("Could not save coupon.", "error"); } }],
                       ["Payout statement", async () => { const mine = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED"); const expenses = await getOperatorExpenses(currentUser.id).catch(() => []); const totalExp = expenses.reduce((a, x) => a + x.amount, 0); const earned = mine.reduce((a, b) => a + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0); const rows = [["Payout statement"],["Operator", currentUser?.businessName || currentUser?.fullName || ""],["Date", new Date().toISOString().slice(0,10)],[""],["Booking","Advance","Balance","Collected"], ...mine.map((b) => [b.id, b.advancePaid || 0, b.balanceDue || 0, b.operatorReportedCollected || b.cashCollected ? "Yes" : "No"]), [""],["Total earnings", earned],["Total expenses", totalExp],["Net", earned - totalExp]]; const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payout-statement.csv"; a.click(); URL.revokeObjectURL(a.href); }],
-                      ["Message passengers", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date}`).join("\n") + "\n\nTrip number likho"); const trip = mine[Number(pick) - 1]; if (!trip) return; const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || ""); if (msg === null) return; try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); } catch { showToast("Could not send message.", "error"); } }],
+                      ["Message passengers", async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert("No scheduled trips."); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date}`).join("\n") + "\n\nEnter trip number"); const trip = mine[Number(pick) - 1]; if (!trip) return; const msg = window.prompt("Message for all passengers on this trip", trip.operatorMessage || ""); if (msg === null) return; try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast("Message sent to passengers.", "success"); } catch { showToast("Could not send message.", "error"); } }],
                       ["Earnings & Manifest", () => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); }],
                     ];
   const [vehiclesOpen, setVehiclesOpen] = useState(false);
@@ -2612,17 +2612,29 @@ const downloadTicketPdf = async () => {
       return;
     }
 
+    // Multi-seat booking (14 Dec 2026): a passenger can select more
+    // seats than they searched for — the passenger count follows the
+    // seats actually selected, so fare/advance/checkout stay in sync.
+    // Cap is the vehicle capacity (and the 12-seat booking-rule limit).
+    const seatCap = Math.min(selectedTrip.totalCapacity || 12, 12);
     if (selectedSeats.includes(seatNum)) {
-      setSelectedSeats((prev) => prev.filter((s) => s !== seatNum));
+      const next = selectedSeats.filter((s) => s !== seatNum);
+      setSelectedSeats(next);
+      setSearchQuery((prev) => ({
+        ...prev,
+        passengersCount: Math.max(1, next.length),
+      }));
     } else {
-      if (selectedSeats.length >= searchQuery.passengersCount) {
+      if (selectedSeats.length >= seatCap) {
         showToast(
-          `You searched for ${searchQuery.passengersCount} passenger(s). Deselect a seat first.`,
+          `You can book up to ${seatCap} seat(s) on this vehicle.`,
           "info",
         );
         return;
       }
-      setSelectedSeats((prev) => [...prev, seatNum].sort((a, b) => a - b));
+      const next = [...selectedSeats, seatNum].sort((a, b) => a - b);
+      setSelectedSeats(next);
+      setSearchQuery((prev) => ({ ...prev, passengersCount: next.length }));
     }
   };
 
@@ -5476,14 +5488,14 @@ const downloadTicketPdf = async () => {
                 <div className="mt-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center space-x-2">
                   <i className="fa-solid fa-triangle-exclamation text-rose-600 text-sm"></i>
                   <span>
-                    {shortStopName(fromStop.name)} se {shortStopName(toStop.name)} is route par nahi padta — vehicles Lucknow se Ghazipur ki taraf chalte hain. From/To ulta karke dekho.
+                    {shortStopName(fromStop.name)} to {shortStopName(toStop.name)} is not on this route — vehicles run from Lucknow towards Ghazipur. Try swapping From/To.
                   </span>
                   <button
                     type="button"
                     onClick={() => setSearchQuery((prev) => ({ ...prev, fromStopId: prev.toStopId, toStopId: prev.fromStopId }))}
                     className="ml-auto shrink-0 font-bold underline"
                   >
-                    Swap karo
+                    Swap
                   </button>
                 </div>
               )}
@@ -5895,6 +5907,9 @@ const downloadTicketPdf = async () => {
                       {selectedTrip.vehicle.model} • Registration:{" "}
                       {selectedTrip.regNo}
                     </p>
+                    <p className="text-xs font-semibold text-[#008CFF] mt-1">
+                      Tap seats to select — you can book more than one seat.
+                    </p>
                   </div>
 
                   {/* Legend */}
@@ -6165,8 +6180,7 @@ const downloadTicketPdf = async () => {
                       <option value="EXTRA">Extra luggage</option>
                     </select>
                     <p className="text-[11px] text-slate-400 mt-1">
-                      Sedan/CNG me boot space kam hota hai — driver ko pehle
-                      se pata rahega.
+                      Sedan/CNG cars have limited boot space — the driver will know in advance.
                     </p>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
@@ -6176,7 +6190,7 @@ const downloadTicketPdf = async () => {
                     </div>
                     {pickupPin ? (
                       <p className="text-slate-600">
-                        Pin set hai: {pickupPin.lat.toFixed(5)},{" "}
+                        Pin set: {pickupPin.lat.toFixed(5)},{" "}
                         {pickupPin.lng.toFixed(5)}{" "}
                         <a
                           href={`https://www.google.com/maps?q=${pickupPin.lat},${pickupPin.lng}`}
@@ -6184,14 +6198,14 @@ const downloadTicketPdf = async () => {
                           rel="noreferrer"
                           className="font-bold text-[#008CFF] hover:underline"
                         >
-                          Map par dekho
+                          View on map
                         </a>{" "}
                         <button
                           type="button"
                           onClick={() => setPickupPin(null)}
                           className="font-bold text-rose-600 hover:underline"
                         >
-                          Hatao
+                          Remove
                         </button>
                       </p>
                     ) : (
@@ -6199,7 +6213,7 @@ const downloadTicketPdf = async () => {
                         type="button"
                         onClick={() => {
                           if (!navigator.geolocation) {
-                            showToast("Location is device par supported nahi hai.", "info");
+                            showToast("Location is not supported on this device.", "info");
                             return;
                           }
                           navigator.geolocation.getCurrentPosition(
@@ -6210,7 +6224,7 @@ const downloadTicketPdf = async () => {
                               }),
                             () =>
                               showToast(
-                                "Location nahi mili. Permission allow karo ya fixed stop se board karo.",
+                                "Could not get your location. Allow location permission, or board from the fixed stop.",
                                 "info",
                               ),
                           );
@@ -6238,8 +6252,8 @@ const downloadTicketPdf = async () => {
                           Co-passengers:{" "}
                         </span>
                         {bookedCount > 0
-                          ? `${bookedCount} seat(s) is segment par pehle se booked hain. Privacy ke liye co-passenger ke naam booking ke baad hi share honge.`
-                          : "Abhi is segment par koi aur booking nahi hai — pehle passenger tum ho sakte ho."}
+                          ? `${bookedCount} seat(s) already booked on this segment. For privacy, co-passenger names are shared only after booking.`
+                          : "No other bookings on this segment yet — you could be the first passenger."}
                       </div>
                     );
                   })()}
@@ -7722,8 +7736,8 @@ const downloadTicketPdf = async () => {
                             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
                               <span className="text-amber-900">
                                 {bkg.backupRequested
-                                  ? "Backup car requested. Operator ko bhej diya gaya hai — refund upar dikh raha hai."
-                                  : "Trip cancel ho gayi hai. Backup car chahiye to request bhejo, ya refund ka wait karo."}
+                                  ? "Backup car requested. It has been sent to the operator — your refund is shown above."
+                                  : "This trip has been cancelled. Request a backup car, or wait for your refund."}
                               </span>
                               {!bkg.backupRequested && (
                                 <button
@@ -7759,7 +7773,7 @@ const downloadTicketPdf = async () => {
                               }));
                               setCurrentView("HOME");
                               showToast(
-                                "Return ride ke liye route ulta set kar diya hai — date chun kar search karo.",
+                                "Return route set — pick a date and search.",
                                 "info",
                               );
                             }}

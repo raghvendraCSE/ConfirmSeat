@@ -132,7 +132,7 @@ export default function DocumentScanner({
       });
     } catch {
       setError(
-        "Camera nahi khul paya. Camera permission allow karo, ya neeche se photo upload karo.",
+        "Could not open the camera. Allow camera permission, or upload a photo below.",
       );
       setPhase("error");
     }
@@ -227,7 +227,7 @@ export default function DocumentScanner({
       } else {
         stableCountRef.current = 0;
         setDetectHint(
-          "Document dikh raha hai par text saaf nahi padha — thoda paas se, seedha rakho, ya Capture dabao.",
+          "Document is visible but the text is not clear — hold it closer and straight, or press Capture.",
         );
         setStatus("detecting");
       }
@@ -249,7 +249,7 @@ export default function DocumentScanner({
     detectTriesRef.current += 1;
     if (detectTriesRef.current === 50 && !detectHint) {
       setDetectHint(
-        "Auto-capture nahi ho raha — Capture dabao ya photo upload karo.",
+        "Auto-capture is not working — press Capture or upload a photo.",
       );
     }
     const small = document.createElement("canvas");
@@ -322,7 +322,7 @@ export default function DocumentScanner({
     canvas.toBlob(
       (blob) => {
         if (!blob) {
-          setError("Photo nahi ban paya. Dobara try karo.");
+          setError("Could not take the photo. Please try again.");
           setPhase("error");
           return;
         }
@@ -341,7 +341,7 @@ export default function DocumentScanner({
   const onPickFile = (picked) => {
     if (!picked) return;
     if (!picked.type.startsWith("image/")) {
-      setError("Sirf photo (JPG ya PNG) scan hoti hai. PDF ko seedha upload karo.");
+      setError("Only photos (JPG or PNG) can be scanned. Upload a PDF directly.");
       setPhase("error");
       return;
     }
@@ -372,13 +372,13 @@ export default function DocumentScanner({
   const filledEntries = fields ? Object.entries(fields) : [];
 
   const statusText = {
-    loading: "Camera khul raha hai…",
+    loading: "Opening camera…",
     detecting:
-      "Document ko frame me rakho — saaf aate hi apne aap capture ho jayega",
-    steady: "Saaf dikh raha hai…",
-    checking: "Document padh raha hun…",
+      "Keep the document inside the frame — it will capture automatically when clear",
+    steady: "Looks clear…",
+    checking: "Reading document…",
     noworker:
-      "Auto-capture ke liye internet chahiye — Capture dabao ya photo upload karo.",
+      "Auto-capture needs internet — press Capture or upload a photo.",
   }[detectStatus];
 
   return (
@@ -391,7 +391,7 @@ export default function DocumentScanner({
               {scanTotal > 1 ? ` — Document ${scanIndex} of ${scanTotal}` : ""}
             </div>
             <div className="text-xs text-white/60">
-              Document ko frame me rakho — details khud bhar jayengi
+              Keep the document inside the frame — details will fill automatically
             </div>
           </div>
           <button
@@ -415,7 +415,7 @@ export default function DocumentScanner({
               />
               <div className="absolute inset-4 rounded-2xl border-2 border-dashed border-white/80 pointer-events-none">
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-black/70 text-[11px] font-bold px-2 py-0.5 rounded whitespace-nowrap">
-                  Document ko frame ke andar rakho
+                  Keep the document inside the frame
                 </div>
               </div>
             </div>
@@ -444,7 +444,7 @@ export default function DocumentScanner({
                 onClick={() => fileRef.current && fileRef.current.click()}
                 className="text-xs font-bold text-white/85 underline"
               >
-                Camera nahi hai? Photo upload karo
+                No camera? Upload a photo
               </button>
             </div>
           </>
@@ -467,7 +467,7 @@ export default function DocumentScanner({
                 />
               </div>
               <p className="mt-2 text-xs text-white/70">
-                Document padh raha hun… {Math.round(ocrProgress * 100)}%
+                Reading document… {Math.round(ocrProgress * 100)}%
               </p>
             </div>
           </div>
@@ -484,20 +484,18 @@ export default function DocumentScanner({
             )}
             {ocrFailed && (
               <p className="text-xs leading-relaxed bg-amber-500/20 border border-amber-400/40 text-amber-100 rounded-xl px-3 py-2">
-                Text padh nahi paya — photo phir bhi document ke roop me lag
-                jayegi, details haath se bhar dena.
+                Could not read the text — the photo will still be attached as the document; please fill the details manually.
               </p>
             )}
             {!ocrFailed && filledEntries.length === 0 && (
               <p className="text-xs leading-relaxed bg-amber-500/20 border border-amber-400/40 text-amber-100 rounded-xl px-3 py-2">
-                Is photo se koi field nahi bhari ja saki — photo phir bhi
-                document ke roop me lag jayegi, details haath se bhar dena.
+                No fields could be filled from this photo — the photo will still be attached as the document; please fill the details manually.
               </p>
             )}
             {filledEntries.length > 0 && (
               <div className="rounded-xl bg-white text-slate-800 p-3 space-y-1.5">
                 <div className="text-xs font-extrabold text-emerald-700">
-                  Ye details bhar di jayengi — check karke confirm karo:
+                  These details will be filled in — please check and confirm:
                 </div>
                 {filledEntries.map(([k, v]) => (
                   <div
@@ -509,14 +507,14 @@ export default function DocumentScanner({
                   </div>
                 ))}
                 <p className="text-[11px] text-slate-400">
-                  Galti ho to baad me form me theek kar sakte ho.
+                  You can correct anything later in the form.
                 </p>
               </div>
             )}
             {rawText && (
               <details className="text-xs text-white/60">
                 <summary className="cursor-pointer font-bold text-white/80">
-                  Padhha hua text dekho
+                  View scanned text
                 </summary>
                 <pre className="mt-2 whitespace-pre-wrap break-words bg-white/10 rounded-lg p-2 max-h-32 overflow-y-auto">
                   {rawText}
@@ -529,14 +527,14 @@ export default function DocumentScanner({
                 onClick={() => startCamera()}
                 className="flex-1 rounded-xl border border-white/40 py-3 text-sm font-bold"
               >
-                Dobara scan karo
+                Scan again
               </button>
               <button
                 type="button"
                 onClick={() => captured && onScanned(docKey, captured.file, fields || {})}
                 className="flex-1 rounded-xl bg-white text-slate-900 py-3 text-sm font-extrabold"
               >
-                Details use karo
+                Use these details
               </button>
             </div>
           </div>
@@ -551,14 +549,14 @@ export default function DocumentScanner({
                 onClick={() => startCamera()}
                 className="flex-1 rounded-xl border border-white/40 py-3 text-sm font-bold"
               >
-                Dobara try karo
+                Try again
               </button>
               <button
                 type="button"
                 onClick={() => fileRef.current && fileRef.current.click()}
                 className="flex-1 rounded-xl bg-white text-slate-900 py-3 text-sm font-extrabold"
               >
-                Photo upload karo
+                Upload photo
               </button>
             </div>
             <button
@@ -566,7 +564,7 @@ export default function DocumentScanner({
               onClick={onClose}
               className="text-xs font-bold text-white/70 underline"
             >
-              Band karo
+              Close
             </button>
           </div>
         )}

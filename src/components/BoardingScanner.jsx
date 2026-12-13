@@ -24,10 +24,10 @@ function parseTicketQr(text) {
   try {
     data = JSON.parse(String(text || ""));
   } catch {
-    return { error: "Ye QR ConfirmSeats ticket nahi lagta. Ticket wala QR dikhao." };
+    return { error: "This QR does not look like a ConfirmSeats ticket. Please show the ticket QR." };
   }
   if (!data || data.v !== 1 || data.app !== "ConfirmSeats" || typeof data.id !== "string") {
-    return { error: "Ye QR ConfirmSeats ticket nahi lagta. Ticket wala QR dikhao." };
+    return { error: "This QR does not look like a ConfirmSeats ticket. Please show the ticket QR." };
   }
   return { bookingId: data.id, payload: data };
 }
@@ -70,28 +70,28 @@ export default function BoardingScanner({
     try {
       const booking = (bookings || []).find((b) => b.id === bookingId);
       if (!booking) {
-        throw new Error("Is booking ID ki koi ticket nahi mili. ID dobara check karo.");
+        throw new Error("No ticket found for this booking ID. Please check the ID and try again.");
       }
       if (booking.operatorId !== operatorId) {
-        throw new Error("Ye ticket is operator ki trip ki nahi hai.");
+        throw new Error("This ticket is not for this operator's trip.");
       }
       const trip = (trips || []).find((t) => t.id === booking.tripId);
       if (!trip) {
-        throw new Error("Is ticket ki trip nahi mili.");
+        throw new Error("Trip for this ticket not found.");
       }
       if (trip.status !== "IN_PROGRESS") {
         throw new Error(
-          "Is trip ki bus abhi start nahi hui — boarding sirf chalti trip par hoti hai.",
+          "This trip has not started yet — boarding is allowed only on a running trip.",
         );
       }
       if (booking.status !== "CONFIRMED") {
         throw new Error(
-          `Ye ticket ${booking.status} hai — sirf CONFIRMED ticket par boarding hoti hai.`,
+          `This ticket is ${booking.status} — boarding is allowed only on a CONFIRMED ticket.`,
         );
       }
       if (booking.checkedIn) {
         throw new Error(
-          `${booking.passengerName} already checked-in hai (seats ${(booking.seats || []).join(", ")}).`,
+          `${booking.passengerName} is already checked in (seats ${(booking.seats || []).join(", ")}).`,
         );
       }
       await markCheckedIn(booking, currentUser);
@@ -100,7 +100,7 @@ export default function BoardingScanner({
       setPhase("success");
       if (typeof onCheckedIn === "function") onCheckedIn(booking);
     } catch (err) {
-      setError(err?.message || "Check-in nahi ho paya. Dobara try karo.");
+      setError(err?.message || "Check-in failed. Please try again.");
       setPhase("error");
     } finally {
       setBusy(false);
@@ -130,7 +130,7 @@ export default function BoardingScanner({
       }
     } catch {
       setError(
-        "Camera nahi khul paya. Camera permission allow karo, ya neeche booking ID type karke check-in karo.",
+        "Could not open the camera. Allow camera permission, or type the booking ID below to check in.",
       );
       setPhase("error");
     }
@@ -180,7 +180,7 @@ export default function BoardingScanner({
   const submitManualId = () => {
     const id = manualId.trim();
     if (!id) {
-      setError("Booking ID likho — jaise CS-952104.");
+      setError("Enter the booking ID — e.g. CS-952104.");
       setPhase("error");
       return;
     }
@@ -194,7 +194,7 @@ export default function BoardingScanner({
           <div>
             <div className="text-sm font-extrabold">Scan ticket — boarding check-in</div>
             <div className="text-xs text-white/60">
-              Passenger ka ticket QR frame me rakho
+              Keep the passenger ticket QR inside the frame
             </div>
           </div>
           <button
@@ -218,7 +218,7 @@ export default function BoardingScanner({
               />
               <div className="absolute inset-8 rounded-2xl border-2 border-dashed border-white/80 pointer-events-none">
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-black/70 text-[11px] font-bold px-2 py-0.5 rounded whitespace-nowrap">
-                  QR ko frame ke andar rakho
+                  Keep the QR inside the frame
                 </div>
               </div>
             </div>
@@ -226,8 +226,8 @@ export default function BoardingScanner({
             <div className="px-4 py-3 space-y-3">
               <p className="text-xs text-white/75 text-center">
                 {busy
-                  ? "Check-in ho raha hai…"
-                  : "QR milte hi passenger apne aap check-in ho jayega."}
+                  ? "Checking in…"
+                  : "The passenger will be checked in automatically once the QR is detected."}
               </p>
               <div className="flex gap-2">
                 <input
@@ -236,7 +236,7 @@ export default function BoardingScanner({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") submitManualId();
                   }}
-                  placeholder="Booking ID — jaise CS-952104"
+                  placeholder="Booking ID — e.g. CS-952104"
                   className="flex-1 min-w-0 rounded-xl bg-white/10 border border-white/25 px-3 py-2.5 text-sm placeholder:text-white/40 outline-none focus:border-white/60"
                 />
                 <button
@@ -244,11 +244,11 @@ export default function BoardingScanner({
                   onClick={submitManualId}
                   className="rounded-xl bg-white text-slate-900 px-4 py-2.5 text-sm font-extrabold"
                 >
-                  Check-in karo
+                  Check in
                 </button>
               </div>
               <p className="text-[11px] text-white/50 text-center">
-                Camera na khule ya QR phata ho to booking ID se check-in karo.
+                If the camera does not open or the QR is damaged, check in with the booking ID.
               </p>
             </div>
           </>
@@ -277,14 +277,14 @@ export default function BoardingScanner({
                 onClick={scanAgain}
                 className="flex-1 rounded-xl bg-white text-slate-900 py-3 text-sm font-extrabold"
               >
-                Agla ticket scan karo
+                Scan next ticket
               </button>
               <button
                 type="button"
                 onClick={onClose}
                 className="flex-1 rounded-xl border border-white/40 py-3 text-sm font-bold"
               >
-                Band karo
+                Close
               </button>
             </div>
           </div>
@@ -300,7 +300,7 @@ export default function BoardingScanner({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") submitManualId();
                 }}
-                placeholder="Booking ID — jaise CS-952104"
+                placeholder="Booking ID — e.g. CS-952104"
                 className="flex-1 min-w-0 rounded-xl bg-white/10 border border-white/25 px-3 py-2.5 text-sm placeholder:text-white/40 outline-none focus:border-white/60"
               />
               <button
@@ -308,7 +308,7 @@ export default function BoardingScanner({
                 onClick={submitManualId}
                 className="rounded-xl bg-white text-slate-900 px-4 py-2.5 text-sm font-extrabold"
               >
-                Check-in karo
+                Check in
               </button>
             </div>
             <div className="flex gap-3 w-full max-w-xs">
@@ -317,14 +317,14 @@ export default function BoardingScanner({
                 onClick={scanAgain}
                 className="flex-1 rounded-xl bg-white text-slate-900 py-3 text-sm font-extrabold"
               >
-                Dobara scan karo
+                Scan again
               </button>
               <button
                 type="button"
                 onClick={onClose}
                 className="flex-1 rounded-xl border border-white/40 py-3 text-sm font-bold"
               >
-                Band karo
+                Close
               </button>
             </div>
           </div>
