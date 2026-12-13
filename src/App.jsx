@@ -2484,13 +2484,33 @@ const downloadTicketPdf = async () => {
     const seenSchedules = new Set();
 
     return trips
-      .filter((t) => t.status === "SCHEDULED")
-      .filter((t) => !t.date || t.date >= new Date().toISOString().slice(0, 10)) // hide past trips
+      // Active (running) trips stay bookable for stops the vehicle has
+      // not crossed yet (14 Dec 2026): e.g. car at Faizabad, passenger
+      // can still book Azamgarh -> Mau. The operator marks the current
+      // stop on the trip; unmarked running trips remain bookable.
+      .filter((t) => t.status === "SCHEDULED" || t.status === "IN_PROGRESS")
+      .filter((t) => {
+        if (t.status !== "IN_PROGRESS") return true;
+        const seqOf = (id) => AUTHORIZED_STOPS.find((x) => x.id === id)?.sequence;
+        const originSeq = seqOf(t.originId);
+        const destSeq = seqOf(t.destinationId);
+        const currentSeq = seqOf(t.currentStopId);
+        if (originSeq === undefined || destSeq === undefined) return true;
+        const forward = destSeq > originSeq;
+        const covers = forward
+          ? fromStop.sequence >= originSeq && toStop.sequence <= destSeq && fromStop.sequence < toStop.sequence
+          : fromStop.sequence <= originSeq && toStop.sequence >= destSeq && fromStop.sequence > toStop.sequence;
+        if (!covers) return false;
+        if (currentSeq === undefined) return true;
+        return forward ? fromStop.sequence > currentSeq : fromStop.sequence < currentSeq;
+      })
+      .filter((t) => t.status === "IN_PROGRESS" || !t.date || t.date >= new Date().toISOString().slice(0, 10)) // hide past trips
       // Journey date: only trips running on the date the passenger picked.
       // Trips without a date (legacy/seed) still show; a cleared date
       // input also falls back to showing all upcoming trips.
       .filter(
         (t) =>
+          t.status === "IN_PROGRESS" ||
           !searchQuery.date || !t.date || t.date === searchQuery.date,
       )
       .filter((t) => {
@@ -3704,7 +3724,37 @@ const downloadTicketPdf = async () => {
       .filter((b) => b.tripId === trip.id && b.status === "CONFIRMED")
       .map((b) => b.passengerId);
     try {
-      await startLiveSharing(trip.id, currentUser.id, passengerIds);
+      await startLiveSharing(trip.id, currentUser.id, passengerIds, (lat, lng) => {
+        // Automatic current stop (14 Dec 2026): when live GPS comes
+        // within 8 km of a stop ahead on this trip, mark it reached.
+        // Manual "Vehicle reached" select remains the fallback.
+        const seqOf = (id) => AUTHORIZED_STOPS.find((x) => x.id === id)?.sequence;
+        const originSeq = seqOf(trip.originId);
+        const destSeq = seqOf(trip.destinationId);
+        if (originSeq === undefined || destSeq === undefined) return;
+        const forward = destSeq > originSeq;
+        const distKm = (st) => {
+          const dLat = (st.lat - lat) * 111;
+          const dLng = (st.lng - lng) * 100;
+          return Math.sqrt(dLat * dLat + dLng * dLng);
+        };
+        const reached = AUTHORIZED_STOPS
+          .filter((st) => st.lat && distKm(st) <= 8)
+          .filter((st) => forward
+            ? st.sequence > originSeq && st.sequence <= destSeq
+            : st.sequence < originSeq && st.sequence >= destSeq)
+          .sort((x, y) => distKm(x) - distKm(y))[0];
+        if (!reached) return;
+        setTrips((previous) => {
+          const current = previous.find((x) => x.id === trip.id);
+          const currentSeq = seqOf(current?.currentStopId);
+          const progressed = currentSeq === undefined ||
+            (forward ? reached.sequence > currentSeq : reached.sequence < currentSeq);
+          if (!progressed) return previous;
+          updateDoc(doc(db, "trips", trip.id), { currentStopId: reached.id }).catch(() => {});
+          return previous.map((x) => x.id === trip.id ? { ...x, currentStopId: reached.id } : x);
+        });
+      });
       setLiveSharingTripId(trip.id);
       setLiveSharingError("");
       showToast(
@@ -5757,6 +5807,11 @@ const downloadTicketPdf = async () => {
                             <span className="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-pink-50 text-pink-700 border border-pink-200">
                               <i className="fa-solid fa-person-dress mr-1"></i>
                               {L("Women-only")}
+                            </span>
+                          )}
+                          {trip.status === "IN_PROGRESS" && (
+                            <span className="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              {L("Running — book ahead stops")}
                             </span>
                           )}
                           {(trip.vehicle?.comfortTags || []).map((tag) => (
@@ -9746,6 +9801,25 @@ const downloadTicketPdf = async () => {
                                               {L("End trip")}
                                             </button>
                                           </div>
+                                          <label className="text-xs font-bold text-slate-600 flex items-center gap-2">
+                                            {L("Vehicle reached (auto by GPS, or set manually):")}
+                                            <select
+                                              value={trip.currentStopId || ""}
+                                              onChange={async (e) => {
+                                                const stopId = e.target.value;
+                                                try {
+                                                  await updateDoc(doc(db, "trips", trip.id), { currentStopId: stopId });
+                                                  showToast(L("Current stop updated. Passengers can book stops ahead of it."), "success");
+                                                } catch { showToast(L("Could not update current stop."), "error"); }
+                                              }}
+                                              className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-semibold bg-white"
+                                            >
+                                              <option value="">{L("Not marked")}</option>
+                                              {AUTHORIZED_STOPS.map((st) => (
+                                                <option key={st.id} value={st.id}>{st.name}</option>
+                                              ))}
+                                            </select>
+                                          </label>
                                           {liveSharingTripId === trip.id ? (
                                             <span className="text-xs text-emerald-700 font-bold">
                                               {L("● Sharing live — passengers can see the car move")}

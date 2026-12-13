@@ -122,7 +122,7 @@ async function writePosition(position, force) {
 // Start sharing for one trip. Resolves with { ok: true } or rejects with a
 // human-readable error string (permission denied, GPS off, no browser
 // support, or the first Firestore write failed).
-export function startLiveSharing(tripId, operatorId, bookingPassengerIds = []) {
+export function startLiveSharing(tripId, operatorId, bookingPassengerIds = [], onPosition = null) {
   return new Promise((resolve, reject) => {
     if (!tripId || !operatorId) {
       reject(new Error("Trip and operator are required to share location."));
@@ -148,6 +148,8 @@ export function startLiveSharing(tripId, operatorId, bookingPassengerIds = []) {
     let firstFix = false;
     watchId = navigator.geolocation.watchPosition(
       (position) => {
+        // Auto current-stop detection hooks in here (14 Dec 2026).
+        try { onPosition?.(position.coords.latitude, position.coords.longitude); } catch { /* ignore */ }
         if (!firstFix) {
           firstFix = true;
           // First fix: write immediately so passengers see the bus at once,

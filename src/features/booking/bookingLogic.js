@@ -32,7 +32,18 @@ export const getOccupiedSeatsForSegment = (tripId, fromSeq, toSeq, bookings, act
 
       // Check confirmed bookings
       bookings.filter(b => b.tripId === tripId && b.status === 'CONFIRMED').forEach(b => {
-        if (doSegmentsOverlap(fromSeq, toSeq, b.originSeq, b.destSeq)) {
+        // Derive the segment from stop ids when present: bookings made
+        // before the 14 Dec 2026 sequence renumbering carry old seq
+        // numbers that no longer match the route order.
+        const seqOf = (id, fallback) => {
+          const stop = AUTHORIZED_STOPS.find((x) => x.id === id);
+          return stop ? stop.sequence : fallback;
+        };
+        const bFrom = Math.min(seqOf(b.originId, b.originSeq), seqOf(b.destinationId, b.destSeq));
+        const bTo = Math.max(seqOf(b.originId, b.originSeq), seqOf(b.destinationId, b.destSeq));
+        const qFrom = Math.min(fromSeq, toSeq);
+        const qTo = Math.max(fromSeq, toSeq);
+        if (doSegmentsOverlap(qFrom, qTo, bFrom, bTo)) {
           b.seats.forEach(s => occupied.add(s));
         }
       });
