@@ -678,6 +678,8 @@ function App() {
   const [addTripOpen, setAddTripOpen] = useState(false);
   const [activationOpen, setActivationOpen] = useState(false);
   const [manifestOpen, setManifestOpen] = useState(false);
+  const [openTripPassengers, setOpenTripPassengers] = useState(null);
+  const [manifestFilter, setManifestFilter] = useState("ALL");
   const [myTripsOpen, setMyTripsOpen] = useState(false);
   const [pastTripsOpen, setPastTripsOpen] = useState(false);
   // Keep the live-position doc's passenger list fresh while sharing, so
@@ -2429,7 +2431,7 @@ const downloadTicketPdf = async () => {
   const toStop =
     AUTHORIZED_STOPS.find((s) => s.id === searchQuery.toStopId) ||
     AUTHORIZED_STOPS[8];
-  const isReverseTrip = fromStop.sequence >= toStop.sequence;
+  const isReverseTrip = fromStop.id === toStop.id;
 
   // Filter Available Trips with Segment-Based Availability & Group Size Criteria
   // OPERATOR 24H ACTIVATION — a trip is visible to passengers only while
@@ -2924,9 +2926,11 @@ const downloadTicketPdf = async () => {
       operatorId: selectedTrip.operatorId || "",
       tripId: selectedTrip.id,
       vehicleId: selectedTrip.vehicleId,
-      passengerName: passengerDetails.fullName,
-      passengerPhone: passengerDetails.phone,
-      passengerEmail: passengerDetails.email,
+      // Phone-OTP passengers have no email (undefined) — booking fields
+      // must never be undefined or the save is rejected before Firestore.
+      passengerName: passengerDetails.fullName || currentUser.fullName || "",
+      passengerPhone: passengerDetails.phone || currentUser.phone || "",
+      passengerEmail: passengerDetails.email || currentUser.email || "",
       seats: selectedSeats,
       originId: fromStop.id,
       destinationId: toStop.id,
@@ -2986,7 +2990,7 @@ const downloadTicketPdf = async () => {
             ? error.message === "UTR_ALREADY_USED"
               ? L("This UTR was already used for another booking. Please check the UTR and try again.")
               : L("Please enter a valid UTR (6-64 letters or digits, as shown in your UPI app).")
-            : saveFailedToast,
+            : `${saveFailedToast} (${error?.code || error?.message || L("unknown error")})`,
         "error",
       );
       return false;
@@ -3788,6 +3792,12 @@ const downloadTicketPdf = async () => {
 
   // Operator Action: Report Balance Payment Collected On-Board
   const handleOperatorCollectBalance = (bookingId) => {
+    const bkg0 = bookings.find((b) => b.id === bookingId);
+    const trip0 = trips.find((tr) => tr.id === bkg0?.tripId);
+    if (!bkg0?.checkedIn && !["IN_PROGRESS", "AWAITING_COMPLETION", "COMPLETED"].includes(trip0?.status)) {
+      showToast(L("Cash can be marked collected only after the trip starts."), "warning");
+      return;
+    }
     setBookings((prev) =>
       prev.map((b) => {
         if (b.id === bookingId) {
@@ -3859,6 +3869,11 @@ const downloadTicketPdf = async () => {
   const handleMarkCashCollected = async (bookingId) => {
     const bkg = bookings.find((b) => b.id === bookingId);
     if (!bkg || bkg.operatorId !== currentUser?.id) return;
+    const trip0 = trips.find((tr) => tr.id === bkg.tripId);
+    if (!bkg.checkedIn && !["IN_PROGRESS", "AWAITING_COMPLETION", "COMPLETED"].includes(trip0?.status)) {
+      showToast(L("Cash can be marked collected only after the trip starts."), "warning");
+      return;
+    }
     try {
       await markCashCollected(bkg, currentUser);
     } catch (error) {
@@ -5383,7 +5398,7 @@ const downloadTicketPdf = async () => {
                     className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
                   >
                     {AUTHORIZED_STOPS.map((stop) => (
-                      <option key={"from-" + stop.id} value={stop.id}>{L(shortStopName(stop.name))}</option>
+                      <option key={"from-" + stop.id} value={stop.id} style={{ fontSize: "16px", fontWeight: 500 }}>{L(shortStopName(stop.name))}</option>
                     ))}
                   </select>
                   <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -5404,7 +5419,7 @@ const downloadTicketPdf = async () => {
                     className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
                   >
                     {AUTHORIZED_STOPS.map((stop) => (
-                      <option key={"to-" + stop.id} value={stop.id}>{L(shortStopName(stop.name))}</option>
+                      <option key={"to-" + stop.id} value={stop.id} style={{ fontSize: "16px", fontWeight: 500 }}>{L(shortStopName(stop.name))}</option>
                     ))}
                   </select>
                   <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -5474,7 +5489,7 @@ const downloadTicketPdf = async () => {
                 <div className="mt-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center space-x-2">
                   <i className="fa-solid fa-triangle-exclamation text-rose-600 text-sm"></i>
                   <span>
-                    {L("{0} to {1} is not on this route — vehicles run from Lucknow towards Ghazipur. Try swapping From/To.", L(shortStopName(fromStop.name)), L(shortStopName(toStop.name)))}
+                    {L("From and To are the same city — choose a different city.")}
                   </span>
                   <button
                     type="button"
@@ -6521,6 +6536,15 @@ const downloadTicketPdf = async () => {
                         maxLength={64}
                         className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                       />
+                      <button
+                        type="button"
+                        onClick={handleUpiBooking}
+                        disabled={!utrInput.trim() || paymentSimState === "PROCESSING"}
+                        className="mt-2 w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 px-4 rounded-xl shadow-md flex items-center justify-center space-x-2"
+                      >
+                        <i className="fa-solid fa-circle-check"></i>
+                        <span>{L("Submit UTR & confirm booking")}</span>
+                      </button>
                     </div>
                   </div>
                 )}
@@ -9416,6 +9440,36 @@ const downloadTicketPdf = async () => {
                                                   ? L("Expired · Never started")
                                                   : L("Scheduled")}
                                         </div>
+                                        {/* Passengers of THIS trip (14 Dec 2026): count +
+                                            expandable list, so a finished trip keeps its
+                                            passenger data with it in Past Trips. */}
+                                        {(() => {
+                                          const tripPassengers = bookings.filter((b) => b.tripId === trip.id);
+                                          const confirmedCount = tripPassengers.filter((b) => b.status === "CONFIRMED").length;
+                                          return (
+                                            <div className="text-slate-600">
+                                              <span className="font-bold text-slate-800">{L("Passengers: {0}", confirmedCount)}</span>
+                                              {tripPassengers.length > 0 && (
+                                                <button type="button" className="ml-2 font-bold text-[#008CFF] hover:underline" onClick={() => setOpenTripPassengers(openTripPassengers === trip.id ? null : trip.id)}>
+                                                  {openTripPassengers === trip.id ? L("Hide passengers") : L("View passengers")}
+                                                </button>
+                                              )}
+                                              {openTripPassengers === trip.id && (
+                                                <ul className="mt-1.5 space-y-1 bg-white border border-slate-200 rounded-lg p-2">
+                                                  {tripPassengers.map((b) => (
+                                                    <li key={b.id} className="flex flex-wrap gap-x-2">
+                                                      <span className="font-bold text-slate-800">{b.passengerName}</span>
+                                                      <span>{b.passengerPhone}</span>
+                                                      <span>{L("Seats {0}", (b.seats || []).join(", "))}</span>
+                                                      <span>{b.originId} → {b.destinationId}</span>
+                                                      <span className="font-semibold">{L(b.status)}</span>
+                                                    </li>
+                                                  ))}
+                                                </ul>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
                                         {/* v2.5: read-only passenger rating summary */}
                                         {trip.status === "COMPLETED" &&
                                           ratingStatsByTrip[trip.id] && (
@@ -9630,7 +9684,26 @@ const downloadTicketPdf = async () => {
                 // outside that IIFE's scope, so a definition there was invisible
                 // here and crashed the whole dashboard ("manifestBookings is
                 // not defined" — white screen after Operator login, 12 Dec 2026).
+                // Manifest grouped by trip (14 Dec 2026): each trip's
+                // passengers stay under that trip — active/upcoming trips
+                // first, finished trips below with their passengers, so
+                // with 2-3 trips live the operator can tell who belongs
+                // to which trip. Within a trip: oldest booking first.
+                const tripById = {};
+                trips.forEach((tr) => { tripById[tr.id] = tr; });
+                const tripRank = (b) => {
+                  const st = tripById[b.tripId]?.status;
+                  return st === "IN_PROGRESS" ? 0 : st === "SCHEDULED" ? 1 : 2;
+                };
                 const manifestBookings = [...bookings].sort((a, b) => {
+                  const ra = tripRank(a); const rb = tripRank(b);
+                  if (ra !== rb) return ra - rb;
+                  const tra = tripById[a.tripId] || {};
+                  const trb = tripById[b.tripId] || {};
+                  const keyA = `${tra.date || ""} ${tra.departureTime || ""}`;
+                  const keyB = `${trb.date || ""} ${trb.departureTime || ""}`;
+                  if (keyA !== keyB) return ra === 2 ? keyB.localeCompare(keyA) : keyA.localeCompare(keyB);
+                  if (String(a.tripId) !== String(b.tripId)) return String(a.tripId).localeCompare(String(b.tripId));
                   const ta =
                     Date.parse(String(a.bookingTime || "").replace(" ", "T")) || 0;
                   const tb =
@@ -9638,6 +9711,34 @@ const downloadTicketPdf = async () => {
                   if (ta !== tb) return ta - tb;
                   return String(a.id || "").localeCompare(String(b.id || ""));
                 });
+                // Booking list vs Checked-in list (14 Dec 2026): a booked
+                // passenger shows in the Booking list; once the operator
+                // scans their ticket, the name moves to Checked in.
+                const displayBookings = manifestBookings.filter((b) =>
+                  manifestFilter === "BOOKED"
+                    ? (b.status === "CONFIRMED" && !b.checkedIn) || b.status === "PENDING_VERIFICATION"
+                    : manifestFilter === "CHECKED_IN"
+                      ? b.status === "CONFIRMED" && b.checkedIn
+                      : true,
+                );
+                const tripHeaderInfo = (bkg) => {
+                  const tr = tripById[bkg.tripId];
+                  const count = displayBookings.filter((x) => x.tripId === bkg.tripId && x.status === "CONFIRMED").length;
+                  const statusLabel = !tr ? "" : tr.status === "IN_PROGRESS" ? L("Active trip") : tr.status === "SCHEDULED" ? L("Upcoming trip") : tr.status === "CANCELLED" ? L("Cancelled trip") : L("Past trip");
+                  return { tr, count, statusLabel };
+                };
+                const isFirstOfTrip = (idx) => idx === 0 || displayBookings[idx - 1].tripId !== displayBookings[idx].tripId;
+                // Cash/balance can be marked collected only once the trip
+                // has started (or passenger checked in / trip finished) —
+                // never before boarding (14 Dec 2026).
+                const canCollectCash = (bkg) => {
+                  // Mark-collected buttons live ONLY in the Checked in
+                  // list (14 Dec 2026): cash is collected at boarding,
+                  // after the operator scans the ticket.
+                  if (manifestFilter !== "CHECKED_IN" || !bkg.checkedIn) return false;
+                  const st = tripById[bkg.tripId]?.status;
+                  return ["IN_PROGRESS", "AWAITING_COMPLETION", "COMPLETED", "SCHEDULED"].includes(st);
+                };
                 return (
               <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4 overflow-hidden">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer" onClick={() => setManifestOpen((v) => !v)}>
@@ -9746,11 +9847,44 @@ const downloadTicketPdf = async () => {
                   );
                 })()}
 
+                <div className="flex flex-wrap gap-2">
+                  {[["ALL", L("All passengers"), manifestBookings.filter((b) => b.status === "CONFIRMED").length],
+                    ["BOOKED", L("Booking list"), manifestBookings.filter((b) => (b.status === "CONFIRMED" && !b.checkedIn) || b.status === "PENDING_VERIFICATION").length],
+                    ["CHECKED_IN", L("Checked in"), manifestBookings.filter((b) => b.status === "CONFIRMED" && b.checkedIn).length],
+                  ].map(([key, label, count]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setManifestFilter(key)}
+                      className={manifestFilter === key
+                        ? "text-xs font-bold bg-[#008CFF] text-white px-3.5 py-2 rounded-full shadow-sm"
+                        : "text-xs font-bold bg-white border border-slate-300 text-slate-700 px-3.5 py-2 rounded-full hover:bg-slate-50"}
+                    >
+                      {label} ({count})
+                    </button>
+                  ))}
+                </div>
+                {displayBookings.length === 0 && (
+                  <p className="text-xs text-slate-500">
+                    {manifestFilter === "CHECKED_IN"
+                      ? L("No passenger has checked in yet. Scan a ticket to check in.")
+                      : manifestFilter === "BOOKED"
+                        ? L("No booked passengers waiting. Everyone has checked in.")
+                        : L("No passengers yet.")}
+                  </p>
+                )}
+
                 {/* Mobile passenger cards (below sm) — same data as the table, no side-scroll */}
                 <div className="sm:hidden space-y-3">
-                  {manifestBookings.map((bkg, idx) => (
+                  {displayBookings.map((bkg, idx) => (
+                    <React.Fragment key={bkg.id}>
+                    {isFirstOfTrip(idx) && (() => { const h = tripHeaderInfo(bkg); return (
+                      <div className="rounded-xl bg-brand-navy text-white px-3 py-2.5 text-xs font-bold">
+                        {h.statusLabel}: {h.tr ? `${h.tr.originId} → ${h.tr.destinationId} · ${h.tr.date} · ${h.tr.departureTime}${h.tr.regNo ? ` · ${h.tr.regNo}` : ""}` : bkg.tripId}
+                        <span className="block font-semibold text-blue-200">{L("{0} passenger(s) on this trip", h.count)}</span>
+                      </div>
+                    ); })()}
                     <div
-                      key={bkg.id}
                       className="rounded-xl border border-slate-200 p-3 space-y-2 bg-white"
                     >
                       <div className="flex justify-between items-start gap-2">
@@ -9835,6 +9969,7 @@ const downloadTicketPdf = async () => {
                         {bkg.paymentMode === "CASH" &&
                         bkg.status === "CONFIRMED" &&
                         !bkg.cashCollected &&
+                        canCollectCash(bkg) &&
                         bkg.operatorId === currentUser?.id ? (
                           <button
                             onClick={() => handleMarkCashCollected(bkg.id)}
@@ -9844,7 +9979,8 @@ const downloadTicketPdf = async () => {
                           </button>
                         ) : null}
                         {!bkg.operatorReportedCollected &&
-                        bkg.status === "CONFIRMED" ? (
+                        bkg.status === "CONFIRMED" &&
+                        canCollectCash(bkg) ? (
                           <button
                             onClick={() =>
                               handleOperatorCollectBalance(bkg.id)
@@ -9853,6 +9989,10 @@ const downloadTicketPdf = async () => {
                           >
                             {L("Mark Collected")}
                           </button>
+                        ) : bkg.status === "CONFIRMED" && !bkg.operatorReportedCollected ? (
+                          <span className="text-slate-400 text-xs font-semibold">
+                            {L("Collect at boarding")}
+                          </span>
                         ) : bkg.status === "CONFIRMED" ? (
                           <span className="text-slate-400 text-xs">
                             {L("✓ Settled")}
@@ -9906,6 +10046,7 @@ const downloadTicketPdf = async () => {
                         ) : null}
                       </div>
                     </div>
+                    </React.Fragment>
                   ))}
                 </div>
 
@@ -9925,8 +10066,17 @@ const downloadTicketPdf = async () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {manifestBookings.map((bkg, idx) => (
-                        <tr key={bkg.id} className="hover:bg-slate-50/80">
+                      {displayBookings.map((bkg, idx) => (
+                        <React.Fragment key={bkg.id}>
+                        {isFirstOfTrip(idx) && (() => { const h = tripHeaderInfo(bkg); return (
+                          <tr className="bg-brand-navy text-white">
+                            <td colSpan={9} className="py-2.5 px-3 font-bold">
+                              {h.statusLabel}: {h.tr ? `${h.tr.originId} → ${h.tr.destinationId} · ${h.tr.date} · ${h.tr.departureTime}${h.tr.regNo ? ` · ${h.tr.regNo}` : ""}` : bkg.tripId}
+                              <span className="font-semibold text-blue-200"> · {L("{0} passenger(s) on this trip", h.count)}</span>
+                            </td>
+                          </tr>
+                        ); })()}
+                        <tr className="hover:bg-slate-50/80">
                           <td className="py-3 px-3 font-bold text-slate-500">
                             {idx + 1}
                           </td>
@@ -10013,6 +10163,7 @@ const downloadTicketPdf = async () => {
                               {bkg.paymentMode === "CASH" &&
                               bkg.status === "CONFIRMED" &&
                               !bkg.cashCollected &&
+                              canCollectCash(bkg) &&
                               bkg.operatorId === currentUser?.id ? (
                                 <button
                                   onClick={() =>
@@ -10024,7 +10175,8 @@ const downloadTicketPdf = async () => {
                                 </button>
                               ) : null}
                               {!bkg.operatorReportedCollected &&
-                              bkg.status === "CONFIRMED" ? (
+                              bkg.status === "CONFIRMED" &&
+                              canCollectCash(bkg) ? (
                                 <button
                                   onClick={() =>
                                     handleOperatorCollectBalance(bkg.id)
@@ -10033,6 +10185,10 @@ const downloadTicketPdf = async () => {
                                 >
                                   {L("Mark Collected")}
                                 </button>
+                              ) : bkg.status === "CONFIRMED" && !bkg.operatorReportedCollected ? (
+                                <span className="text-slate-400 text-xs font-semibold">
+                                  {L("Collect at boarding")}
+                                </span>
                               ) : bkg.status === "CONFIRMED" ? (
                                 <span className="text-slate-400 text-xs">
                                   {L("✓ Settled")}
@@ -10046,6 +10202,7 @@ const downloadTicketPdf = async () => {
                             </div>
                           </td>
                         </tr>
+                      </React.Fragment>
                       ))}
                     </tbody>
                   </table>
