@@ -40,7 +40,8 @@ import {
 
 export const SEAT_LOCK_COLLECTION = "seatLocks";
 export const SEAT_MAP_COLLECTION = "seatMaps";
-export { SEAT_LOCK_TTL_MS, seatClaimKeys } from "./coreLogic.ts";
+import { SEAT_LOCK_TTL_MS, seatClaimKeys } from "./coreLogic.ts";
+export { SEAT_LOCK_TTL_MS, seatClaimKeys };
 
 const CLAIM_NEVER_EXPIRES = Number.MAX_SAFE_INTEGER;
 
