@@ -29,7 +29,7 @@ import {
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
-export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", linkMode = false, L = (s) => s }) {
+export default function PhoneLogin({ onSuccess, onUseEmail, onNoAccount, initialPhone = "", linkMode = false, L = (s) => s }) {
   const [step, setStep] = useState("phone"); // "phone" | "otp" | "done"
   const [phone, setPhone] = useState(initialPhone);
   const [otp, setOtp] = useState("");
@@ -89,6 +89,21 @@ export default function PhoneLogin({ onSuccess, onUseEmail, initialPhone = "", l
     }
     setBusy(true);
     try {
+      // Login only: unregistered number goes to Sign up BEFORE any OTP
+      // is sent (15 Dec 2026). If the check itself fails, fall through
+      // to the old flow (post-OTP check still protects).
+      if (!linkMode && onNoAccount) {
+        try {
+          const { httpsCallable } = await import("firebase/functions");
+          const { functions } = await import("../lib/firebase.js");
+          const digits = String(phone).replace(/\D/g, "").slice(-10);
+          const res = await httpsCallable(functions, "checkPhoneRegistered")({ phone: digits });
+          if (res.data?.registered === false) {
+            onNoAccount(digits);
+            return;
+          }
+        } catch { /* check unavailable: continue with OTP */ }
+      }
       if (verifierSpentRef.current) {
         clearRecaptcha();
         verifierSpentRef.current = false;

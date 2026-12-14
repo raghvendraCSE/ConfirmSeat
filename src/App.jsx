@@ -5736,7 +5736,7 @@ const downloadTicketPdf = async () => {
                     {/* Phase 4: phone OTP login — passenger login only
                         (operator login stays email-based). */}
                     {authMode === "login" && phoneLoginOpen && (
-                      <PhoneLogin onSuccess={handlePhoneLoginSuccess} L={L} />
+                      <PhoneLogin onSuccess={handlePhoneLoginSuccess} L={L} onNoAccount={(digits) => { setAuthMode("signup"); setAuthForm((prev) => ({ ...prev, phone: digits })); setAuthError("No account found with this phone number. Please sign up first, then log in."); }} />
                     )}
                     {(authMode === "login" || authMode === "signup") && (
                       <>

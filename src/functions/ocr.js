@@ -116,3 +116,19 @@ exports.readLicenceOcr = onCall(
     throw new HttpsError("failed-precondition", "OCR keys are not set yet.");
   },
 );
+
+// Before sending a login OTP, check the number already has an account.
+// Unregistered numbers go to Sign up first (15 Dec 2026) instead of
+// receiving an OTP that silently creates an account.
+exports.checkPhoneRegistered = onCall({ region: REGION }, async (request) => {
+  const digits = String(request.data?.phone || "").replace(/\D/g, "").slice(-10);
+  if (digits.length !== 10) throw new HttpsError("invalid-argument", "Invalid phone number.");
+  const { getAuth } = require("firebase-admin/auth");
+  try {
+    await getAuth().getUserByPhoneNumber("+91" + digits);
+    return { registered: true };
+  } catch (e) {
+    if (e.code === "auth/user-not-found") return { registered: false };
+    throw new HttpsError("internal", "Could not check phone number.");
+  }
+});
