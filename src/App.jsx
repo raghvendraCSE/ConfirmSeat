@@ -4706,25 +4706,6 @@ const downloadTicketPdf = async () => {
               </button>
             )}
             {isOperatorAccount && (
-              <span className="relative">
-                <button
-                  onClick={() => setToolsOpen((v) => !v)}
-                  className="nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
-                >
-                  <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> {L("Tools ▾")}
-                </button>
-                {toolsOpen && (
-                  <span className="absolute left-0 top-full mt-2 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 z-50 flex flex-col text-left">
-                    {operatorTools.map(([label, action]) => (
-                      <button key={label} type="button" onClick={() => { setToolsOpen(false); action(); }} className="text-left px-3 py-2 rounded-lg hover:bg-[#EAF4FF] hover:text-[#008CFF] text-sm font-semibold text-slate-700">
-                        {label}
-                      </button>
-                    ))}
-                  </span>
-                )}
-              </span>
-            )}
-            {isOperatorAccount && (
               <button
                 onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("COLLECTION"); }}
                 className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "COLLECTION" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
@@ -4924,16 +4905,6 @@ const downloadTicketPdf = async () => {
               <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "OPERATOR_DASH" ? "text-[#008CFF]" : ""}`}>
                 <i className="fa-solid fa-gauge mr-1.5"></i> {L("Dashboard")}
               </button>
-              <div className="border-b border-slate-100">
-                <button type="button" onClick={() => setToolsOpen((v) => !v)} className="w-full text-left py-3 hover:text-[#008CFF]" aria-expanded={toolsOpen}>
-                  <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> {L("Tools")} {toolsOpen ? "▴" : "▾"}
-                </button>
-                {toolsOpen && operatorTools.map(([label, action]) => (
-                  <button key={label} type="button" onClick={() => { setToolsOpen(false); setMobileMenuOpen(false); action(); }} className="block w-full text-left py-2 pl-5 hover:text-[#008CFF]">
-                    {label}
-                  </button>
-                ))}
-              </div>
               <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("COLLECTION"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "COLLECTION" ? "text-[#008CFF]" : ""}`}>
                 <i className="fa-solid fa-indian-rupee-sign mr-1.5"></i> {L("Collection")}
               </button>
