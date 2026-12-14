@@ -4411,6 +4411,7 @@ const downloadTicketPdf = async () => {
       const file = new File([blob], scanTarget + "-scan.jpg", { type: "image/jpeg" });
       if (["vehiclePhoto", "rc", "permit", "fitness", "insurance"].includes(scanTarget)) {
         setVehicleFiles((prev) => ({ ...prev, [scanTarget]: file }));
+        if (scanTarget === "rc") handleRcOcr(file);
       } else {
         setDriverFiles((prev) => ({ ...prev, [scanTarget]: file }));
       }
@@ -4419,6 +4420,35 @@ const downloadTicketPdf = async () => {
     }, "image/jpeg", 0.9);
   };
 
+
+  const handleRcOcr = async (file) => {
+    if (!file || file.type === "application/pdf") return;
+    try {
+      const { httpsCallable } = await import("firebase/functions");
+      const { functions } = await import("./lib/firebase.js");
+      const buf = await file.arrayBuffer();
+      let binary = "";
+      new Uint8Array(buf).forEach((b) => { binary += String.fromCharCode(b); });
+      const res = await httpsCallable(functions, "readLicenceOcr")({ imageBase64: btoa(binary), kind: "rc" });
+      const f = res.data?.fields || {};
+      const text = res.data?.text || "";
+      const toInput = (v) => { const m = String(v || "").match(/(\d{2})[-/.](\d{2})[-/.](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
+      const reg = String(f.reg_number || text.match(/[A-Z]{2}\s?\d{1,2}\s?[A-Z]{1,3}\s?\d{4}/i)?.[0] || "").replace(/\s/g, "").toUpperCase();
+      setVehicleForm((prev) => ({
+        ...prev,
+        regNo: reg || prev.regNo,
+        model: f.model || prev.model,
+        colour: f.colour || prev.colour,
+        year: String(f.year || prev.year),
+        capacity: String(f.capacity || prev.capacity),
+        rcOwner: f.owner_name || prev.rcOwner,
+        permitNo: f.permit_number || prev.permitNo,
+        fitnessValidUpto: toInput(f.fitness_valid_until) || prev.fitnessValidUpto,
+        insuranceValidUpto: toInput(f.insurance_valid_until) || prev.insuranceValidUpto,
+      }));
+      showToast(L("Vehicle details auto-filled from RC photo. Please check once."), "success");
+    } catch { /* RC OCR is best-effort */ }
+  };
   const handleLicenceOcr = async (file) => {
     if (!file) return;
     setDriverOcrStatus("reading");
@@ -11201,7 +11231,7 @@ const downloadTicketPdf = async () => {
                         </button>
                         <label className="flex-1 text-center cursor-pointer bg-white border border-slate-300 text-slate-700 font-bold px-3 py-2.5 rounded-xl">
                           <i className="fa-solid fa-upload mr-1.5"></i>{L("Upload")}
-                          <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => setVehicleFiles({ ...vehicleFiles, [key]: e.target.files?.[0] || null })} />
+                          <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0] || null; setVehicleFiles({ ...vehicleFiles, [key]: f }); if (key === "rc") handleRcOcr(f); }} />
                         </label>
                       </div>
                       {vehicleFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{vehicleFiles[key].name}</span>}
