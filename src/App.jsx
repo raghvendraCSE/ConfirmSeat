@@ -10990,21 +10990,6 @@ const downloadTicketPdf = async () => {
                               return "₹" + cur + " vs ₹" + prev + (prev ? " (" + Math.round(((cur - prev) / prev) * 100) + "%)" : "");
                             })()}</div>
                           </div>
-                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
-                            <div className="text-sm font-extrabold text-brand-navy">{L("Monthly target")}</div>
-                            {(() => {
-                              const key = "cs-target-" + currentUser?.id;
-                              const target = Number(localStorage.getItem(key) || 0);
-                              const monthCollected = myBookings.filter((b) => Date.now() - (Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0) <= 30 * 86400000).reduce((a, b) => a + collectedOf(b), 0);
-                              return (
-                                <div className="space-y-1">
-                                  <div>₹{monthCollected}{target ? " / ₹" + target + " (" + Math.min(100, Math.round((monthCollected / target) * 100)) + "%)" : ""}</div>
-                                  {target > 0 && <div className="h-2 bg-slate-200 rounded-full"><div className="h-2 bg-emerald-500 rounded-full" style={{ width: Math.min(100, (monthCollected / target) * 100) + "%" }}></div></div>}
-                                  <button type="button" className="text-[#008CFF] font-bold" onClick={() => { const v = Number(window.prompt(L("Monthly target (₹)")) || 0); if (v > 0) { localStorage.setItem(key, String(v)); setCollectionRange(collectionRange); } }}>{L("Set target")}</button>
-                                </div>
-                              );
-                            })()}
-                          </div>
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
                             <div className="text-sm font-extrabold text-brand-navy">{L("Expense categories")}</div>
                             {Object.entries(expensesInRange.reduce((map, x) => { map[x.label] = (map[x.label] || 0) + (Number(x.amount) || 0); return map; }, {})).map(([k, v]) => (
