@@ -847,6 +847,7 @@ function App() {
   const [scanTarget, setScanTarget] = useState(null);
   const scanVideoRef = useRef(null);
   const scanStreamRef = useRef(null);
+  const [driverOcrDetail, setDriverOcrDetail] = useState("");
   const [driverOcrStatus, setDriverOcrStatus] = useState("");
   const [driverApplications, setDriverApplications] = useState([]);
   const [driverFiles, setDriverFiles] = useState({ dlFront: null, dlBack: null, photo: null });
@@ -4436,6 +4437,7 @@ const downloadTicketPdf = async () => {
         new Uint8Array(buf).forEach((b) => { binary += String.fromCharCode(b); });
         const res = await httpsCallable(functions, "readLicenceOcr")({ imageBase64: btoa(binary) });
         const f = res.data?.fields;
+        setDriverOcrDetail("Extracted by: " + (res.data?.engine || "cloud OCR") + (res.data?.attempts?.length ? " | Failed: " + res.data.attempts.join(", ") : ""));
         if (f && (f.licence_number || f.name)) {
           const toInput = (v) => { const m = String(v || "").match(/(\d{2})[-/.](\d{2})[-/.](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
           setDriverForm((prev) => ({
@@ -4472,7 +4474,7 @@ const downloadTicketPdf = async () => {
           showToast(L("Driver details auto-filled from licence photo. Please check once."), "success");
           return;
         }
-      } catch { /* keys not set / function not deployed: Tesseract fallback */ }
+      } catch (e) { setDriverOcrDetail("Cloud OCR failed: " + (e?.message || "unknown") + " | Trying browser OCR"); }
       // Preprocess: upscale + grayscale + contrast so OCR reads small
       // licence print better (15 Dec 2026).
       const bitmap = await createImageBitmap(file).catch(() => null);
@@ -11267,6 +11269,7 @@ const downloadTicketPdf = async () => {
               </div>
               {driverOcrStatus === "reading" && <p className="text-xs font-bold text-[#008CFF]">{L("Reading licence photo…")}</p>}
               {driverOcrStatus === "done" && <p className="text-xs font-bold text-emerald-700">{L("Licence photo read. Fields auto-filled — please check once.")}</p>}
+              {driverOcrDetail && <p className="text-xs font-semibold text-slate-500">{driverOcrDetail}</p>}
               {scanTarget && (
                 <div className="fixed inset-0 z-50 bg-black/80 flex flex-col items-center justify-center p-4 gap-4">
                   <video ref={scanVideoRef} autoPlay playsInline className="max-w-full max-h-[70vh] rounded-2xl bg-black" />

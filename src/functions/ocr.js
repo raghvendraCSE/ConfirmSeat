@@ -91,6 +91,7 @@ exports.readLicenceOcr = onCall(
       [OCR_SPACE_API_KEY.value(), viaOcrSpace],
       [GEMINI_API_KEY.value(), viaGemini],
     ];
+    const attempts = [];
     for (const [key, run] of engines) {
       if (!key) continue;
       try {
@@ -99,8 +100,9 @@ exports.readLicenceOcr = onCall(
         if (!result.fields && result.text && GROQ_API_KEY.value()) {
           try { result.fields = await groqFields(GROQ_API_KEY.value(), result.text); } catch { /* keep text */ }
         }
+        result.attempts = attempts;
         return result;
-      } catch (e) { console.log("OCR engine failed", e.message); }
+      } catch (e) { console.log("OCR engine failed", e.message); attempts.push(run.name + ": " + e.message); }
     }
     throw new HttpsError("failed-precondition", "OCR keys are not set yet.");
   },
