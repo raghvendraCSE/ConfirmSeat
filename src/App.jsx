@@ -844,6 +844,9 @@ function App() {
   const [collectionExpenses, setCollectionExpenses] = useState([]);
   const [expenseLabel, setExpenseLabel] = useState("");
   const [vehicleFiles, setVehicleFiles] = useState({ rc: null, permit: null, fitness: null, insurance: null });
+  const [scanTarget, setScanTarget] = useState(null);
+  const scanVideoRef = useRef(null);
+  const scanStreamRef = useRef(null);
   const [driverOcrStatus, setDriverOcrStatus] = useState("");
   const [driverApplications, setDriverApplications] = useState([]);
   const [driverFiles, setDriverFiles] = useState({ dlFront: null, dlBack: null, photo: null });
@@ -4378,6 +4381,38 @@ const downloadTicketPdf = async () => {
   // Licence OCR auto-fill (14 Dec 2026): reads the licence front photo in
   // the browser with Tesseract.js (loaded on demand) and fills driver
   // fields. Operator can correct anything it misreads.
+  const openCameraScan = async (key) => {
+    setScanTarget(key);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      scanStreamRef.current = stream;
+      setTimeout(() => { if (scanVideoRef.current) scanVideoRef.current.srcObject = stream; }, 50);
+    } catch {
+      setScanTarget(null);
+      showToast(L("Camera could not open. Please allow camera permission or use Upload."), "error");
+    }
+  };
+  const closeCameraScan = () => {
+    scanStreamRef.current?.getTracks().forEach((t) => t.stop());
+    scanStreamRef.current = null;
+    setScanTarget(null);
+  };
+  const captureCameraScan = () => {
+    const video = scanVideoRef.current;
+    if (!video || !scanTarget) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth || 1280;
+    canvas.height = video.videoHeight || 720;
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const file = new File([blob], scanTarget + "-scan.jpg", { type: "image/jpeg" });
+      setDriverFiles((prev) => ({ ...prev, [scanTarget]: file }));
+      if (scanTarget === "dlFront") handleLicenceOcr(file);
+      closeCameraScan();
+    }, "image/jpeg", 0.9);
+  };
+
   const handleLicenceOcr = async (file) => {
     if (!file) return;
     setDriverOcrStatus("reading");
@@ -11131,10 +11166,9 @@ const downloadTicketPdf = async () => {
                 {[["dlFront", L("Licence front photo")], ["dlBack", L("Licence back photo")], ["photo", L("Driver photo")]].map(([key, label]) => (
                   <div key={key} className="text-xs font-bold text-slate-600">{label}
                     <div className="mt-1 flex gap-2">
-                      <label className="flex-1 text-center cursor-pointer bg-brand-navy text-white font-bold px-3 py-2.5 rounded-xl">
+                      <button type="button" onClick={() => openCameraScan(key)} className="flex-1 text-center bg-brand-navy text-white font-bold px-3 py-2.5 rounded-xl">
                         <i className="fa-solid fa-camera mr-1.5"></i>{L("Scan")}
-                        <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront") handleLicenceOcr(f); }} />
-                      </label>
+                      </button>
                       <label className="flex-1 text-center cursor-pointer bg-white border border-slate-300 text-slate-700 font-bold px-3 py-2.5 rounded-xl">
                         <i className="fa-solid fa-upload mr-1.5"></i>{L("Upload")}
                         <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront") handleLicenceOcr(f); }} />
@@ -11146,6 +11180,15 @@ const downloadTicketPdf = async () => {
               </div>
               {driverOcrStatus === "reading" && <p className="text-xs font-bold text-[#008CFF]">{L("Reading licence photo…")}</p>}
               {driverOcrStatus === "done" && <p className="text-xs font-bold text-emerald-700">{L("Licence photo read. Fields auto-filled — please check once.")}</p>}
+              {scanTarget && (
+                <div className="fixed inset-0 z-50 bg-black/80 flex flex-col items-center justify-center p-4 gap-4">
+                  <video ref={scanVideoRef} autoPlay playsInline className="max-w-full max-h-[70vh] rounded-2xl bg-black" />
+                  <div className="flex gap-3">
+                    <button type="button" onClick={captureCameraScan} className="bg-[#008CFF] text-white font-bold px-6 py-3 rounded-full"><i className="fa-solid fa-camera mr-2"></i>{L("Capture photo")}</button>
+                    <button type="button" onClick={closeCameraScan} className="bg-white text-slate-800 font-bold px-6 py-3 rounded-full">{L("Cancel")}</button>
+                  </div>
+                </div>
+              )}
               <button
                 type="button"
                 className="bg-[#008CFF] hover:bg-[#0070D1] text-white text-sm font-bold px-5 py-2.5 rounded-full shadow-sm"
