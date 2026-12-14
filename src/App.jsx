@@ -12477,6 +12477,11 @@ const downloadTicketPdf = async () => {
         );
       })()}
 
+      {currentView !== "SUPPORT" && (
+        <button type="button" onClick={() => setCurrentView("SUPPORT")} className="fixed bottom-20 md:bottom-6 right-3 sm:right-6 z-[70] flex items-center gap-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold px-4 py-2.5 shadow-2xl">
+          <i className="fa-solid fa-headset"></i> {L("Help & Support")}
+        </button>
+      )}
       {/* Confirm trip start before changing trip status. */}
       {tripStartCandidate && (
         <div
