@@ -622,6 +622,11 @@ function App() {
   const [language, setLanguage] = useState(
     () => localStorage.getItem("confirmseat_language") || "EN",
   );
+  const [theme, setTheme] = useState(() => localStorage.getItem("confirmseat_theme") || "light");
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    try { localStorage.setItem("confirmseat_theme", theme); } catch { /* ignore */ }
+  }, [theme]);
   const t = (key) => STRINGS[language.toLowerCase()]?.[key] ?? STRINGS.en[key] ?? key;
   // L("English text", ...vars) — Hindi mode looks the text up in HI_TEXT.
   const L = (text, ...vars) => translateText(language, text, vars);
@@ -4646,6 +4651,17 @@ const downloadTicketPdf = async () => {
           </div>
           )}
 
+          {/* Theme toggle (light / dark) */}
+          <button
+            type="button"
+            aria-label={L("Toggle dark mode")}
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            className="hidden lg:flex items-center gap-2 bg-slate-700 rounded-full p-1.5 shrink-0 text-white"
+          >
+            <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "light" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-sun"></i></span>
+            <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "dark" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-moon"></i></span>
+          </button>
+
           {/* Language toggle (EN / हिंदी) — passenger screens */}
           <div className="hidden lg:flex items-center bg-slate-100 border border-slate-200 rounded-full p-1 shrink-0">
             <button
@@ -4805,6 +4821,15 @@ const downloadTicketPdf = async () => {
               {/* Language + role switcher live inside the menu on mobile (11 Dec 2026) —
                   the header row shows logo + hamburger only below md. */}
               <div className="pt-3 mt-1 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-label={L("Toggle dark mode")}
+                  onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                  className="flex items-center gap-2 bg-slate-700 rounded-full p-1.5 text-white"
+                >
+                  <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "light" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-sun"></i></span>
+                        <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "dark" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-moon"></i></span>
+                </button>
                 <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1">
                   <button
                     onClick={() => setLanguage("EN")}
