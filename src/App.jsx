@@ -9260,6 +9260,11 @@ const downloadTicketPdf = async () => {
                         <p className="text-xs text-slate-500 mt-1">
                           {L("Publish a schedule for customers. Only admin-approved vehicles can be listed.")}
                         </p>
+                        {!isOperatorActive(currentUser, Date.now()) && (
+                          <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-2">
+                            {L("Your activation is not active. Until you activate, no passenger will be able to book your trips. Please recharge activation.")}
+                          </p>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -9742,7 +9747,13 @@ const downloadTicketPdf = async () => {
                                             <button type="button" className="text-xs font-bold text-amber-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const mins = window.prompt(L("How many minutes late is the car?"), String(trip.delayMinutes || 30));
                                               if (mins === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { delayMinutes: Math.max(0, Number(mins) || 0) }); showToast(L("Delay updated."), "success"); }
+                                              try {
+                                                const newDelay = Math.max(0, Number(mins) || 0);
+                                                const delta = newDelay - (Number(trip.delayMinutes) || 0);
+                                                const shift = (t) => { const m = String(t || "").match(/^(\d{1,2}):(\d{2})/); if (!m) return t; const total = ((Number(m[1]) * 60 + Number(m[2]) + delta) % 1440 + 1440) % 1440; return String(Math.floor(total / 60)).padStart(2, "0") + ":" + String(total % 60).padStart(2, "0"); };
+                                                await updateDoc(doc(db, "trips", trip.id), { delayMinutes: newDelay, departureTime: shift(trip.departureTime), estimatedArrivalTime: shift(trip.estimatedArrivalTime) });
+                                                showToast(L("Delay updated. New departure time: {0}", shift(trip.departureTime)), "success");
+                                              }
                                               catch { showToast(L("Could not update delay."), "error"); }
                                             }}>{L("Update delay")}{trip.delayMinutes ? L(" ({0} min)", trip.delayMinutes) : ""}</button>
                                             <button type="button" className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
