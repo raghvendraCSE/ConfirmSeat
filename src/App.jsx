@@ -8277,19 +8277,32 @@ const downloadTicketPdf = async () => {
                               )}
                               <button type="button" className="font-bold border border-slate-300 px-2.5 py-1 rounded-full" onClick={() => { setSearchQuery((q) => ({ ...q, fromStopId: bkg.originId, toStopId: bkg.destinationId })); setCurrentView("HOME"); }}>{L("Book again")}</button>
                               <button type="button" className="font-bold border border-slate-300 px-2.5 py-1 rounded-full" onClick={async () => {
-                                let qr = "";
-                                try { const QR = (await import("qrcode")).default; qr = await QR.toDataURL(bkg.id, { width: 220, margin: 1 }); } catch { qr = ""; }
-                                const statusLine = trip?.delayMinutes ? "Delayed by " + trip.delayMinutes + " min" : "Bus on time";
-                                const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ConfirmSeat Ticket ${bkg.id}</title></head><body style="margin:0;padding:16px;background:#e2e8f0;font-family:system-ui,sans-serif"><div style="max-width:420px;margin:0 auto;background:linear-gradient(135deg,#0F172A,#123a6d);border-radius:20px;color:#fff;overflow:hidden">
-                                <div style="padding:18px 20px 10px;display:flex;justify-content:space-between;align-items:center"><div><div style="font-weight:900;font-size:20px">Confirm<span style="color:#38bdf8">Seat</span></div><div style="font-size:11px;opacity:.8">Your Journey. Your Seat. Confirmed.</div></div><div style="background:#F59E0B;color:#111;font-weight:800;font-size:11px;padding:5px 10px;border-radius:999px">${bkg.status}</div></div>
-                                <div style="margin:0 12px;background:#065f46;border-radius:10px;padding:8px 12px;font-size:12px;font-weight:700">${statusLine} · Live status ke liye app dekhein</div>
-                                <div style="background:#fff;color:#0F172A;margin:10px 12px 0;border-radius:16px;padding:18px">
-                                <div style="display:flex;justify-content:space-between;text-align:center"><div><div style="font-size:26px;font-weight:900">${bkg.originId}</div><div style="font-size:12px;color:#64748b">${orig?.name || ""}</div><div style="font-weight:800;color:#008CFF">${trip?.departureTime || ""}</div></div><div style="font-size:20px;padding-top:8px">🚌</div><div><div style="font-size:26px;font-weight:900">${bkg.destinationId}</div><div style="font-size:12px;color:#64748b">${dest?.name || ""}</div><div style="font-weight:800;color:#008CFF">${trip?.estimatedArrivalTime || ""}</div></div></div>
-                                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:16px;font-size:12px"><div>Date<br><b>${trip?.date || ""}</b></div><div>Seat<br><b style="color:#008CFF">${(bkg.seats || []).join(", ")}</b></div><div>Bus No.<br><b>${vehicle?.registrationNumber || vehicle?.regNo || ""}</b></div></div>
-                                <div style="font-size:12px;margin-top:14px;background:#f8fafc;border-radius:12px;padding:10px 12px"><div style="display:flex;justify-content:space-between"><span>Total fare</span><b>₹${bkg.totalFare || 0}</b></div><div style="display:flex;justify-content:space-between;color:#059669"><span>Advance paid</span><b>− ₹${bkg.advancePaid || 0}</b></div><div style="display:flex;justify-content:space-between;border-top:1px dashed #cbd5e1;margin-top:6px;padding-top:6px"><span>Pay at boarding</span><b style="color:#008CFF">₹${bkg.balanceDue ?? Math.max(0, (bkg.totalFare || 0) - (bkg.advancePaid || 0))}</b></div></div>
-                                <div style="display:flex;gap:14px;align-items:center;margin-top:16px">${qr ? `<img src="${qr}" width="96" height="96" alt="QR">` : ""}<div style="font-size:12px"><b>Booking ID: ${bkg.id}</b><br><span style="color:#64748b">Show this QR to the conductor at boarding.</span></div></div>
-                                </div><div style="padding:12px 20px 16px;font-size:11px;opacity:.85;text-align:center">Reach 15 minutes early · Carry a valid ID</div></div></body></html>`;
-                                const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], { type: "text/html" })); a.download = bkg.id + "-ticket.html"; a.click();
+                                const c = document.createElement("canvas"); c.width = 840; c.height = 1180;
+                                const x = c.getContext("2d");
+                                const grad = x.createLinearGradient(0, 0, 840, 1180); grad.addColorStop(0, "#0F172A"); grad.addColorStop(1, "#123a6d");
+                                x.fillStyle = grad; x.fillRect(0, 0, 840, 1180);
+                                x.fillStyle = "#fff"; x.font = "900 52px system-ui"; x.fillText("ConfirmSeat", 48, 84);
+                                x.font = "24px system-ui"; x.globalAlpha = 0.85; x.fillText("Your Journey. Your Seat. Confirmed.", 48, 122); x.globalAlpha = 1;
+                                x.fillStyle = "#F59E0B"; x.beginPath(); x.roundRect(590, 44, 202, 48, 24); x.fill();
+                                x.fillStyle = "#111"; x.font = "800 24px system-ui"; x.textAlign = "center"; x.fillText(bkg.status, 691, 77); x.textAlign = "left";
+                                x.fillStyle = "#065f46"; x.beginPath(); x.roundRect(36, 150, 768, 56, 16); x.fill();
+                                x.fillStyle = "#fff"; x.font = "700 26px system-ui"; x.fillText((trip?.delayMinutes ? "Delayed by " + trip.delayMinutes + " min" : "Bus on time") + " · Live status: app dekhein", 60, 187);
+                                x.fillStyle = "#fff"; x.beginPath(); x.roundRect(36, 230, 768, 820, 28); x.fill();
+                                x.fillStyle = "#0F172A"; x.font = "900 72px system-ui"; x.fillText(bkg.originId, 70, 340); x.textAlign = "right"; x.fillText(bkg.destinationId, 770, 340); x.textAlign = "center"; x.font = "44px system-ui"; x.fillText("🚌", 420, 335); x.textAlign = "left";
+                                x.fillStyle = "#64748b"; x.font = "28px system-ui"; x.fillText(orig?.name || "", 70, 382); x.textAlign = "right"; x.fillText(dest?.name || "", 770, 382); x.textAlign = "left";
+                                x.fillStyle = "#008CFF"; x.font = "800 34px system-ui"; x.fillText(trip?.departureTime || "", 70, 428); x.textAlign = "right"; x.fillText(trip?.estimatedArrivalTime || "", 770, 428); x.textAlign = "left";
+                                x.fillStyle = "#0F172A"; x.font = "28px system-ui";
+                                x.fillText("Date: " + (trip?.date || ""), 70, 510);
+                                x.fillText("Seat: " + (bkg.seats || []).join(", "), 70, 562);
+                                x.fillText("Bus No.: " + (vehicle?.registrationNumber || vehicle?.regNo || ""), 70, 614);
+                                x.fillText("Total fare: ₹" + (bkg.totalFare || 0), 70, 690);
+                                x.fillStyle = "#059669"; x.fillText("Advance paid: − ₹" + (bkg.advancePaid || 0), 70, 742);
+                                x.fillStyle = "#008CFF"; x.font = "800 32px system-ui"; x.fillText("Pay at boarding: ₹" + (bkg.balanceDue ?? Math.max(0, (bkg.totalFare || 0) - (bkg.advancePaid || 0))), 70, 798);
+                                try { const QR = (await import("qrcode")).default; const qr = await QR.toDataURL(bkg.id, { width: 220, margin: 1 }); const img = new Image(); await new Promise((res) => { img.onload = res; img.src = qr; }); x.drawImage(img, 70, 840, 180, 180); } catch { /* QR optional */ }
+                                x.fillStyle = "#0F172A"; x.font = "800 28px system-ui"; x.fillText("Booking ID: " + bkg.id, 280, 910);
+                                x.font = "25px system-ui"; x.fillStyle = "#64748b"; x.fillText("Show this QR to the conductor", 280, 955); x.fillText("at boarding.", 280, 992);
+                                x.fillStyle = "#fff"; x.font = "24px system-ui"; x.textAlign = "center"; x.fillText("Reach 15 minutes early · Carry a valid ID", 420, 1115); x.textAlign = "left";
+                                const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = bkg.id + "-ticket.png"; a.click();
                               }}>{L("Download ticket")}</button>
                               {trip?.status === "COMPLETED" && bkg.status === "CONFIRMED" && !rated && (
                                 <button type="button" className="font-bold border border-amber-400 text-amber-700 px-2.5 py-1 rounded-full" onClick={async () => { const v = Number(window.prompt(L("Rate this trip (1 to 5 stars)"), "5")); if (!Number.isInteger(v) || v < 1 || v > 5) return; try { await submitTripRating(bkg, v, true, currentUser); showToast(L("Thanks for rating."), "success"); } catch { showToast(L("Could not save rating."), "error"); } }}>{L("Rate trip")}</button>
