@@ -10930,6 +10930,89 @@ const downloadTicketPdf = async () => {
                             </div>
                           ))}
                         </div>
+                        <div className="grid sm:grid-cols-2 gap-4">
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Daily cash closing")}</div>
+                            {(() => {
+                              const today = new Date().toISOString().slice(0, 10);
+                              const key = "cs-closing-" + currentUser?.id + "-" + today;
+                              const closed = (() => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } })();
+                              const todayCollected = myBookings.filter((b) => String(b.bookingTime || "").slice(0, 10) === today).reduce((a, b) => a + collectedOf(b), 0);
+                              return closed ? (
+                                <div>{L("Closed for today:")} <span className="font-extrabold">₹{closed.amount}</span> · {closed.at}</div>
+                              ) : (
+                                <div className="flex items-center gap-2">
+                                  <span>{L("Today collected")} ₹{todayCollected}</span>
+                                  <button type="button" className="bg-brand-navy text-white font-bold px-3 py-1.5 rounded-lg" onClick={() => { localStorage.setItem(key, JSON.stringify({ amount: todayCollected, at: new Date().toLocaleTimeString() })); showToast(L("Today's collection closed."), "success"); setCollectionRange("TODAY"); }}>{L("Close today")}</button>
+                                </div>
+                              );
+                            })()}
+                            <div>{L("Advance collected")} ₹{inRange.reduce((a, b) => a + (b.paymentMode !== "CASH" || b.cashCollected || b.operatorReportedCollected ? Number(b.advancePaid) || 0 : 0), 0)} · {L("Balance collected")} ₹{inRange.reduce((a, b) => a + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0), 0)}</div>
+                            <div>{L("Cancelled booking loss")} ₹{bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CANCELLED").reduce((a, b) => a + (Number(b.totalFare) || 0), 0)}</div>
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Driver cash handover")}</div>
+                            {groupSum((b) => trips.find((x) => x.id === b.tripId)?.driverName || L("Not assigned")).map(([driver, amount]) => {
+                              const key = "cs-handover-" + currentUser?.id + "-" + driver;
+                              const given = Number(localStorage.getItem(key) || 0);
+                              return (
+                                <div key={driver} className="flex flex-wrap items-center gap-2">
+                                  <span className="font-bold">{driver}</span>
+                                  <span>{L("Collected")} ₹{amount}</span>
+                                  <span>{L("Given to operator")} ₹{given}</span>
+                                  <span className="font-extrabold text-amber-700">{L("With driver")} ₹{Math.max(0, amount - given)}</span>
+                                  <button type="button" className="text-[#008CFF] font-bold" onClick={() => { const v = Number(window.prompt(L("Amount given by driver (₹)")) || 0); if (v > 0) { localStorage.setItem(key, String(given + v)); setCollectionRange(collectionRange); showToast(L("Handover saved."), "success"); } }}>{L("Record handover")}</button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
+                          <div className="text-sm font-extrabold text-brand-navy">{L("UTR pending — confirm payment")}</div>
+                          {bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "PENDING_VERIFICATION").length === 0 ? (
+                            <p className="text-slate-500">{L("No UTR pending.")}</p>
+                          ) : bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "PENDING_VERIFICATION").map((b) => (
+                            <div key={b.id} className="flex flex-wrap items-center gap-2 bg-white border border-amber-200 rounded-lg px-3 py-2">
+                              <span className="font-bold">{b.passengerName}</span><span>{b.passengerPhone}</span>
+                              <span>UTR {b.utr}</span><span className="font-extrabold">₹{b.advancePaid}</span>
+                              <button type="button" className="bg-emerald-600 text-white font-bold px-3 py-1.5 rounded-lg" onClick={() => handleDecideUpiPayment(b.id, "CONFIRM")}>{L("Confirm")}</button>
+                              <button type="button" className="bg-rose-600 text-white font-bold px-3 py-1.5 rounded-lg" onClick={() => handleDecideUpiPayment(b.id, "REJECT")}>{L("Reject")}</button>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="grid sm:grid-cols-3 gap-4 text-xs">
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Best route & day")}</div>
+                            <div>{groupSum((b) => b.originId + " → " + b.destinationId)[0] ? groupSum((b) => b.originId + " → " + b.destinationId)[0][0] + " · ₹" + groupSum((b) => b.originId + " → " + b.destinationId)[0][1] : L("No data.")}</div>
+                            <div>{L("This week vs last week:")} {(() => {
+                              const sumDays = (from, to) => myBookings.filter((b) => { const t = Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0; return Date.now() - t >= from * 86400000 && Date.now() - t < to * 86400000; }).reduce((a, b) => a + collectedOf(b), 0);
+                              const cur = sumDays(0, 7); const prev = sumDays(7, 14);
+                              return "₹" + cur + " vs ₹" + prev + (prev ? " (" + Math.round(((cur - prev) / prev) * 100) + "%)" : "");
+                            })()}</div>
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Monthly target")}</div>
+                            {(() => {
+                              const key = "cs-target-" + currentUser?.id;
+                              const target = Number(localStorage.getItem(key) || 0);
+                              const monthCollected = myBookings.filter((b) => Date.now() - (Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0) <= 30 * 86400000).reduce((a, b) => a + collectedOf(b), 0);
+                              return (
+                                <div className="space-y-1">
+                                  <div>₹{monthCollected}{target ? " / ₹" + target + " (" + Math.min(100, Math.round((monthCollected / target) * 100)) + "%)" : ""}</div>
+                                  {target > 0 && <div className="h-2 bg-slate-200 rounded-full"><div className="h-2 bg-emerald-500 rounded-full" style={{ width: Math.min(100, (monthCollected / target) * 100) + "%" }}></div></div>}
+                                  <button type="button" className="text-[#008CFF] font-bold" onClick={() => { const v = Number(window.prompt(L("Monthly target (₹)")) || 0); if (v > 0) { localStorage.setItem(key, String(v)); setCollectionRange(collectionRange); } }}>{L("Set target")}</button>
+                                </div>
+                              );
+                            })()}
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Expense categories")}</div>
+                            {Object.entries(expensesInRange.reduce((map, x) => { map[x.label] = (map[x.label] || 0) + (Number(x.amount) || 0); return map; }, {})).map(([k, v]) => (
+                              <div key={k} className="flex justify-between"><span>{k}</span><span className="font-extrabold">₹{v}</span></div>
+                            ))}
+                            <button type="button" className="text-[#008CFF] font-bold" onClick={() => window.print()}>{L("Print collection")}</button>
+                          </div>
+                        </div>
                         <div className="grid sm:grid-cols-3 gap-4 text-xs">
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
                             <div className="text-sm font-extrabold text-brand-navy mb-1">{L("Seat occupancy")}</div>
