@@ -198,7 +198,9 @@ service cloud.firestore {
       let firstKey = string(b.seats[0]) + '_' + string(b.originSeq);
       let lastKey = string(b.seats[b.seats.size() - 1]) + '_' + string(b.destSeq - 1);
       return b.keys().hasAll(bookingFields())
-        && b.keys().hasOnly(bookingFields().concat(['id', 'updatedAt', 'luggage', 'pickupLat', 'pickupLng', 'passengerGender']))
+        && b.keys().hasOnly(bookingFields().concat(['id', 'updatedAt', 'luggage', 'pickupLat', 'pickupLng', 'passengerGender', 'boardingPoint', 'dropPoint']))
+        && (!('boardingPoint' in b) || (b.boardingPoint is string && b.boardingPoint.size() <= 120))
+        && (!('dropPoint' in b) || (b.dropPoint is string && b.dropPoint.size() <= 120))
         && (!('luggage' in b) || b.luggage is string)
         && (!('passengerGender' in b) || b.passengerGender is string)
         && (!('pickupLat' in b) || b.pickupLat == null || b.pickupLat is number)
@@ -572,7 +574,8 @@ service cloud.firestore {
           'id', 'vehicleId', 'operatorId', 'operatorName', 'vehicleModel', 'regNo',
           'vehicleColour', 'driverId', 'driverName', 'driverPhone', 'driverPhotoUrl',
           'womenOnly',
-          'originId', 'destinationId', 'departureTime', 'estimatedArrivalTime',
+          'originId', 'destinationId', 'boardingPoint', 'dropPoint',
+          'departureTime', 'estimatedArrivalTime',
           'date', 'farePerKm', 'baseFare', 'acceptedPaymentMethods', 'status',
           'safetyInspectionCompleted', 'legacyImportedAt', 'legacyImportedBy'
         ])
@@ -585,7 +588,13 @@ service cloud.firestore {
         && (!('driverPhotoUrl' in request.resource.data)
           || request.resource.data.driverPhotoUrl is string)
         && (!('womenOnly' in request.resource.data)
-          || request.resource.data.womenOnly is bool);
+          || request.resource.data.womenOnly is bool)
+        && (!('boardingPoint' in request.resource.data)
+          || (request.resource.data.boardingPoint is string
+            && request.resource.data.boardingPoint.size() <= 120))
+        && (!('dropPoint' in request.resource.data)
+          || (request.resource.data.dropPoint is string
+            && request.resource.data.dropPoint.size() <= 120));
       allow update: if verifiedUser()
         && resource.data.operatorId == request.auth.uid
         && (

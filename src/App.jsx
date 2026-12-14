@@ -78,6 +78,11 @@ import {
   isValidReg,
   formatReg,
   isFutureDate,
+  tripServesSegment,
+  tripHasCrossedStop,
+  isValidTripRoute,
+  boardingPointsFor,
+  defaultBoardingPoint,
 } from "./data/index.js";
 
 import AppFooter from "./components/AppFooter.jsx";
@@ -567,6 +572,12 @@ function App() {
     acceptedPaymentMethods: "BOTH",
     womenOnly: false,
     alsoReturnTrip: true,
+    // Boarding point (origin city) + drop point (destination city);
+    // "__custom" means the operator writes their own point.
+    boardingPoint: defaultBoardingPoint("LKO"),
+    customBoardingPoint: "",
+    dropPoint: defaultBoardingPoint("GZP"),
+    customDropPoint: "",
   });
   const [vehicleForm, setVehicleForm] = useState({
     regNo: "",
@@ -2494,20 +2505,17 @@ const downloadTicketPdf = async () => {
       // can still book Azamgarh -> Mau. The operator marks the current
       // stop on the trip; unmarked running trips remain bookable.
       .filter((t) => t.status === "SCHEDULED" || t.status === "IN_PROGRESS")
+      // Route + direction filter (14 Dec 2026): the car must actually
+      // serve the searched From -> To on its own route, in that
+      // direction. Boarding at an intermediate stop is allowed; the
+      // reverse direction and other branches (Gorakhpur/Varanasi) are
+      // not. Before this, scheduled trips were not route-filtered at
+      // all, so any car showed for any search.
+      .filter((t) => tripServesSegment(t, fromStop.id, toStop.id))
       .filter((t) => {
         if (t.status !== "IN_PROGRESS") return true;
-        const seqOf = (id) => AUTHORIZED_STOPS.find((x) => x.id === id)?.sequence;
-        const originSeq = seqOf(t.originId);
-        const destSeq = seqOf(t.destinationId);
-        const currentSeq = seqOf(t.currentStopId);
-        if (originSeq === undefined || destSeq === undefined) return true;
-        const forward = destSeq > originSeq;
-        const covers = forward
-          ? fromStop.sequence >= originSeq && toStop.sequence <= destSeq && fromStop.sequence < toStop.sequence
-          : fromStop.sequence <= originSeq && toStop.sequence >= destSeq && fromStop.sequence > toStop.sequence;
-        if (!covers) return false;
-        if (currentSeq === undefined) return true;
-        return forward ? fromStop.sequence > currentSeq : fromStop.sequence < currentSeq;
+        // Running car: bookable only for stops it has not crossed yet.
+        return !tripHasCrossedStop(t, fromStop.id);
       })
       .filter((t) => t.status === "IN_PROGRESS" || !t.date || t.date >= new Date().toISOString().slice(0, 10)) // hide past trips
       // Journey date: only trips running on the date the passenger picked.
@@ -3019,6 +3027,13 @@ const downloadTicketPdf = async () => {
       luggage: luggageOption,
       pickupLat: pickupPin ? pickupPin.lat : null,
       pickupLng: pickupPin ? pickupPin.lng : null,
+      // Boarding/drop points copied from the trip so the ticket shows
+      // them even if the trip doc later changes. Only set when the trip
+      // has them (older trips do not) — rules allow them as optional.
+      ...(selectedTrip.boardingPoint
+        ? { boardingPoint: selectedTrip.boardingPoint }
+        : {}),
+      ...(selectedTrip.dropPoint ? { dropPoint: selectedTrip.dropPoint } : {}),
     };
   };
 
@@ -5910,6 +5925,15 @@ const downloadTicketPdf = async () => {
                             </div>
                           </div>
                         </div>
+                        {(trip.boardingPoint || trip.dropPoint) && (
+                          <div className="text-xs text-slate-600 pt-1">
+                            <i className="fa-solid fa-location-dot text-[#008CFF] mr-1"></i>
+                            {L("Boarding")}: {trip.boardingPoint ? L(trip.boardingPoint) : L(shortStopName(fromStop.name))}
+                            {"  ·  "}
+                            <i className="fa-solid fa-flag-checkered text-emerald-500 mr-1"></i>
+                            {L("Drop")}: {trip.dropPoint ? L(trip.dropPoint) : L(shortStopName(toStop.name))}
+                          </div>
+                        )}
                       </div>
 
                       {/* Middle: Availability Breakdown */}
@@ -7954,6 +7978,15 @@ const downloadTicketPdf = async () => {
                             <div className="text-xs text-slate-500">
                               {trip?.operatorName}
                             </div>
+                            {(bkg.boardingPoint || bkg.dropPoint || trip?.boardingPoint || trip?.dropPoint) && (
+                              <div className="text-xs text-slate-600 mt-1">
+                                <i className="fa-solid fa-location-dot text-[#008CFF] mr-1"></i>
+                                {L("Boarding")}: {L(bkg.boardingPoint || trip?.boardingPoint || "")}
+                                {"  ·  "}
+                                <i className="fa-solid fa-flag-checkered text-emerald-500 mr-1"></i>
+                                {L("Drop")}: {L(bkg.dropPoint || trip?.dropPoint || "")}
+                              </div>
+                            )}
                           </div>
                           <div>
                             <div className="text-slate-400">
@@ -9131,9 +9164,25 @@ const downloadTicketPdf = async () => {
                       return;
                     }
 
-                    if (!from || !to || from.sequence >= to.sequence) {
+                    if (!from || !to || !isValidTripRoute(from.id, to.id)) {
                       showToast(
-                        L("Choose a valid forward route: destination must be after the origin."),
+                        L("Choose a valid route: both cities must be on the same route."),
+                        "error",
+                      );
+                      return;
+                    }
+
+                    const boardingPoint =
+                      tripForm.boardingPoint === "__custom"
+                        ? tripForm.customBoardingPoint.trim()
+                        : tripForm.boardingPoint || defaultBoardingPoint(from.id);
+                    const dropPoint =
+                      tripForm.dropPoint === "__custom"
+                        ? tripForm.customDropPoint.trim()
+                        : tripForm.dropPoint || defaultBoardingPoint(to.id);
+                    if (!boardingPoint || !dropPoint) {
+                      showToast(
+                        L("Write the boarding point and drop point."),
                         "error",
                       );
                       return;
@@ -9199,6 +9248,8 @@ const downloadTicketPdf = async () => {
                       regNo: vehicle.regNo,
                       originId: from.id,
                       destinationId: to.id,
+                      boardingPoint,
+                      dropPoint,
                       departureTime: tripForm.departureTime,
                       estimatedArrivalTime: tripForm.estimatedArrivalTime,
                       date: tripForm.date,
@@ -9261,6 +9312,9 @@ const downloadTicketPdf = async () => {
                           id: "TRIP-" + (Date.now() + 1).toString().slice(-8),
                           originId: to.id,
                           destinationId: from.id,
+                          // Wapsi: boarding and drop points swap ends.
+                          boardingPoint: dropPoint,
+                          dropPoint: boardingPoint,
                           departureTime: returnDeparture,
                           estimatedArrivalTime: toTime(toMinutes(returnDeparture) + duration),
                         };
@@ -9387,10 +9441,12 @@ const downloadTicketPdf = async () => {
                               setTripForm((p) => ({
                                 ...p,
                                 originId: e.target.value,
+                                boardingPoint: defaultBoardingPoint(e.target.value),
+                                customBoardingPoint: "",
                               }))
                             }
                           >
-                            {AUTHORIZED_STOPS.slice(0, -1).map((st) => (
+                            {AUTHORIZED_STOPS.map((st) => (
                               <option key={st.id} value={st.id}>
                                 {st.name}
                               </option>
@@ -9406,15 +9462,59 @@ const downloadTicketPdf = async () => {
                               setTripForm((p) => ({
                                 ...p,
                                 destinationId: e.target.value,
+                                dropPoint: defaultBoardingPoint(e.target.value),
+                                customDropPoint: "",
                               }))
                             }
                           >
-                            {AUTHORIZED_STOPS.slice(1).map((st) => (
+                            {AUTHORIZED_STOPS.map((st) => (
                               <option key={st.id} value={st.id}>
                                 {st.name}
                               </option>
                             ))}
                           </select>
+                        </label>
+                        <label className="text-xs font-bold text-slate-600">
+                          {L("Boarding point")}
+                          <select
+                            className={fieldClass + " mt-1"}
+                            value={tripForm.boardingPoint}
+                            onChange={(e) => setTripForm((p) => ({ ...p, boardingPoint: e.target.value }))}
+                          >
+                            {boardingPointsFor(tripForm.originId).map((point) => (
+                              <option key={point} value={point}>{L(point)}</option>
+                            ))}
+                            <option value="__custom">{L("Other (write your own)")}</option>
+                          </select>
+                          {tripForm.boardingPoint === "__custom" && (
+                            <input
+                              className={fieldClass + " mt-2"}
+                              value={tripForm.customBoardingPoint}
+                              onChange={(e) => setTripForm((p) => ({ ...p, customBoardingPoint: e.target.value }))}
+                              placeholder={L("Write your boarding point")}
+                            />
+                          )}
+                        </label>
+                        <label className="text-xs font-bold text-slate-600">
+                          {L("Drop point")}
+                          <select
+                            className={fieldClass + " mt-1"}
+                            value={tripForm.dropPoint}
+                            onChange={(e) => setTripForm((p) => ({ ...p, dropPoint: e.target.value }))}
+                          >
+                            {boardingPointsFor(tripForm.destinationId).map((point) => (
+                              <option key={point} value={point}>{L(point)}</option>
+                            ))}
+                            <option value="__custom">{L("Other (write your own)")}</option>
+                          </select>
+                          {tripForm.dropPoint === "__custom" && (
+                            <input
+                              className={fieldClass + " mt-2"}
+                              value={tripForm.customDropPoint}
+                              onChange={(e) => setTripForm((p) => ({ ...p, customDropPoint: e.target.value }))}
+                              placeholder={L("Write your drop point")}
+                            />
+                          )}
                         </label>
                         <label className="text-xs font-bold text-slate-600">
                           {L("Departure date")}
