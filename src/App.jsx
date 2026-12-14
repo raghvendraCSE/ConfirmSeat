@@ -9772,9 +9772,22 @@ const downloadTicketPdf = async () => {
                 );
                 const tripHeaderInfo = (bkg) => {
                   const tr = tripById[bkg.tripId];
-                  const count = displayBookings.filter((x) => x.tripId === bkg.tripId && x.status === "CONFIRMED").length;
+                  const tripBookings = manifestBookings.filter((x) => x.tripId === bkg.tripId);
+                  const tripConfirmed = tripBookings.filter((x) => x.status === "CONFIRMED");
+                  const count = tripConfirmed.length;
+                  const cancelled = tripBookings.filter((x) => x.status === "CANCELLED").length;
+                  const cashPending = tripConfirmed.filter((b) => b.paymentMode === "CASH" && !b.cashCollected && !b.operatorReportedCollected)
+                    .reduce((a, b) => a + (Number(b.totalFare) || (Number(b.advancePaid) || 0) + (Number(b.balanceDue) || 0)), 0);
+                  const stops = {};
+                  tripConfirmed.forEach((b) => {
+                    stops[b.originId] = stops[b.originId] || { board: 0, drop: 0 };
+                    stops[b.destinationId] = stops[b.destinationId] || { board: 0, drop: 0 };
+                    stops[b.originId].board += (b.seats || []).length || 1;
+                    stops[b.destinationId].drop += (b.seats || []).length || 1;
+                  });
+                  const stopWise = Object.entries(stops).map(([stop, v]) => `${stop}: ${v.board} ${L("boarding ·")} ${v.drop} ${L("dropping")}`).join(" · ");
                   const statusLabel = !tr ? "" : tr.status === "IN_PROGRESS" ? L("Active trip") : tr.status === "SCHEDULED" ? L("Upcoming trip") : tr.status === "CANCELLED" ? L("Cancelled trip") : L("Past trip");
-                  return { tr, count, statusLabel };
+                  return { tr, count, cancelled, cashPending, stopWise, statusLabel };
                 };
                 const isFirstOfTrip = (idx) => idx === 0 || displayBookings[idx - 1].tripId !== displayBookings[idx].tripId;
                 // Past/cancelled trip passengers stay hidden until the
@@ -9948,6 +9961,8 @@ const downloadTicketPdf = async () => {
                         onClick={past ? () => togglePastTrip(bkg) : undefined}
                       >
                         {h.statusLabel}: {h.tr ? `${h.tr.originId} → ${h.tr.destinationId} · ${h.tr.date} · ${h.tr.departureTime}${h.tr.regNo ? ` · ${h.tr.regNo}` : ""}` : bkg.tripId}
+                        <span className="block font-semibold text-blue-200">{L("Bookings:")} {h.count} {L("confirmed ·")} {h.cancelled} {L("cancelled")} · {L("Cash pending: ₹")}{h.cashPending}</span>
+                        {h.stopWise && <span className="block font-semibold text-blue-200">{L("Stop-wise:")} {h.stopWise}</span>}
                         <span className="block font-semibold text-blue-200">{L("{0} passenger(s) on this trip", h.count)}{past && !isPastTripOpen(bkg) ? L(" — tap to view") : ""}{past ? (isPastTripOpen(bkg) ? " ▴" : " ▾") : ""}</span>
                       </div>
                     ); })()}
@@ -10141,6 +10156,7 @@ const downloadTicketPdf = async () => {
                           <tr className={`bg-brand-navy text-white ${past ? "cursor-pointer" : ""}`} onClick={past ? () => togglePastTrip(bkg) : undefined}>
                             <td colSpan={9} className="py-2.5 px-3 font-bold">
                               {h.statusLabel}: {h.tr ? `${h.tr.originId} → ${h.tr.destinationId} · ${h.tr.date} · ${h.tr.departureTime}${h.tr.regNo ? ` · ${h.tr.regNo}` : ""}` : bkg.tripId}
+                              <span className="block font-semibold text-blue-200">{L("Bookings:")} {h.count} {L("confirmed ·")} {h.cancelled} {L("cancelled")} · {L("Cash pending: ₹")}{h.cashPending}{h.stopWise ? ` · ${L("Stop-wise:")} ${h.stopWise}` : ""}</span>
                               <span className="font-semibold text-blue-200"> · {L("{0} passenger(s) on this trip", h.count)}{past && !isPastTripOpen(bkg) ? L(" — click to view") : ""}{past ? (isPastTripOpen(bkg) ? " ▴" : " ▾") : ""}</span>
                             </td>
                           </tr>
