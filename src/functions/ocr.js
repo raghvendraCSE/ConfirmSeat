@@ -8,7 +8,6 @@ const { defineSecret } = require("firebase-functions/params");
 
 const OCR_SPACE_API_KEY = defineSecret("OCR_SPACE_API_KEY");
 const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
-const GOOGLE_VISION_API_KEY = defineSecret("GOOGLE_VISION_API_KEY");
 const GROQ_API_KEY = defineSecret("GROQ_API_KEY");
 const REGION = "asia-south1";
 
@@ -58,22 +57,6 @@ async function viaGemini(apiKey, base64) {
   return { engine: "gemini", text: fields?.raw_text || raw, fields };
 }
 
-async function viaVision(apiKey, base64) {
-  const resp = await fetch("https://vision.googleapis.com/v1/images:annotate", {
-    method: "POST",
-    headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      requests: [{
-        image: { content: base64 },
-        features: [{ type: "DOCUMENT_TEXT_DETECTION" }],
-      }],
-    }),
-  });
-  const data = await resp.json().catch(() => null);
-  const text = data?.responses?.[0]?.fullTextAnnotation?.text || "";
-  if (!resp.ok || !text) throw new Error("Vision failed");
-  return { engine: "vision", text, fields: null };
-}
 
 
 async function groqFields(apiKey, text) {
@@ -97,7 +80,7 @@ async function groqFields(apiKey, text) {
 }
 
 exports.readLicenceOcr = onCall(
-  { region: REGION, secrets: [OCR_SPACE_API_KEY, GEMINI_API_KEY, GOOGLE_VISION_API_KEY, GROQ_API_KEY] },
+  { region: REGION, secrets: [OCR_SPACE_API_KEY, GEMINI_API_KEY, GROQ_API_KEY] },
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
     const base64 = String(request.data?.imageBase64 || "");
@@ -107,7 +90,6 @@ exports.readLicenceOcr = onCall(
     const engines = [
       [OCR_SPACE_API_KEY.value(), viaOcrSpace],
       [GEMINI_API_KEY.value(), viaGemini],
-      [GOOGLE_VISION_API_KEY.value(), viaVision],
     ];
     for (const [key, run] of engines) {
       if (!key) continue;
