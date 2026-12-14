@@ -7,7 +7,7 @@ import { auth, authReady, storage } from "./firebase.js";
 // stored in the operator application (operatorProfile.documents).
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
-const DOC_TYPES = ["dl", "rc", "permit", "fitness", "insurance", "dl-front", "dl-back", "driver-photo"];
+const DOC_TYPES = ["dl", "rc", "permit", "fitness", "insurance", "dl-front", "dl-back", "driver-photo", "vehicle-photo"];
 
 function sanitizedFileName(name) {
   const clean = String(name || "document").replace(/[^A-Za-z0-9._-]+/g, "_");
