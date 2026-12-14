@@ -240,3 +240,22 @@ test("nearest suggestion resolves to an enabled boarding point", () => {
     assert.ok(n.city.enabledInFromTo && n.point, place.id);
   }
 });
+
+// --- P0 passenger fixes (15 Dec 2026): return-trip seat/lock overlap ---
+import {
+  doSegmentsOverlap,
+  getOccupiedSeatsForSegment,
+} from "../src/features/booking/bookingLogic.js";
+
+test("overlap: return trip (fromSeq > toSeq) still overlaps", () => {
+  assert.equal(doSegmentsOverlap(8, 0, 0, 3), true);
+  assert.equal(doSegmentsOverlap(8, 3, 0, 3), false); // adjacent, seat reusable
+  assert.equal(doSegmentsOverlap(3, 8, 8, 3), true);
+});
+
+test("occupied seats: live lock blocks seat on return leg", () => {
+  const lock = [{ tripId: "T", seats: [4], originSeq: 0, destSeq: 3, expiresAt: Date.now() + 60000 }];
+  assert.deepEqual(getOccupiedSeatsForSegment("T", 8, 0, [], lock), [4]);
+  const revLock = [{ tripId: "T", seats: [5], originSeq: 3, destSeq: 0, expiresAt: Date.now() + 60000 }];
+  assert.deepEqual(getOccupiedSeatsForSegment("T", 0, 8, [], revLock), [5]);
+});

@@ -13,7 +13,14 @@ export const calculateFare = (trip, origId, destId) => {
     // --- SEGMENT OVERLAP LOGIC (THE HEART OF CONFIRM SEATS) ---
     // Two bookings [A, B] and [C, D] overlap if and only if: Max(A, C) < Min(B, D)
 export const doSegmentsOverlap = (start1, end1, start2, end2) => {
-      return Math.max(start1, start2) < Math.min(end1, end2);
+      // Normalise direction first: on a return trip (e.g. Ghazipur→Lucknow)
+      // fromSeq > toSeq, and without this a booked/locked seat on the
+      // reverse leg looked empty (P0 fix, 15 Dec 2026).
+      const a1 = Math.min(start1, end1);
+      const b1 = Math.max(start1, end1);
+      const a2 = Math.min(start2, end2);
+      const b2 = Math.max(start2, end2);
+      return Math.max(a1, a2) < Math.min(b1, b2);
     };
 
     // Calculate occupied seat numbers for a specific segment on a trip.
