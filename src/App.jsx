@@ -849,6 +849,16 @@ function App() {
   const [manifestOpen, setManifestOpen] = useState(false);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [collectionRange, setCollectionRange] = useState("TODAY");
+  const [collectionFrom, setCollectionFrom] = useState("");
+  const [collectionTo, setCollectionTo] = useState("");
+  const [collectionExpenses, setCollectionExpenses] = useState([]);
+  const [expenseLabel, setExpenseLabel] = useState("");
+  const [expenseAmount, setExpenseAmount] = useState("");
+  useEffect(() => {
+    if (currentView === "COLLECTION" && currentUser?.id) {
+      getOperatorExpenses(currentUser.id).then(setCollectionExpenses).catch(() => setCollectionExpenses([]));
+    }
+  }, [currentView, currentUser?.id]);
   const [openTripPassengers, setOpenTripPassengers] = useState(null);
   const [manifestFilter, setManifestFilter] = useState("BOOKED");
   const [openPastManifestTrips, setOpenPastManifestTrips] = useState([]);
@@ -10766,8 +10776,27 @@ const downloadTicketPdf = async () => {
                 const days = collectionRange === "TODAY" ? 1 : collectionRange === "WEEK" ? 7 : collectionRange === "MONTH" ? 30 : 100000;
                 const inRange = myBookings.filter((b) => {
                   const t = Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0;
+                  if (collectionFrom || collectionTo) {
+                    const day = String(b.bookingTime || "").slice(0, 10);
+                    return (!collectionFrom || day >= collectionFrom) && (!collectionTo || day <= collectionTo);
+                  }
                   return Date.now() - t <= days * 86400000;
                 });
+                const expensesInRange = collectionExpenses.filter((x) => {
+                  if (collectionFrom || collectionTo) return (!collectionFrom || x.date >= collectionFrom) && (!collectionTo || x.date <= collectionTo);
+                  const t = Date.parse(x.date || "") || 0;
+                  return Date.now() - t <= days * 86400000;
+                });
+                const totalExpenses = expensesInRange.reduce((a, x) => a + (Number(x.amount) || 0), 0);
+                const refundList = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CANCELLED" && (Number(b.refundAmount) || 0) > 0);
+                const groupSum = (keyFn) => {
+                  const map = {};
+                  inRange.forEach((b) => { const k = keyFn(b); map[k] = (map[k] || 0) + collectedOf(b); });
+                  return Object.entries(map).sort((a, b) => b[1] - a[1]);
+                };
+                const occupancyTrips = trips.filter((tr) => tr.operatorId === currentUser?.id && inRange.some((b) => b.tripId === tr.id));
+                const seatsBooked = inRange.reduce((a, b) => a + (b.seats || []).length, 0);
+                const seatsTotal = occupancyTrips.reduce((a, tr) => a + (vehicles.find((v) => v.id === tr.vehicleId)?.approvedCapacity || 0), 0);
                 const collectedOf = (b) => (b.paymentMode !== "CASH" || b.cashCollected || b.operatorReportedCollected ? Number(b.advancePaid) || 0 : 0) + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0);
                 const pendingOf = (b) => b.operatorReportedCollected ? 0 : b.paymentMode === "CASH" && !b.cashCollected ? (Number(b.totalFare) || 0) : Number(b.balanceDue) || 0;
                 const sumBy = (mode) => inRange.filter((b) => b.paymentMode === mode).reduce((a, b) => a + collectedOf(b), 0);
@@ -10792,6 +10821,12 @@ const downloadTicketPdf = async () => {
                           {[["TODAY", L("Today")], ["WEEK", L("This week")], ["MONTH", L("This month")], ["ALL", L("All time")]].map(([key, label]) => (
                             <button key={key} type="button" onClick={() => setCollectionRange(key)} className={`px-3.5 py-1.5 rounded-full text-xs font-bold border ${collectionRange === key ? "bg-brand-navy text-white border-brand-navy" : "bg-white text-slate-600 border-slate-300"}`}>{label}</button>
                           ))}
+                          <span className="flex items-center gap-1 text-xs font-bold text-slate-600">
+                            <input type="date" value={collectionFrom} onChange={(e) => setCollectionFrom(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1" />
+                            {L("to")}
+                            <input type="date" value={collectionTo} onChange={(e) => setCollectionTo(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1" />
+                            {(collectionFrom || collectionTo) && <button type="button" className="text-[#008CFF] font-bold" onClick={() => { setCollectionFrom(""); setCollectionTo(""); }}>{L("Clear")}</button>}
+                          </span>
                           <button type="button" className="ml-auto px-3.5 py-1.5 rounded-full text-xs font-bold border border-slate-300 bg-white text-slate-700" onClick={() => {
                             const rows = [["Booking", "Passenger", "Phone", "Trip", "Mode", "Total fare", "Collected", "Pending"]];
                             inRange.forEach((b) => rows.push([b.id, b.passengerName || "", b.passengerPhone || "", b.tripId, b.paymentMode || "", b.totalFare ?? "", collectedOf(b), pendingOf(b)]));
@@ -10838,10 +10873,76 @@ const downloadTicketPdf = async () => {
                                   <span>{b.passengerPhone}</span>
                                   <span>{b.originId} → {b.destinationId}</span>
                                   <span className="font-extrabold text-amber-800">{L("Pending")} ₹{pendingOf(b)}</span>
+                                  {b.passengerPhone && <a className="font-bold text-[#008CFF]" href={"tel:" + b.passengerPhone}>{L("Call")}</a>}
+                                  {b.passengerPhone && <a className="font-bold text-emerald-700" target="_blank" rel="noreferrer" href={"https://wa.me/91" + String(b.passengerPhone).replace(/\D/g, "").slice(-10)}>{L("WhatsApp")}</a>}
                                 </div>
                               ))}
                             </div>
                           )}
+                        </div>
+                        <div className="grid sm:grid-cols-2 gap-4">
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Expenses & net earning")}</div>
+                            <div className="text-xs">{L("Collected")} ₹{totalCollected} · {L("Expenses")} ₹{totalExpenses} · <span className="font-extrabold text-emerald-700">{L("Net")} ₹{totalCollected - totalExpenses}</span></div>
+                            {expensesInRange.slice(0, 5).map((x, i) => <div key={i} className="text-xs text-slate-600">{x.date} · {x.label} · ₹{x.amount}</div>)}
+                            <div className="flex gap-2">
+                              <input value={expenseLabel} onChange={(e) => setExpenseLabel(e.target.value)} placeholder={L("Diesel / Toll")} className="flex-1 min-w-0 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
+                              <input value={expenseAmount} onChange={(e) => setExpenseAmount(e.target.value)} placeholder="₹" type="number" className="w-24 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
+                              <button type="button" className="bg-brand-navy text-white text-xs font-bold px-3 rounded-lg" onClick={async () => {
+                                const amount = Number(expenseAmount) || 0;
+                                if (!expenseLabel || !amount) return;
+                                try {
+                                  await addOperatorExpense(currentUser.id, { label: expenseLabel, amount, date: new Date().toISOString().slice(0, 10) });
+                                  setCollectionExpenses(await getOperatorExpenses(currentUser.id).catch(() => collectionExpenses));
+                                  setExpenseLabel(""); setExpenseAmount("");
+                                  showToast(L("Expense saved."), "success");
+                                } catch { showToast(L("Could not save expense."), "error"); }
+                              }}>{L("Add")}</button>
+                            </div>
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Last 7 days collection")}</div>
+                            <div className="flex items-end gap-2 h-24">
+                              {Array.from({ length: 7 }, (_, i) => {
+                                const day = new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10);
+                                const val = myBookings.filter((b) => String(b.bookingTime || "").slice(0, 10) === day).reduce((a, b) => a + collectedOf(b), 0);
+                                const max = Math.max(1, ...Array.from({ length: 7 }, (_, j) => myBookings.filter((b) => String(b.bookingTime || "").slice(0, 10) === new Date(Date.now() - (6 - j) * 86400000).toISOString().slice(0, 10)).reduce((a, b) => a + collectedOf(b), 0)));
+                                return (
+                                  <div key={day} className="flex-1 flex flex-col items-center gap-1">
+                                    <span className="text-[10px] font-bold text-slate-600">₹{val}</span>
+                                    <div className="w-full bg-[#008CFF] rounded-t" style={{ height: Math.max(4, (val / max) * 64) + "px" }}></div>
+                                    <span className="text-[10px] text-slate-500">{day.slice(5)}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="grid sm:grid-cols-3 gap-4">
+                          {[[L("Route-wise collection"), groupSum((b) => b.originId + " → " + b.destinationId)],
+                            [L("Vehicle-wise collection"), groupSum((b) => trips.find((x) => x.id === b.tripId)?.regNo || b.tripId)],
+                            [L("Driver-wise collection"), groupSum((b) => trips.find((x) => x.id === b.tripId)?.driverName || L("Not assigned"))]].map(([title, rows]) => (
+                            <div key={title} className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+                              <div className="text-sm font-extrabold text-brand-navy">{title}</div>
+                              {rows.length === 0 ? <p className="text-xs text-slate-500">{L("No data.")}</p> : rows.map(([k, v]) => (
+                                <div key={k} className="flex justify-between text-xs"><span className="font-semibold text-slate-700">{k}</span><span className="font-extrabold">₹{v}</span></div>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="grid sm:grid-cols-3 gap-4 text-xs">
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                            <div className="text-sm font-extrabold text-brand-navy mb-1">{L("Seat occupancy")}</div>
+                            {seatsBooked} / {seatsTotal} {L("seats booked")}{seatsTotal ? " (" + Math.round((seatsBooked / seatsTotal) * 100) + "%)" : ""}
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                            <div className="text-sm font-extrabold text-brand-navy mb-1">{L("Activation")}</div>
+                            ₹49 / 24 {L("hours")}{currentUser?.activeUntil ? " · " + L("Active until") + " " + new Date(currentUser.activeUntil).toLocaleString() : ""}
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Refunds")}</div>
+                            {refundList.length === 0 ? L("No refunds.") : refundList.map((b) => <div key={b.id}>{b.passengerName} · ₹{b.refundAmount}</div>)}
+                          </div>
                         </div>
                       </div>
                     )}
