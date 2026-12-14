@@ -705,7 +705,7 @@ function App() {
   const [vehicles, setVehicles] = useState([]);
   const [trips, setTrips] = useState([]);
   // Loading flag is set by the Firestore subscriptions; no UI reads it yet.
-  const [, setFirestoreDataLoading] = useState(true);
+  const [firestoreDataLoading, setFirestoreDataLoading] = useState(true);
   const [firestoreDataError, setFirestoreDataError] = useState("");
   // True while trips are hidden because nobody is signed in (the rules
   // require a signed-in user to read trips/vehicles).
@@ -6168,6 +6168,15 @@ const downloadTicketPdf = async () => {
                     {firestoreDataError}
                   </p>
                 </div>
+              ) : firestoreDataLoading ? (
+                <div className="bg-white rounded-2xl p-10 text-center border border-dashed border-slate-300">
+                  <div className="w-16 h-16 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl">
+                    <i className="fa-solid fa-spinner fa-spin"></i>
+                  </div>
+                  <h4 className="font-bold text-slate-800 text-base">
+                    {L("Loading trips...")}
+                  </h4>
+                </div>
               ) : searchResults.length === 0 ? (
                 <div className="bg-white rounded-2xl p-10 text-center border border-dashed border-slate-300">
                   <div className="w-16 h-16 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl">
@@ -9194,12 +9203,19 @@ const downloadTicketPdf = async () => {
                       date: "",
                     }));
 
-                    showToast(
-                      returnPublished
-                        ? L("Trip and return trip published successfully.")
-                        : L("Trip published successfully to the shared database."),
-                      "success",
-                    );
+                    if (!isOperatorActive(currentUser, Date.now())) {
+                      showToast(
+                        L("Trip published, but passengers will see it only after your 24-hour activation is active. Please recharge activation."),
+                        "error",
+                      );
+                    } else {
+                      showToast(
+                        returnPublished
+                          ? L("Trip and return trip published successfully.")
+                          : L("Trip published successfully to the shared database."),
+                        "success",
+                      );
+                    }
                   } catch (error) {
                     console.error("Firestore trip publishing failed:", error);
 
