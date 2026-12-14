@@ -9040,6 +9040,14 @@ const downloadTicketPdf = async () => {
                       return;
                     }
 
+                    if (!selectedApprovedDriver) {
+                      showToast(
+                        L("Select an approved driver. Add a driver and get identity approval first."),
+                        "error",
+                      );
+                      return;
+                    }
+
                     if (!from || !to || !isValidTripRoute(from.id, to.id)) {
                       showToast(
                         L("Choose a valid route: both cities must be on the same route."),
@@ -9307,7 +9315,7 @@ const downloadTicketPdf = async () => {
                             value={tripForm.driverId}
                             onChange={(e) => setTripForm((p) => ({ ...p, driverId: e.target.value }))}
                           >
-                            <option value="">{L("Select approved driver (optional)")}</option>
+                            <option value="">{L("Select approved driver (required)")}</option>
                             {approvedDrivers.map((d) => (
                               <option key={approvedDriverKey(d)} value={approvedDriverKey(d)}>
                                 {d.name}{d.phone ? ` · ${d.phone}` : ""}
