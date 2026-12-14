@@ -4409,7 +4409,11 @@ const downloadTicketPdf = async () => {
     canvas.toBlob((blob) => {
       if (!blob) return;
       const file = new File([blob], scanTarget + "-scan.jpg", { type: "image/jpeg" });
-      setDriverFiles((prev) => ({ ...prev, [scanTarget]: file }));
+      if (["vehiclePhoto", "rc", "permit", "fitness", "insurance"].includes(scanTarget)) {
+        setVehicleFiles((prev) => ({ ...prev, [scanTarget]: file }));
+      } else {
+        setDriverFiles((prev) => ({ ...prev, [scanTarget]: file }));
+      }
       if (scanTarget === "dlFront" || scanTarget === "dlBack") handleLicenceOcr(file);
       closeCameraScan();
     }, "image/jpeg", 0.9);
@@ -11189,12 +11193,29 @@ const downloadTicketPdf = async () => {
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
                     />
                   </label>
-                  {[["vehiclePhoto", L("Vehicle photo (optional)")], ["rc", L("RC photo (required) — scan or upload")], ["permit", L("Permit photo (optional)")], ["fitness", L("Fitness photo (optional)")], ["insurance", L("Insurance photo (optional)")]].map(([key, label]) => (
-                    <label key={key} className="text-xs font-bold text-slate-600">{label}
-                      <input type="file" accept="image/*,application/pdf" onChange={(e) => setVehicleFiles({ ...vehicleFiles, [key]: e.target.files?.[0] || null })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
+                  {[["vehiclePhoto", L("Vehicle photo (optional)")], ["rc", L("RC photo (required)")], ["permit", L("Permit photo (optional)")], ["fitness", L("Fitness photo (optional)")], ["insurance", L("Insurance photo (optional)")]].map(([key, label]) => (
+                    <div key={key} className="text-xs font-bold text-slate-600">{label}
+                      <div className="mt-1 flex gap-2">
+                        <button type="button" onClick={() => openCameraScan(key)} className="flex-1 text-center bg-brand-navy text-white font-bold px-3 py-2.5 rounded-xl">
+                          <i className="fa-solid fa-camera mr-1.5"></i>{L("Scan")}
+                        </button>
+                        <label className="flex-1 text-center cursor-pointer bg-white border border-slate-300 text-slate-700 font-bold px-3 py-2.5 rounded-xl">
+                          <i className="fa-solid fa-upload mr-1.5"></i>{L("Upload")}
+                          <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => setVehicleFiles({ ...vehicleFiles, [key]: e.target.files?.[0] || null })} />
+                        </label>
+                      </div>
                       {vehicleFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{vehicleFiles[key].name}</span>}
-                    </label>
+                    </div>
                   ))}
+                  {scanTarget && ["vehiclePhoto", "rc", "permit", "fitness", "insurance"].includes(scanTarget) && (
+                    <div className="fixed inset-0 z-50 bg-black/80 flex flex-col items-center justify-center p-4 gap-4">
+                      <video ref={scanVideoRef} autoPlay playsInline className="max-w-full max-h-[70vh] rounded-2xl bg-black" />
+                      <div className="flex gap-3">
+                        <button type="button" onClick={captureCameraScan} className="bg-[#008CFF] text-white font-bold px-6 py-3 rounded-full"><i className="fa-solid fa-camera mr-2"></i>{L("Capture photo")}</button>
+                        <button type="button" onClick={closeCameraScan} className="bg-white text-slate-800 font-bold px-6 py-3 rounded-full">{L("Cancel")}</button>
+                      </div>
+                    </div>
+                  )}
                   <div className="sm:col-span-2 lg:col-span-3">
                     <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3 mb-3">
 {L("RC photo is required. Permit, fitness and insurance photos are optional.")}
