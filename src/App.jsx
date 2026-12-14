@@ -11098,9 +11098,9 @@ const downloadTicketPdf = async () => {
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
                     />
                   </label>
-                  {[["rc", L("RC photo (required) — scan with camera")], ["permit", L("Permit photo (optional)")], ["fitness", L("Fitness photo (optional)")], ["insurance", L("Insurance photo (optional)")]].map(([key, label]) => (
+                  {[["rc", L("RC photo (required) — scan or upload")], ["permit", L("Permit photo (optional)")], ["fitness", L("Fitness photo (optional)")], ["insurance", L("Insurance photo (optional)")]].map(([key, label]) => (
                     <label key={key} className="text-xs font-bold text-slate-600">{label}
-                      <input type="file" accept="image/*,application/pdf" capture="environment" onChange={(e) => setVehicleFiles({ ...vehicleFiles, [key]: e.target.files?.[0] || null })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
+                      <input type="file" accept="image/*,application/pdf" onChange={(e) => setVehicleFiles({ ...vehicleFiles, [key]: e.target.files?.[0] || null })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
                       {vehicleFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{vehicleFiles[key].name}</span>}
                     </label>
                   ))}
@@ -11165,9 +11165,9 @@ const downloadTicketPdf = async () => {
                 </label>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {[["dlFront", L("Licence front photo — scan with camera")], ["dlBack", L("Licence back photo — scan with camera")], ["photo", L("Driver photo — take with camera")]].map(([key, label]) => (
+                {[["dlFront", L("Licence front photo — scan or upload")], ["dlBack", L("Licence back photo — scan or upload")], ["photo", L("Driver photo — take or upload")]].map(([key, label]) => (
                   <label key={key} className="text-xs font-bold text-slate-600">{label}
-                    <input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront") handleLicenceOcr(f); }} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
+                    <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront") handleLicenceOcr(f); }} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
                     {driverFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{driverFiles[key].name}</span>}
                   </label>
                 ))}
