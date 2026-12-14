@@ -855,6 +855,7 @@ function App() {
   const [collectionExpenses, setCollectionExpenses] = useState([]);
   const [expenseLabel, setExpenseLabel] = useState("");
   const [vehicleFiles, setVehicleFiles] = useState({ rc: null, permit: null, fitness: null, insurance: null });
+  const [driverApplications, setDriverApplications] = useState([]);
   const [driverFiles, setDriverFiles] = useState({ dlFront: null, dlBack: null, photo: null });
   const [driverForm, setDriverForm] = useState({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", experience: "" });
   const [expenseAmount, setExpenseAmount] = useState("");
@@ -864,6 +865,13 @@ function App() {
       getOperatorStaff(currentUser.id).then(setOperatorStaffList).catch(() => {});
     }
   }, [currentView, currentUser?.id]);
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const unsub = onSnapshot(collection(db, "driverApplications"), (snap) => {
+      setDriverApplications(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    }, () => setDriverApplications([]));
+    return unsub;
+  }, [currentUser?.id]);
   const [openTripPassengers, setOpenTripPassengers] = useState(null);
   const [manifestFilter, setManifestFilter] = useState("BOOKED");
   const [openPastManifestTrips, setOpenPastManifestTrips] = useState([]);
@@ -8767,7 +8775,7 @@ const downloadTicketPdf = async () => {
                 // here. The driver identity-approval flow is still to be
                 // built; until then this list stays empty and the field is
                 // optional so trip publishing is not blocked.
-                const approvedDrivers = operatorStaffList.filter((x) => x.identityApproved === true && /driver/i.test(x.role || ""));
+                const approvedDrivers = [...operatorStaffList.filter((x) => x.identityApproved === true && /driver/i.test(x.role || "")), ...driverApplications.filter((x) => x.operatorId === currentUser?.id && x.status === "APPROVED" && x.identityApproved === true)];
                 const approvedDriverKey = (d) => String(d.id || d.phone || d.name || "");
                 const selectedApprovedDriver = approvedDrivers.find(
                   (d) => approvedDriverKey(d) === tripForm.driverId,
@@ -11118,7 +11126,18 @@ const downloadTicketPdf = async () => {
                       uploadOperatorDoc(currentUser.id, "dl-back", driverFiles.dlBack),
                       uploadOperatorDoc(currentUser.id, "driver-photo", driverFiles.photo),
                     ]);
-                    await addOperatorStaff(currentUser.id, { dlFrontUrl: dlFront.url, dlBackUrl: dlBack.url, photo: driverPhoto.url, name: driverForm.name.trim(), phone: driverForm.phone.trim(), role: "Driver", licenceNo: driverForm.licenceNo.trim().toUpperCase(), experience: driverForm.experience, dob: driverForm.dob, dlName: driverForm.dlName.trim(), dlRto: driverForm.dlRto.trim(), dlType: driverForm.dlType, dlValidUpto: driverForm.dlValidUpto, psvBadge: driverForm.psvBadge.trim(), });
+                    const applicationId = "DRV-" + Date.now();
+                    await setDoc(doc(db, "driverApplications", applicationId), {
+                      operatorId: currentUser.id,
+                      operatorName: currentUser.businessName || currentUser.fullName || "",
+                      name: driverForm.name.trim(), phone: driverForm.phone.trim(), role: "Driver",
+                      licenceNo: driverForm.licenceNo.trim().toUpperCase(), dlName: driverForm.dlName.trim(),
+                      dlRto: driverForm.dlRto.trim(), dlType: driverForm.dlType, dlValidUpto: driverForm.dlValidUpto,
+                      psvBadge: driverForm.psvBadge.trim(), dob: driverForm.dob, experience: driverForm.experience,
+                      dlFrontUrl: dlFront.url, dlBackUrl: dlBack.url, photo: driverPhoto.url,
+                      status: "PENDING", identityApproved: false, submittedAt: new Date().toISOString(),
+                    });
+                    await addOperatorStaff(currentUser.id, { applicationId, dlFrontUrl: dlFront.url, dlBackUrl: dlBack.url, photo: driverPhoto.url, name: driverForm.name.trim(), phone: driverForm.phone.trim(), role: "Driver", licenceNo: driverForm.licenceNo.trim().toUpperCase(), experience: driverForm.experience, dob: driverForm.dob, dlName: driverForm.dlName.trim(), dlRto: driverForm.dlRto.trim(), dlType: driverForm.dlType, dlValidUpto: driverForm.dlValidUpto, psvBadge: driverForm.psvBadge.trim(), });
                     setOperatorStaffList(await getOperatorStaff(currentUser.id).catch(() => operatorStaffList));
                     setDriverForm({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", experience: "" });
                     setDriverFiles({ dlFront: null, dlBack: null, photo: null });
@@ -11135,9 +11154,10 @@ const downloadTicketPdf = async () => {
                       {d.photo && <img src={d.photo} alt={d.name} className="w-12 h-12 rounded-full object-cover mb-2" />}
                       <div className="font-bold text-sm text-slate-800">{d.name}</div>
                       <div className="text-xs text-slate-500">{d.phone}{d.licenceNo ? " · " + d.licenceNo : ""}</div>
-                      <span className={`inline-block mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${d.identityApproved ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
-                        {d.identityApproved ? L("Identity approved") : L("Identity approval pending")}
-                      </span>
+                      {(() => { const app = driverApplications.find((x) => x.id === d.applicationId); const approved = d.identityApproved || app?.status === "APPROVED"; const rejected = app?.status === "REJECTED"; return (
+                      <span className={`inline-block mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${approved ? "bg-emerald-100 text-emerald-800" : rejected ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>
+                        {approved ? L("Identity approved") : rejected ? L("Identity rejected") : L("Identity approval pending")}
+                      </span> ); })()}
                     </div>
                   ))}
                 </div>
@@ -11183,6 +11203,37 @@ const downloadTicketPdf = async () => {
                     }
                   </p>
                 </div>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <h3 className="text-lg font-extrabold text-brand-navy">{L("Driver approval")}</h3>
+                <p className="text-xs text-slate-500 mt-1 mb-4">{L("Check licence front, licence back and driver photo, then approve or reject.")}</p>
+                {driverApplications.filter((d) => d.status === "PENDING").length === 0 ? (
+                  <p className="text-sm text-slate-500">{L("No pending driver applications.")}</p>
+                ) : (
+                  <div className="space-y-4">
+                    {driverApplications.filter((d) => d.status === "PENDING").map((d) => (
+                      <div key={d.id} className="border border-slate-200 rounded-xl p-4 space-y-3">
+                        <div className="flex flex-wrap items-center gap-3">
+                          {d.photo && <img src={d.photo} alt={d.name} className="w-14 h-14 rounded-full object-cover" />}
+                          <div>
+                            <div className="font-extrabold text-slate-800">{d.name}</div>
+                            <div className="text-xs text-slate-500">{d.phone} · {L("Operator")}: {d.operatorName}</div>
+                            <div className="text-xs text-slate-500">{L("Licence")} {d.licenceNo} · {d.dlType} · {L("Valid until")} {d.dlValidUpto} · {d.dlRto}</div>
+                            <div className="text-xs text-slate-500">{L("Name on licence")}: {d.dlName} · DOB {d.dob} · PSV {d.psvBadge || "—"}</div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {d.dlFrontUrl && <a href={d.dlFrontUrl} target="_blank" rel="noreferrer"><img src={d.dlFrontUrl} alt={L("Licence front")} className="w-full rounded-xl border border-slate-200" /><span className="text-xs font-bold text-[#008CFF]">{L("Licence front")}</span></a>}
+                          {d.dlBackUrl && <a href={d.dlBackUrl} target="_blank" rel="noreferrer"><img src={d.dlBackUrl} alt={L("Licence back")} className="w-full rounded-xl border border-slate-200" /><span className="text-xs font-bold text-[#008CFF]">{L("Licence back")}</span></a>}
+                        </div>
+                        <div className="flex gap-2">
+                          <button type="button" className="bg-emerald-600 text-white text-sm font-bold px-4 py-2 rounded-full" onClick={async () => { await updateDoc(doc(db, "driverApplications", d.id), { status: "APPROVED", identityApproved: true }); showToast(L("Driver identity approved."), "success"); }}>{L("Approve")}</button>
+                          <button type="button" className="bg-rose-600 text-white text-sm font-bold px-4 py-2 rounded-full" onClick={async () => { await updateDoc(doc(db, "driverApplications", d.id), { status: "REJECTED", identityApproved: false }); showToast(L("Driver identity rejected."), "error"); }}>{L("Reject")}</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <h3 className="text-lg font-extrabold text-brand-navy">
