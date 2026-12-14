@@ -259,3 +259,29 @@ test("occupied seats: live lock blocks seat on return leg", () => {
   const revLock = [{ tripId: "T", seats: [5], originSeq: 3, destSeq: 0, expiresAt: Date.now() + 60000 }];
   assert.deepEqual(getOccupiedSeatsForSegment("T", 0, 8, [], revLock), [5]);
 });
+
+// --- Passenger fixes round 2 (15 Dec 2026) ---
+import {
+  rescheduleSeatCapacity,
+  isRescheduleCandidate,
+} from "../src/features/booking/rescheduleLogic.js";
+
+test("reschedule capacity: derived from vehicle, never invented 16", () => {
+  const trip = { id: "T1", vehicleId: "V1" }; // raw trip doc: no totalCapacity
+  assert.equal(rescheduleSeatCapacity(trip, [{ id: "V1", approvedCapacity: 4 }]), 4);
+  assert.equal(rescheduleSeatCapacity(trip, []), 0);
+  assert.equal(rescheduleSeatCapacity({ totalCapacity: 7 }, []), 7);
+});
+
+test("reschedule candidate: segment match + women-only guard", () => {
+  const booking = { tripId: "OLD", originId: "AYD", destinationId: "MAU", passengerGender: "Male" };
+  const segTrip = { id: "T2", status: "SCHEDULED", date: "2026-12-20", originId: "LKO", destinationId: "GZP" };
+  assert.equal(isRescheduleCandidate(segTrip, booking, "2026-12-15"), true);
+  assert.equal(isRescheduleCandidate({ ...segTrip, womenOnly: true }, booking, "2026-12-15"), false);
+  assert.equal(isRescheduleCandidate({ ...segTrip, date: "2026-12-01" }, booking, "2026-12-15"), false);
+});
+
+test("search: Faizabad alias finds Ayodhya", () => {
+  const hits = searchMasterList("Faizabad");
+  assert.ok(hits.some((c) => c.district === "Ayodhya"), "Ayodhya district expected");
+});

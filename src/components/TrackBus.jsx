@@ -59,7 +59,7 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
   }, [preselectTrip]);
 
   const upcomingTrips = (trips || [])
-    .filter((tr) => tr.status === "SCHEDULED")
+    .filter((tr) => tr.status === "SCHEDULED" || tr.status === "IN_PROGRESS")
     .filter((tr) => !tr.date || tr.date >= new Date().toISOString().slice(0, 10))
     .slice(0, 12);
 

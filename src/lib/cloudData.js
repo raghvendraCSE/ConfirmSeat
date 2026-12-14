@@ -79,6 +79,11 @@ export const BOOKING_CREATE_FIELDS = [
   "luggage",
   "pickupLat",
   "pickupLng",
+  // Boarding/drop points copied onto the booking (15 Dec 2026): rules
+  // already allow them optionally, but this allowlist stripped them,
+  // so the ticket never showed the passenger's point.
+  "boardingPoint",
+  "dropPoint",
 ];
 
 // Fields that may change after creation (cancellation / balance collection /

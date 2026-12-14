@@ -149,11 +149,16 @@ export function searchMasterList(query) {
   const raw = (query || "").trim();
   const q = raw.toLowerCase();
   if (!q) return [];
+  // Old district names people still type (15 Dec 2026): Faizabad is
+  // now Ayodhya district.
+  const ALIASES = { faizabad: "ayodhya", "फ़ैज़ाबाद": "ayodhya", "फैजाबाद": "ayodhya" };
+  const aliasTarget = ALIASES[q] || ALIASES[raw];
   const matches = CITY_MASTER_LIST.filter(
     (c) =>
       c.name.toLowerCase().includes(q) ||
       c.district.toLowerCase().includes(q) ||
-      c.nameHi.includes(raw),
+      c.nameHi.includes(raw) ||
+      (aliasTarget && c.district.toLowerCase() === aliasTarget),
   );
   return [
     ...matches.filter((c) => c.enabledInFromTo),
