@@ -6082,7 +6082,7 @@ const downloadTicketPdf = async () => {
                     >
                       {/* Photo thumbnail */}
                       <div className="shrink-0 -mx-5 -mt-5 sm:-mx-6 sm:-mt-6 md:mx-0 md:mt-0 mb-1 md:mb-0 md:self-stretch">
-                        {trip.operatorPhoto ? (<img src={trip.operatorPhoto} alt={trip.operatorName} loading="lazy" className="w-full md:w-44 h-36 md:h-full object-cover md:rounded-xl" />) : (<img src="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=600&q=70" alt={L("Car on the expressway")} loading="lazy" className="w-full md:w-44 h-36 md:h-full object-cover md:rounded-xl" />)}
+                        {trip.operatorPhoto ? (<img src={trip.operatorPhoto} alt={trip.operatorName} loading="lazy" className="w-full md:w-44 h-52 md:h-full object-cover object-top md:rounded-xl" />) : (<img src="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=600&q=70" alt={L("Car on the expressway")} loading="lazy" className="w-full md:w-44 h-36 md:h-full object-cover md:rounded-xl" />)}
                       </div>
                       {/* Left Column: Operator & Timing */}
                       <div className="space-y-3 flex-1">
