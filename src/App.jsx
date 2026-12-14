@@ -9868,22 +9868,6 @@ const downloadTicketPdf = async () => {
                     byStop[b.originId].board += (b.seats || []).length || 1;
                     byStop[b.destinationId].drop += (b.seats || []).length || 1;
                   });
-                  const now = new Date();
-                  const sum = (days) => confirmed.filter((b) => {
-                    const t = Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0;
-                    return now - t <= days * 86400000;
-                  }).reduce((acc, b) => acc
-                    + (b.paymentMode !== "CASH" || b.cashCollected || b.operatorReportedCollected ? Number(b.advancePaid) || 0 : 0)
-                    + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0), 0);
-                  // Cash booking: nothing is paid yet, so the operator's
-                  // pending amount is the TOTAL fare until cash is marked
-                  // collected at boarding (14 Dec 2026).
-                  const pendingAmount = (b) => b.operatorReportedCollected
-                    ? 0
-                    : b.paymentMode === "CASH" && !b.cashCollected
-                      ? Number(b.totalFare) || (Number(b.advancePaid) || 0) + (Number(b.balanceDue) || 0)
-                      : Number(b.balanceDue) || 0;
-                  const pending = confirmed.reduce((a, b) => a + pendingAmount(b), 0);
                   return (
                     <div className="space-y-3">
                       <div className="flex flex-wrap gap-2 text-xs">
