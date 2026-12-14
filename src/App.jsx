@@ -10573,7 +10573,7 @@ const downloadTicketPdf = async () => {
                           <tr className={`bg-brand-navy text-white ${past ? "cursor-pointer" : ""}`} onClick={past ? () => togglePastTrip(bkg) : undefined}>
                             <td colSpan={9} className="py-2.5 px-3 font-bold">
                               {h.statusLabel}: {h.tr ? `${h.tr.originId} → ${h.tr.destinationId} · ${h.tr.date} · ${h.tr.departureTime}${h.tr.regNo ? ` · ${h.tr.regNo}` : ""}` : bkg.tripId}
-                              <span className="font-semibold text-blue-200"> · {L("{0} passenger(s) on this trip", h.count)}</span>
+                              <span className="font-semibold text-blue-200"> · {L("{0} passenger(s) on this trip", h.count)}{past && !isPastTripOpen(bkg) ? L(" — click to view") : ""}{past ? (isPastTripOpen(bkg) ? " ▴" : " ▾") : ""}</span>
                             </td>
                           </tr>
                         ); })()}
