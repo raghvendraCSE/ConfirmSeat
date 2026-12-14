@@ -853,10 +853,12 @@ function App() {
   const [collectionTo, setCollectionTo] = useState("");
   const [collectionExpenses, setCollectionExpenses] = useState([]);
   const [expenseLabel, setExpenseLabel] = useState("");
+  const [driverForm, setDriverForm] = useState({ name: "", phone: "", licenceNo: "", experience: "" });
   const [expenseAmount, setExpenseAmount] = useState("");
   useEffect(() => {
-    if (currentView === "COLLECTION" && currentUser?.id) {
+    if ((currentView === "COLLECTION" || currentView === "VEHICLES") && currentUser?.id) {
       getOperatorExpenses(currentUser.id).then(setCollectionExpenses).catch(() => setCollectionExpenses([]));
+      getOperatorStaff(currentUser.id).then(setOperatorStaffList).catch(() => {});
     }
   }, [currentView, currentUser?.id]);
   const [openTripPassengers, setOpenTripPassengers] = useState(null);
@@ -11029,6 +11031,58 @@ const downloadTicketPdf = async () => {
               </div>
 
               {/* Publish a trip: only vehicles approved for this operator are selectable */}
+            {/* Add Driver fields on the Add Vehicle page (14 Dec 2026). */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+              <div>
+                <h3 className="text-lg font-bold text-brand-navy">
+                  <i className="fa-solid fa-id-card text-brand-teal mr-2"></i>
+                  {L("Add Driver")}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">{L("Add your driver here. After identity approval, the driver will appear in the Approved driver list while adding a trip.")}</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <label className="text-xs font-bold text-slate-600">{L("Driver name")}
+                  <input value={driverForm.name} onChange={(e) => setDriverForm({ ...driverForm, name: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder={L("Full name")} />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Driver phone")}
+                  <input value={driverForm.phone} onChange={(e) => setDriverForm({ ...driverForm, phone: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="9876543210" />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Licence number")}
+                  <input value={driverForm.licenceNo} onChange={(e) => setDriverForm({ ...driverForm, licenceNo: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="UP32 20240001234" />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Experience (years)")}
+                  <input value={driverForm.experience} onChange={(e) => setDriverForm({ ...driverForm, experience: e.target.value })} type="number" className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="5" />
+                </label>
+              </div>
+              <button
+                type="button"
+                className="bg-[#008CFF] hover:bg-[#0070D1] text-white text-sm font-bold px-5 py-2.5 rounded-full shadow-sm"
+                onClick={async () => {
+                  if (!driverForm.name.trim() || !driverForm.phone.trim()) { showToast(L("Driver name and phone are required."), "error"); return; }
+                  try {
+                    await addOperatorStaff(currentUser.id, { name: driverForm.name.trim(), phone: driverForm.phone.trim(), role: "Driver", licenceNo: driverForm.licenceNo.trim(), experience: driverForm.experience });
+                    setOperatorStaffList(await getOperatorStaff(currentUser.id).catch(() => operatorStaffList));
+                    setDriverForm({ name: "", phone: "", licenceNo: "", experience: "" });
+                    showToast(L("Driver added. Identity approval is pending."), "success");
+                  } catch { showToast(L("Could not save driver."), "error"); }
+                }}
+              >
+                {L("Add Driver")}
+              </button>
+              {operatorStaffList.filter((x) => /driver/i.test(x.role || "")).length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {operatorStaffList.filter((x) => /driver/i.test(x.role || "")).map((d, i) => (
+                    <div key={d.id || i} className="rounded-xl border border-slate-200 p-3">
+                      <div className="font-bold text-sm text-slate-800">{d.name}</div>
+                      <div className="text-xs text-slate-500">{d.phone}{d.licenceNo ? " · " + d.licenceNo : ""}</div>
+                      <span className={`inline-block mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${d.identityApproved ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
+                        {d.identityApproved ? L("Identity approved") : L("Identity approval pending")}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
