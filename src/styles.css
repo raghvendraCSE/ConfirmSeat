@@ -198,3 +198,5 @@
 .dark .text-teal-700, .dark .text-blue-700, .dark .text-blue-800 { color: #7dd3fc !important; }
 .dark header, .dark nav { background-color: #0f172a !important; }
 .dark .shadow-xl, .dark .shadow-lg, .dark .shadow-2xl { --tw-shadow-color: rgb(0 0 0 / 0.6); }
+.dark .text-\[\#0F172A\] { color: #f1f5f9 !important; }
+.dark .bg-\[\#EAF4FF\] { background-color: #1e293b !important; }
