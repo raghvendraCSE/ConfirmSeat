@@ -8262,8 +8262,8 @@ const downloadTicketPdf = async () => {
                             (13 Dec 2026): delay, cancellation, time/fare
                             changes and operator messages show here the
                             moment the operator saves them. */}
-                        <TripStatusBanner trip={trip} booking={bkg} t={t} />
-                        {trip?.status !== "CANCELLED" && (
+                        {bkg.status !== "CANCELLED" && <TripStatusBanner trip={trip} booking={bkg} t={t} />}
+                        {trip?.status !== "CANCELLED" && bkg.status !== "CANCELLED" && (
                           <DriverCarCard
                             trip={trip}
                             vehicle={vehicle}
