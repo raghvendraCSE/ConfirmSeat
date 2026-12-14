@@ -8263,6 +8263,27 @@ const downloadTicketPdf = async () => {
                             changes and operator messages show here the
                             moment the operator saves them. */}
                         {bkg.status !== "CANCELLED" && <TripStatusBanner trip={trip} booking={bkg} t={t} />}
+                        {(() => {
+                          const dep = trip?.date && trip?.departureTime ? new Date(trip.date + "T" + trip.departureTime) : null;
+                          const mins = dep ? Math.round((dep - new Date()) / 60000) : null;
+                          const rated = tripRatings.some((r) => r.bookingId === bkg.id);
+                          return (
+                            <div className="flex flex-wrap gap-2 items-center text-xs">
+                              {bkg.status !== "CANCELLED" && mins !== null && mins > 0 && (
+                                <span className="font-bold bg-sky-100 text-sky-800 px-2.5 py-1 rounded-full">{L("Bus in {0}", mins >= 1440 ? Math.floor(mins / 1440) + "d " + Math.floor((mins % 1440) / 60) + "h" : mins >= 60 ? Math.floor(mins / 60) + "h " + (mins % 60) + "m" : mins + "m")}</span>
+                              )}
+                              {bkg.status === "CANCELLED" && (
+                                <span className="font-bold bg-rose-100 text-rose-800 px-2.5 py-1 rounded-full">{L("Refund: ₹{0} to original payment mode", Number(bkg.refundAmount || 0))}</span>
+                              )}
+                              <button type="button" className="font-bold border border-slate-300 px-2.5 py-1 rounded-full" onClick={() => { setSearchQuery((q) => ({ ...q, fromStopId: bkg.originId, toStopId: bkg.destinationId })); setCurrentView("HOME"); }}>{L("Book again")}</button>
+                              <button type="button" className="font-bold border border-slate-300 px-2.5 py-1 rounded-full" onClick={() => { const txt = ["ConfirmSeat Ticket", "Booking: " + bkg.id, "Route: " + (orig?.name || bkg.originId) + " to " + (dest?.name || bkg.destinationId), "Date: " + (trip?.date || ""), "Departure: " + (trip?.departureTime || ""), "Seats: " + (bkg.seats || []).join(", "), "Status: " + bkg.status, "Total fare: ₹" + (bkg.totalFare || "")].join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" })); a.download = bkg.id + "-ticket.txt"; a.click(); }}>{L("Download ticket")}</button>
+                              {trip?.status === "COMPLETED" && bkg.status === "CONFIRMED" && !rated && (
+                                <button type="button" className="font-bold border border-amber-400 text-amber-700 px-2.5 py-1 rounded-full" onClick={async () => { const v = Number(window.prompt(L("Rate this trip (1 to 5 stars)"), "5")); if (!Number.isInteger(v) || v < 1 || v > 5) return; try { await submitTripRating(bkg, v, true, currentUser); showToast(L("Thanks for rating."), "success"); } catch { showToast(L("Could not save rating."), "error"); } }}>{L("Rate trip")}</button>
+                              )}
+                              {rated && <span className="font-bold text-amber-600">{L("Rated")} ★</span>}
+                            </div>
+                          );
+                        })()}
                         {trip?.status !== "CANCELLED" && bkg.status !== "CANCELLED" && (
                           <DriverCarCard
                             trip={trip}
