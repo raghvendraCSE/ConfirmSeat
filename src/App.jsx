@@ -8734,6 +8734,29 @@ const downloadTicketPdf = async () => {
                 </div>
               </div>
 
+              {/* My Vehicles row: opens the Add Vehicle page (14 Dec 2026). */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer" onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("VEHICLES"); }}>
+                  <div>
+                    <h3 className="text-lg font-bold text-brand-navy">
+                      <i className="fa-solid fa-van-shuttle text-brand-teal mr-2"></i>
+                      {L("My Vehicles")}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {L("Register more than one vehicle under this operator account. Newly added vehicles remain pending until admin review.")}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); setCurrentRole("OPERATOR"); setCurrentView("VEHICLES"); }}
+                    className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm"
+                  >
+                    <i className="fa-solid fa-van-shuttle mr-1.5"></i>
+                    {L("Add Vehicle")} ▾
+                  </button>
+                </div>
+              </div>
+
               {(() => {
                 // Only drivers whose identity is approved may be selected
                 // here. The driver identity-approval flow is still to be
