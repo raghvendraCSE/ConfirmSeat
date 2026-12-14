@@ -633,6 +633,7 @@ function App() {
   // footer open one of the four legal documents instead.
   const [legalTab, setLegalTab] = useState("regulations");
   // Phase 4 (Dec 2026): phone OTP login form open in the AUTH view.
+  const [bookingTab, setBookingTab] = useState("UPCOMING");
   const [phoneLoginOpen, setPhoneLoginOpen] = useState(true);
   const [linkPhoneOpen, setLinkPhoneOpen] = useState(false);
   const [signupPhoneLinkPending, setSignupPhoneLinkPending] = useState(false);
@@ -8180,6 +8181,24 @@ const downloadTicketPdf = async () => {
               </button>
             </div>
 
+            {(() => {
+              const catOf = (b) => {
+                const tr = trips.find((t) => t.id === b.tripId);
+                if (tr?.status === "IN_PROGRESS") return "ACTIVE";
+                const past = !tr || ["COMPLETED", "CANCELLED", "EXPIRED", "AWAITING_COMPLETION"].includes(tr.status) || b.status === "CANCELLED" || (tr.date && new Date(tr.date + "T23:59:59") < new Date());
+                return past ? "PAST" : "UPCOMING";
+              };
+              const mine = bookings.filter(isMyBooking);
+              return (
+                <div className="flex gap-2 flex-wrap">
+                  {[["ACTIVE", L("Active")], ["UPCOMING", L("Upcoming")], ["PAST", L("Past")]].map(([key, label]) => (
+                    <button key={key} type="button" onClick={() => setBookingTab(key)} className={`px-4 py-2 rounded-full text-sm font-bold ${bookingTab === key ? "bg-[#008CFF] text-white" : "bg-white border border-slate-300 text-slate-700"}`}>
+                      {label} ({mine.filter((b) => catOf(b) === key).length})
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
             {bookings.filter(isMyBooking).length === 0 ? (
               <div className="bg-white rounded-2xl p-8 text-center border border-slate-200">
                 <p className="text-slate-500 text-sm">
@@ -8190,6 +8209,11 @@ const downloadTicketPdf = async () => {
               <div className="space-y-4">
                 {bookings
                   .filter(isMyBooking)
+                  .filter((b) => {
+                    const tr = trips.find((t) => t.id === b.tripId);
+                    const cat = tr?.status === "IN_PROGRESS" ? "ACTIVE" : (!tr || ["COMPLETED", "CANCELLED", "EXPIRED", "AWAITING_COMPLETION"].includes(tr.status) || b.status === "CANCELLED" || (tr.date && new Date(tr.date + "T23:59:59") < new Date())) ? "PAST" : "UPCOMING";
+                    return cat === bookingTab;
+                  })
                   .map((bkg) => {
                     const orig = AUTHORIZED_STOPS.find(
                       (s) => s.id === bkg.originId,
@@ -9260,6 +9284,11 @@ const downloadTicketPdf = async () => {
                         <p className="text-xs text-slate-500 mt-1">
                           {L("Publish a schedule for customers. Only admin-approved vehicles can be listed.")}
                         </p>
+                        {!isOperatorActive(currentUser, Date.now()) && (
+                          <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-2">
+                            {L("Your activation is not active. Until you activate, no passenger will be able to book your trips. Please recharge activation.")}
+                          </p>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -9742,7 +9771,13 @@ const downloadTicketPdf = async () => {
                                             <button type="button" className="text-xs font-bold text-amber-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const mins = window.prompt(L("How many minutes late is the car?"), String(trip.delayMinutes || 30));
                                               if (mins === null) return;
-                                              try { await updateDoc(doc(db, "trips", trip.id), { delayMinutes: Math.max(0, Number(mins) || 0) }); showToast(L("Delay updated."), "success"); }
+                                              try {
+                                                const newDelay = Math.max(0, Number(mins) || 0);
+                                                const delta = newDelay - (Number(trip.delayMinutes) || 0);
+                                                const shift = (t) => { const m = String(t || "").match(/^(\d{1,2}):(\d{2})/); if (!m) return t; const total = ((Number(m[1]) * 60 + Number(m[2]) + delta) % 1440 + 1440) % 1440; return String(Math.floor(total / 60)).padStart(2, "0") + ":" + String(total % 60).padStart(2, "0"); };
+                                                await updateDoc(doc(db, "trips", trip.id), { delayMinutes: newDelay, departureTime: shift(trip.departureTime), estimatedArrivalTime: shift(trip.estimatedArrivalTime) });
+                                                showToast(L("Delay updated. New departure time: {0}", shift(trip.departureTime)), "success");
+                                              }
                                               catch { showToast(L("Could not update delay."), "error"); }
                                             }}>{L("Update delay")}{trip.delayMinutes ? L(" ({0} min)", trip.delayMinutes) : ""}</button>
                                             <button type="button" className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
