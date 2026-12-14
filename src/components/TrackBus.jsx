@@ -111,7 +111,7 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
       });
       const busIcon = Leaflet.divIcon({
         className: "track-bus-icon",
-        html: '<div style="background:#008CFF;color:#fff;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.35);font-size:15px;"><i class="fa-solid fa-bus"></i></div>',
+        html: '<div style="background:#008CFF;color:#fff;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.35);font-size:15px;"><i class="fa-solid fa-car"></i></div>',
         iconSize: [34, 34],
         iconAnchor: [17, 17],
       });
@@ -234,7 +234,7 @@ export default function TrackBus({ trips, preselectTrip, onBack, t, boardingStop
       <div>
         <h2 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] flex items-center gap-2">
           <i className="fa-solid fa-location-dot text-[#008CFF]"></i>
-          {t ? t("track.title") : L("Track Your Bus — Live")}
+          {t ? t("track.title") : L("Track Your Car — Live")}
         </h2>
         <p className="text-xs text-slate-500 mt-1 max-w-2xl">
           {t ? t("track.demo") : ""}

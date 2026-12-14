@@ -28,3 +28,44 @@ export const ageFromDob = (iso) => {
       return a;
     };
 
+
+// Operator dashboard helpers (15 Dec 2026 A–Z fixes).
+export const linkedOperatorVehicles = (vehicles, operatorId) =>
+  (vehicles || []).filter((vehicle) => vehicle?.operatorId === operatorId);
+
+export const approvedOperatorVehicles = (vehicles, operatorId) =>
+  linkedOperatorVehicles(vehicles, operatorId).filter(
+    (vehicle) => vehicle.status === "APPROVED",
+  );
+
+// Profile display/input normalization: Indian mobiles may be stored as
+// 9876543210, 09876543210, 919876543210 or +91 98765 43210. Show/save the
+// 10-digit national number; leave anything unrecognised untouched so a
+// non-Indian or incomplete value is never silently corrupted.
+export const normalizeIndianMobile = (value) => {
+  const raw = String(value || "").trim();
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1);
+  if (digits.length === 10) return digits;
+  return raw;
+};
+
+// Truthful manifest empty-state copy. "Everyone has checked in" is only
+// correct when confirmed bookings exist and none are still waiting.
+export const manifestEmptyMessage = ({
+  filter,
+  totalBookings = 0,
+  confirmedCount = 0,
+  checkedInCount = 0,
+} = {}) => {
+  if (totalBookings === 0) return "No passengers yet.";
+  if (filter === "CHECKED_IN" && checkedInCount === 0) {
+    return "No passenger has checked in yet. Scan a ticket to check in.";
+  }
+  if (filter === "BOOKED" && confirmedCount > 0 && checkedInCount >= confirmedCount) {
+    return "No booked passengers waiting. Everyone has checked in.";
+  }
+  if (filter === "BOOKED") return "No booked passengers waiting.";
+  return "No passengers yet.";
+};

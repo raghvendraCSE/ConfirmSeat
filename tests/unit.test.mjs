@@ -285,3 +285,69 @@ test("search: Faizabad alias finds Ayodhya", () => {
   const hits = searchMasterList("Faizabad");
   assert.ok(hits.some((c) => c.district === "Ayodhya"), "Ayodhya district expected");
 });
+
+// --- Operator A–Z fixes (15 Dec 2026) ---
+import {
+  linkedOperatorVehicles,
+  approvedOperatorVehicles,
+  normalizeIndianMobile,
+  manifestEmptyMessage,
+} from "../src/features/operator/operatorLogic.js";
+import { HI_TEXT, STRINGS } from "../src/lib/i18n.js";
+import { readFileSync } from "node:fs";
+
+test("operator vehicles: count only this operator's approved vehicles", () => {
+  const vehicles = [
+    { id: "V1", operatorId: "OP1", status: "APPROVED" },
+    { id: "V2", operatorId: "OP1", status: "PENDING" },
+    { id: "V3", operatorId: "OP2", status: "APPROVED" },
+    { id: "V4", operatorId: "OP3", status: "APPROVED" },
+  ];
+  assert.deepEqual(linkedOperatorVehicles(vehicles, "OP1").map((v) => v.id), ["V1", "V2"]);
+  assert.deepEqual(approvedOperatorVehicles(vehicles, "OP1").map((v) => v.id), ["V1"]);
+  assert.equal(approvedOperatorVehicles(vehicles, "OP-NONE").length, 0);
+  assert.equal(linkedOperatorVehicles(null, "OP1").length, 0);
+});
+
+test("phone normalization: +91 and leading 0 become 10-digit mobile", () => {
+  assert.equal(normalizeIndianMobile("9876543210"), "9876543210");
+  assert.equal(normalizeIndianMobile("09876543210"), "9876543210");
+  assert.equal(normalizeIndianMobile("+91 98765 43210"), "9876543210");
+  assert.equal(normalizeIndianMobile("919876543210"), "9876543210");
+  assert.equal(normalizeIndianMobile(""), "");
+  assert.equal(normalizeIndianMobile("12345"), "12345"); // incomplete: untouched
+});
+
+test("manifest empty state: everyone-checked-in only when true", () => {
+  assert.equal(
+    manifestEmptyMessage({ filter: "BOOKED", totalBookings: 0, confirmedCount: 0, checkedInCount: 0 }),
+    "No passengers yet.",
+  );
+  assert.equal(
+    manifestEmptyMessage({ filter: "BOOKED", totalBookings: 2, confirmedCount: 2, checkedInCount: 2 }),
+    "No booked passengers waiting. Everyone has checked in.",
+  );
+  assert.equal(
+    manifestEmptyMessage({ filter: "BOOKED", totalBookings: 1, confirmedCount: 0, checkedInCount: 0 }),
+    "No booked passengers waiting.",
+  );
+  assert.equal(
+    manifestEmptyMessage({ filter: "CHECKED_IN", totalBookings: 1, confirmedCount: 1, checkedInCount: 0 }),
+    "No passenger has checked in yet. Scan a ticket to check in.",
+  );
+});
+
+test("operator Hindi labels and car wording are present", () => {
+  assert.equal(HI_TEXT["Collection"], "कलेक्शन");
+  assert.equal(HI_TEXT["Add Vehicle"], "वाहन जोड़ें");
+  assert.ok(HI_TEXT["Your activation is not active. Until you activate, no passenger will be able to book your trips. Please recharge activation."]);
+  assert.equal(STRINGS.en["track.title"], "Track Your Car — Live");
+  assert.ok(STRINGS.hi["activation.checking"]);
+  const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
+  assert.ok(app.includes("Lucknow to Ghazipur Car Booking"));
+  assert.ok(!app.includes("Lucknow to Ghazipur Bus Booking"));
+  assert.ok(!app.includes("buses & vans"));
+  const manifest = readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8");
+  assert.ok(manifest.includes("car booking"));
+  assert.ok(!manifest.includes("bus booking"));
+});

@@ -122,7 +122,7 @@ const DOCS = {
     sections: [
       [
         "What we collect",
-        "When you create an account and book, we collect your name, phone number, email address and password (stored hashed, never in plain text), your bookings and trips, ratings and support messages. Operators additionally provide identity and licence details, an Aadhaar number (only the last 4 digits of the Aadhaar number are stored, and it is checked by the admin during operator approval), vehicle RC, permit, fitness and insurance details, and a UPI ID where applicable. When you use Track Bus we use your trip details and approximate device information to show the trip status.",
+        "When you create an account and book, we collect your name, phone number, email address and password (stored hashed, never in plain text), your bookings and trips, ratings and support messages. Operators additionally provide identity and licence details, an Aadhaar number (only the last 4 digits of the Aadhaar number are stored, and it is checked by the admin during operator approval), vehicle RC, permit, fitness and insurance details, and a UPI ID where applicable. When you use Track Car we use your trip details and approximate device information to show the trip status.",
       ],
       [
         "How we use it",
@@ -176,8 +176,8 @@ const DOCS = {
         "Trip timings, routes, fares, seat availability and vehicle details are published by the operator and displayed as given. ConfirmSeats cannot guarantee that this information is complete, current or error-free, and the operator may change it.",
       ],
       [
-        "Track Bus is an estimate",
-        "The Track Bus feature shows an estimated trip status based on the published schedule. It is not live GPS tracking, and the actual arrival time may differ from the estimate.",
+        "Track Car is an estimate",
+        "The Track Car feature shows an estimated trip status based on the published schedule. It is not live GPS tracking, and the actual arrival time may differ from the estimate.",
       ],
       [
         "Verification is not a guarantee",

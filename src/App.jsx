@@ -89,6 +89,10 @@ import {
   searchMasterList,
   nearestEnabledPoint,
   districtPointsFor,
+  linkedOperatorVehicles,
+  approvedOperatorVehicles,
+  normalizeIndianMobile,
+  manifestEmptyMessage,
 } from "./data/index.js";
 
 import AppFooter from "./components/AppFooter.jsx";
@@ -815,7 +819,7 @@ function App() {
     document.title =
       language === "HI"
         ? "ConfirmSeats — लखनऊ से गाज़ीपुर गाड़ी बुकिंग | पूर्वांचल एक्सप्रेसवे"
-        : "ConfirmSeats — Lucknow to Ghazipur Bus Booking | Purvanchal Expressway";
+        : "ConfirmSeats — Lucknow to Ghazipur Car Booking | Purvanchal Expressway";
   }, [language]);
   // Trip-result filters (MMT style).
   const [resultSort, setResultSort] = useState("RECOMMENDED");
@@ -1046,15 +1050,24 @@ function App() {
   // Operator activation status (public collection) — passengers must see
   // whether a trip's operator is active; users/{uid} docs are private.
   const [operatorStatusMap, setOperatorStatusMap] = useState({});
+  const [operatorStatusLoaded, setOperatorStatusLoaded] = useState(false);
   useEffect(() => {
-    if (!currentUser?.id) return undefined;
-    return subscribeOperatorStatus((records) => {
-      const map = {};
-      records.forEach((r) => {
-        map[r.operatorId || r.id] = r;
-      });
-      setOperatorStatusMap(map);
-    });
+    if (!currentUser?.id) {
+      setOperatorStatusLoaded(false);
+      return undefined;
+    }
+    setOperatorStatusLoaded(false);
+    return subscribeOperatorStatus(
+      (records) => {
+        const map = {};
+        records.forEach((r) => {
+          map[r.operatorId || r.id] = r;
+        });
+        setOperatorStatusMap(map);
+        setOperatorStatusLoaded(true);
+      },
+      () => setOperatorStatusLoaded(true),
+    );
   }, [currentUser?.id]);
 
   // Restore an operator's activation from operatorStatus/{uid} (the source of
@@ -1516,6 +1529,11 @@ function App() {
   useEffect(() => {
     let active = true;
     let unsubscribe = () => {};
+    // Never trap the user on the restoring screen if Firebase auth hangs;
+    // a late auth result still updates the session when it arrives.
+    const authTimeout = window.setTimeout(() => {
+      if (active) setAuthInitializing(false);
+    }, 8000);
 
     const initializeAuth = async () => {
       try {
@@ -1624,14 +1642,14 @@ function App() {
             setProfilePhoto(session.profilePhoto);
             setProfileForm({
               fullName: session.fullName,
-              phone: session.phone,
+              phone: normalizeIndianMobile(session.phone),
             });
 
             setPassengerDetails((prev) => ({
               ...prev,
               fullName: session.fullName,
               email: session.email,
-              phone: session.phone,
+              phone: normalizeIndianMobile(session.phone),
             }));
 
             setCurrentView(
@@ -1666,6 +1684,7 @@ function App() {
 
     return () => {
       active = false;
+      window.clearTimeout(authTimeout);
       unsubscribe();
     };
   }, []);
@@ -2047,7 +2066,7 @@ function App() {
       ...prev,
       fullName: session.fullName,
       email: session.email,
-      phone: session.phone,
+      phone: normalizeIndianMobile(session.phone),
     }));
     setAuthForm({
       fullName: "",
@@ -2394,7 +2413,7 @@ function App() {
     }
 
     const fullName = profileForm.fullName.trim();
-    const phone = profileForm.phone.trim();
+    const phone = normalizeIndianMobile(profileForm.phone);
 
     if (!fullName) {
       showToast(L("Please enter your full name."), "error");
@@ -3151,7 +3170,7 @@ const downloadTicketPdf = async () => {
         prefill: {
           name: currentUser.businessName || currentUser.fullName || "",
           email: currentUser.email || "",
-          phone: currentUser.phone || "",
+          phone: normalizeIndianMobile(currentUser.phone || ""),
         },
         onSuccess: (response) => {
           completeOperatorActivation(response?.razorpay_payment_id || null);
@@ -4839,8 +4858,22 @@ const downloadTicketPdf = async () => {
       </form>
     );
   };
-  // No blocking white restoring screen: splash overlay (with logo
-  // transition) shows first while auth restores underneath.
+  // While Firebase restores the session, show a neutral restoring screen
+  // instead of flashing the passenger home/sign-in view at a signed-in
+  // operator. The auth effect has an 8s fallback so this cannot hang.
+  if (authInitializing) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[radial-gradient(640px_340px_at_50%_32%,#123A6B,#050B1F_68%)] text-white px-6 text-center">
+        <img src="/confirmseats-logo.svg" alt={L("ConfirmSeats logo")} className="w-20 h-20 rounded-[1.4rem] bg-white shadow-2xl" />
+        <div className="text-2xl font-black tracking-tight">
+          Confirm<span className="text-[#38BDF8]">Seats</span>
+        </div>
+        <p className="text-sm font-semibold text-slate-300" role="status">
+          {L("Loading…")}
+        </p>
+      </div>
+    );
+  }
   return (
     <Suspense fallback={null}>
     <div className="min-h-screen flex flex-col bg-[linear-gradient(180deg,#050B1F_0%,#0A1F44_340px,#DCEBFF_720px,#EAF4FF_100%)] text-brand-navy pb-20 md:pb-0">
@@ -4882,11 +4915,11 @@ const downloadTicketPdf = async () => {
 
       {/* MAIN APP HEADER */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b border-slate-200 shadow-sm before:block before:h-[3px] before:bg-gradient-to-r before:from-[#008CFF] before:via-[#38BDF8] before:to-[#F59E0B]">
-        <div className="w-full px-4 sm:px-8 lg:px-14 h-16 flex items-center justify-between gap-3">
+        <div className="w-full max-w-full px-4 sm:px-6 xl:px-10 2xl:px-14 h-16 flex items-center justify-between gap-2 xl:gap-3 overflow-hidden">
           {/* Brand Logo & Tagline */}
           <motion.div
-            className="flex items-center space-x-3 cursor-pointer group"
-            onClick={() => setCurrentView("HOME")}
+            className="flex items-center space-x-3 cursor-pointer group shrink-0 min-w-0"
+            onClick={() => setCurrentView(isOperatorAccount ? "OPERATOR_DASH" : "HOME")}
             whileTap={{ scale: 0.97 }}
           >
             <img src="/confirmseats-logo.svg" alt={L("ConfirmSeats logo")} className="w-11 h-11 shrink-0 rounded-xl shadow-lg shadow-slate-900/20 group-hover:scale-105 transition-transform" />
@@ -4903,7 +4936,7 @@ const downloadTicketPdf = async () => {
           </motion.div>
 
           {/* Navigation Links for Desktop */}
-          <nav className="hidden md:flex items-center gap-3 text-sm font-semibold text-slate-700 mx-auto">
+          <nav className="hidden xl:flex items-center gap-1 2xl:gap-3 text-sm font-semibold text-slate-700 mx-auto min-w-0">
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("HOME")}
@@ -4983,7 +5016,7 @@ const downloadTicketPdf = async () => {
 
           {/* Role Switcher Sandbox Toolbar */}
           {(currentUser?.role === "OPERATOR" || isAdminVerified) && (
-          <div className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
+          <div className="hidden xl:flex items-center gap-1 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
 
 {!isOperatorAccount && (
             <button
@@ -4995,7 +5028,7 @@ const downloadTicketPdf = async () => {
                 if (currentUser && window.innerWidth < 768) {
                   setProfileForm({
                     fullName: currentUser.fullName || "",
-                    phone: currentUser.phone || "",
+                    phone: normalizeIndianMobile(currentUser.phone || ""),
                   });
                   setCurrentView("PROFILE");
                   return;
@@ -5020,7 +5053,7 @@ const downloadTicketPdf = async () => {
             </button>
             )}
 
-            {currentUser?.role === "OPERATOR" && (
+            {currentUser?.role === "OPERATOR" && currentRole !== "OPERATOR" && (
               <button
                 onClick={() => {
                   setCurrentRole("OPERATOR");
@@ -5037,7 +5070,7 @@ const downloadTicketPdf = async () => {
                     : L("Switch to Operator Portal")
                 }
               >
-                <i className="fa-solid fa-bus text-xs"></i>
+                <i className="fa-solid fa-car text-xs"></i>
                 <span>{L("Operator")}</span>
               </button>
             )}
@@ -5065,14 +5098,14 @@ const downloadTicketPdf = async () => {
             type="button"
             aria-label={L("Toggle dark mode")}
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            className="hidden lg:flex items-center gap-2 bg-slate-700 rounded-full p-1.5 shrink-0 text-white"
+            className="hidden 2xl:flex items-center gap-2 bg-slate-700 rounded-full p-1.5 shrink-0 text-white"
           >
             <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "light" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-sun"></i></span>
             <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "dark" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-moon"></i></span>
           </button>
 
           {/* Language toggle (EN / हिंदी) — passenger screens */}
-          <div className="hidden lg:flex items-center bg-slate-100 border border-slate-200 rounded-full p-1 shrink-0">
+          <div className="hidden 2xl:flex items-center bg-slate-100 border border-slate-200 rounded-full p-1 shrink-0">
             <button
               onClick={() => setLanguage("EN")}
               className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "EN" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
@@ -5087,14 +5120,14 @@ const downloadTicketPdf = async () => {
             </button>
           </div>
 
-          <div className="hidden sm:flex items-center gap-3 shrink-0">
+          <div className="hidden lg:flex items-center gap-2 2xl:gap-3 shrink-0">
             {currentUser ? (
               <>
                 <button
                   onClick={() => {
                     setProfileForm({
                       fullName: currentUser.fullName || "",
-                      phone: currentUser.phone || "",
+                      phone: normalizeIndianMobile(currentUser.phone || ""),
                     });
                     setCurrentView("PROFILE");
                   }}
@@ -5124,7 +5157,7 @@ const downloadTicketPdf = async () => {
           {/* Mobile hamburger menu button (below md breakpoint only) */}
           <button
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="md:hidden flex items-center justify-center w-10 h-10 rounded-lg text-slate-700 hover:bg-slate-100"
+            className="xl:hidden flex items-center justify-center w-10 h-10 shrink-0 rounded-lg text-slate-700 hover:bg-slate-100"
             aria-label={L("Menu")}
             aria-expanded={mobileMenuOpen}
           >
@@ -5140,7 +5173,7 @@ const downloadTicketPdf = async () => {
             (see styles.css `@media (max-width: 767px)`), which would hide
             the panel's links. */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-slate-200 bg-white">
+          <div className="xl:hidden border-t border-slate-200 bg-white">
             <div className="px-4 py-2 flex flex-col text-sm font-semibold text-slate-700">
               {isOperatorAccount ? (<>
               <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "OPERATOR_DASH" ? "text-[#008CFF]" : ""}`}>
@@ -5262,7 +5295,7 @@ const downloadTicketPdf = async () => {
                     <span>{L("Passenger")}</span>
                   </button>
                   )}
-                  {currentUser?.role === "OPERATOR" && (
+                  {currentUser?.role === "OPERATOR" && currentRole !== "OPERATOR" && (
                     <button
                       onClick={() => {
                         setCurrentRole("OPERATOR");
@@ -5271,7 +5304,7 @@ const downloadTicketPdf = async () => {
                       }}
                       className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "OPERATOR" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-[#008CFF] hover:bg-white"}`}
                     >
-                      <i className="fa-solid fa-bus text-xs"></i>
+                      <i className="fa-solid fa-car text-xs"></i>
                       <span>{L("Operator")}</span>
                     </button>
                   )}
@@ -5397,7 +5430,7 @@ const downloadTicketPdf = async () => {
                     {L("Your Journey. Your Seat. Confirmed.")}
                   </p>
                   <p className="text-slate-600 text-sm mt-1.5 leading-relaxed">
-                    {L("Reserve legitimate seats on Purvanchal Express buses & vans.")}
+                    {L("Reserve legitimate seats in Purvanchal Express cars.")}
                   </p>
                 </div>
                 <div className="relative z-10 space-y-3 text-sm">
@@ -8094,9 +8127,12 @@ const downloadTicketPdf = async () => {
                   </label>
                   <input
                     type="tel"
-                    value={profileForm.phone}
+                    value={normalizeIndianMobile(profileForm.phone)}
                     onChange={(e) =>
-                      setProfileForm((p) => ({ ...p, phone: e.target.value }))
+                      setProfileForm((p) => ({
+                        ...p,
+                        phone: normalizeIndianMobile(e.target.value),
+                      }))
                     }
                     className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
                     inputMode="numeric"
@@ -8125,12 +8161,14 @@ const downloadTicketPdf = async () => {
                 >
                   <i className="fa-solid fa-floppy-disk mr-2"></i>{L("Save changes")}
                 </button>
-                <button
-                  onClick={() => setCurrentView("MY_BOOKINGS")}
-                  className="rounded-xl border border-slate-300 hover:bg-slate-50 font-bold px-5 py-3"
-                >
-                  {L("My bookings")}
-                </button>
+                {!isOperatorAccount && (
+                  <button
+                    onClick={() => setCurrentView("MY_BOOKINGS")}
+                    className="rounded-xl border border-slate-300 hover:bg-slate-50 font-bold px-5 py-3"
+                  >
+                    {L("My bookings")}
+                  </button>
+                )}
                 <button
                   onClick={handleLogout}
                   className="rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 font-bold px-5 py-3"
@@ -8140,9 +8178,9 @@ const downloadTicketPdf = async () => {
               </div>
               <div className="border-t border-slate-100 pt-4 space-y-3">
                 {auth.currentUser?.phoneNumber ? (
-                  <p className="text-sm text-slate-500"><i className="fa-solid fa-circle-check text-teal-600 mr-1.5"></i>{auth.currentUser.phoneNumber} {L("is linked to this account.")}</p>
+                  <p className="text-sm text-slate-500"><i className="fa-solid fa-circle-check text-teal-600 mr-1.5"></i>{normalizeIndianMobile(auth.currentUser.phoneNumber)} {L("is linked to this account.")}</p>
                 ) : linkPhoneOpen ? (
-                  <PhoneLogin linkMode L={L} initialPhone={currentUser.phone || ""} onSuccess={() => { setLinkPhoneOpen(false); showToast(L("Phone number linked. Phone OTP sign-in will now open this account."), "success"); }} />
+                  <PhoneLogin linkMode L={L} initialPhone={normalizeIndianMobile(currentUser.phone || "")} onSuccess={() => { setLinkPhoneOpen(false); showToast(L("Phone number linked. Phone OTP sign-in will now open this account."), "success"); }} />
                 ) : (
                   <button type="button" onClick={() => setLinkPhoneOpen(true)} className="rounded-xl border border-slate-300 px-4 py-2.5 font-bold hover:bg-slate-50"><i className="fa-solid fa-phone mr-2"></i>{L("Link phone number")}</button>
                 )}
@@ -8689,11 +8727,12 @@ const downloadTicketPdf = async () => {
         {/* =========================================================================
                 VIEW 6: DRIVER / OPERATOR DASHBOARD
             ========================================================================== */}
-        {currentUser?.role === "OPERATOR" &&
-          (currentView === "OPERATOR_DASH" || (currentRole === "OPERATOR" && currentView !== "COLLECTION" && currentView !== "VEHICLES")) && (
+        {currentUser?.role === "OPERATOR" && currentView === "OPERATOR_DASH" && (
             <div className="space-y-6">
               {/* Operator Activation — ₹49 recharge for 24h visibility */}
               {(() => {
+                const activationChecking =
+                  !operatorStatusLoaded && !currentUser?.activeUntil;
                 const operatorActive = isOperatorActive(currentUser, nowTick);
                 const operatorExpired = isActivationExpired(
                   currentUser,
@@ -8738,11 +8777,13 @@ const downloadTicketPdf = async () => {
                                 ? "bg-emerald-600 text-white"
                                 : "bg-amber-500 text-white"}`}
                           >
-                            {operatorActive
-                              ? t("activation.active")
-                              : operatorExpired
-                                ? t("activation.expired")
-                                : t("activation.inactive")}
+                            {activationChecking
+                              ? t("activation.checking")
+                              : operatorActive
+                                ? t("activation.active")
+                                : operatorExpired
+                                  ? t("activation.expired")
+                                  : t("activation.inactive")}
                           </span>
                         </div>
                         {operatorActive && expiryLabel && (
@@ -8766,11 +8807,13 @@ const downloadTicketPdf = async () => {
                           </p>
                         )}
                         <p className="text-xs text-slate-600 mt-1">
-                          {operatorActive
-                            ? t("activation.activeNote")
-                            : operatorExpired
-                              ? t("activation.expiredNote")
-                              : t("activation.inactiveNote")}
+                          {activationChecking
+                            ? t("activation.checkingNote")
+                            : operatorActive
+                              ? t("activation.activeNote")
+                              : operatorExpired
+                                ? t("activation.expiredNote")
+                                : t("activation.inactiveNote")}
                         </p>
                       </div>
                     </div>
@@ -8803,7 +8846,7 @@ const downloadTicketPdf = async () => {
                   Shown only while the operator is not active. */}
               {(() => {
                 const operatorActive = isOperatorActive(currentUser, nowTick);
-                if (operatorActive) return null;
+                if (operatorActive || (!operatorStatusLoaded && !currentUser?.activeUntil)) return null;
                 const reqMillis = (v) => {
                   if (!v) return 0;
                   if (typeof v.toMillis === "function") return v.toMillis();
@@ -8967,7 +9010,7 @@ const downloadTicketPdf = async () => {
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                   <div className="text-xs text-slate-500">{L("Active Vehicles")}</div>
                   <div className="text-2xl font-black text-brand-navy">
-                    {vehicles.length}
+                    {approvedOperatorVehicles(vehicles, currentUser?.id).length}
                   </div>
                   <div className="text-xs text-emerald-600 font-semibold mt-1">
                     {L("Strict Legal Capacity Checked")}
@@ -9035,6 +9078,11 @@ const downloadTicketPdf = async () => {
                     <p className="text-xs text-slate-500 mt-1">
                       {L("Register more than one vehicle under this operator account. Newly added vehicles remain pending until admin review.")}
                     </p>
+                    {linkedOperatorVehicles(vehicles, currentUser?.id).length === 0 && (
+                      <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2">
+                        {L("No vehicles are linked to this operator account yet.")}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -9057,9 +9105,9 @@ const downloadTicketPdf = async () => {
                 const selectedApprovedDriver = approvedDrivers.find(
                   (d) => approvedDriverKey(d) === tripForm.driverId,
                 );
-                const myApprovedVehicles = vehicles.filter(
-                  (v) =>
-                    v.operatorId === currentUser?.id && v.status === "APPROVED",
+                const myApprovedVehicles = approvedOperatorVehicles(
+                  vehicles,
+                  currentUser?.id,
                 );
 
                 const publishTrip = async (e) => {
@@ -9311,7 +9359,7 @@ const downloadTicketPdf = async () => {
                         <p className="text-xs text-slate-500 mt-1">
                           {L("Publish a schedule for customers. Only admin-approved vehicles can be listed.")}
                         </p>
-                        {!isOperatorActive(currentUser, Date.now()) && (
+                        {operatorStatusLoaded && !isOperatorActive(currentUser, Date.now()) && (
                           <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-2">{L("Your activation is not active. Until you activate, no passenger will be able to book your trips. Please recharge activation.")}</p>
                         )}
                       </div>
@@ -10152,11 +10200,18 @@ const downloadTicketPdf = async () => {
                 </div>
                 {displayBookings.length === 0 && (
                   <p className="text-xs text-slate-500">
-                    {manifestFilter === "CHECKED_IN"
-                      ? L("No passenger has checked in yet. Scan a ticket to check in.")
-                      : manifestFilter === "BOOKED"
-                        ? L("No booked passengers waiting. Everyone has checked in.")
-                        : L("No passengers yet.")}
+                    {L(
+                      manifestEmptyMessage({
+                        filter: manifestFilter,
+                        totalBookings: manifestBookings.length,
+                        confirmedCount: manifestBookings.filter(
+                          (b) => b.status === "CONFIRMED",
+                        ).length,
+                        checkedInCount: manifestBookings.filter(
+                          (b) => b.status === "CONFIRMED" && b.checkedIn,
+                        ).length,
+                      }),
+                    )}
                   </p>
                 )}
 
@@ -11482,9 +11537,7 @@ const downloadTicketPdf = async () => {
         {/* =========================================================================
                 VIEW 7: ADMINISTRATOR CONTROL DASHBOARD
             ========================================================================== */}
-        {isAdminVerified &&
-          !adminCheckLoading &&
-          (currentView === "ADMIN_DASH" || currentRole === "ADMIN") && (
+        {isAdminVerified && !adminCheckLoading && currentView === "ADMIN_DASH" && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -12435,7 +12488,7 @@ const downloadTicketPdf = async () => {
           }}
           className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "OPERATOR_DASH" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
-          <i className="fa-solid fa-bus text-base mb-0.5"></i>
+          <i className="fa-solid fa-car text-base mb-0.5"></i>
           <span>{L("Trip")}</span>
         </button>
         <button
@@ -12452,7 +12505,7 @@ const downloadTicketPdf = async () => {
           onClick={() => {
             setProfileForm({
               fullName: currentUser?.fullName || "",
-              phone: currentUser?.phone || "",
+              phone: normalizeIndianMobile(currentUser?.phone || ""),
             });
             setCurrentView("PROFILE");
           }}
@@ -12484,7 +12537,7 @@ const downloadTicketPdf = async () => {
             else {
               setProfileForm({
                 fullName: currentUser.fullName || "",
-                phone: currentUser.phone || "",
+                phone: normalizeIndianMobile(currentUser.phone || ""),
               });
               setCurrentView("PROFILE");
             }
