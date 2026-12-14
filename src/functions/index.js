@@ -10,14 +10,14 @@ const db = getFirestore();
 // signature verify, webhook-free confirm, refunds, seat-lock release.
 // Secrets RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET stay in Secret Manager;
 // nothing is deployed until the Blaze plan is enabled.
-Object.assign(exports, require("./payments"));
+if (process.env.ENABLE_PAYMENTS === "1") Object.assign(exports, require("./payments"));
 
 // Trip-change alerts + operator-cancel reconciliation (13 Dec 2026):
 // onTripChanged cancels bookings on operator cancel, sends FCM push
 // (free) and WhatsApp (Meta Cloud API, only when its secrets are set).
 // Same deploy note as payments: nothing runs until functions deploy.
-Object.assign(exports, require("./notifications"));
-Object.assign(exports, require("./rc"));
+if (process.env.ENABLE_NOTIFICATIONS === "1") Object.assign(exports, require("./notifications"));
+if (process.env.ENABLE_RC === "1") Object.assign(exports, require("./rc"));
 Object.assign(exports, require("./ocr"));
 
 const REGION = "asia-south1";
