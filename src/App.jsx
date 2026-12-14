@@ -6119,7 +6119,12 @@ const downloadTicketPdf = async () => {
                         </div>
 
                         <div>
-                          <h4 className="text-lg font-extrabold text-brand-navy flex items-center">
+                          <h4 className="text-lg font-extrabold text-brand-navy flex items-center gap-2">
+                            {trip.operatorPhoto ? (
+                              <img src={trip.operatorPhoto} alt={trip.operatorName} className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0" />
+                            ) : (
+                              <span className="w-9 h-9 rounded-full bg-[#008CFF] text-white text-sm font-extrabold inline-flex items-center justify-center shrink-0">{(trip.operatorName || "O").charAt(0).toUpperCase()}</span>
+                            )}
                             <button type="button" onClick={() => setPublicOperator(trip)} className="hover:text-[#008CFF] hover:underline text-left" title={L("View operator profile")}>
                               {trip.operatorName}
                             </button>
@@ -8972,6 +8977,9 @@ const downloadTicketPdf = async () => {
                         currentUser.businessName ||
                         vehicle.operatorName ||
                         currentUser.fullName,
+                      ...(currentUser.profilePhoto
+                        ? { operatorPhoto: currentUser.profilePhoto }
+                        : {}),
                       vehicleModel: vehicle.model || vehicle.category,
                       // Optional colour snapshot for the passenger driver
                       // & car card (only on newly published trips).
