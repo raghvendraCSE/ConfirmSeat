@@ -4448,6 +4448,7 @@ const downloadTicketPdf = async () => {
             dob: toInput(f.date_of_birth) || prev.dob,
             dlValidUpto: toInput(f.valid_until) || prev.dlValidUpto,
             dlRto: f.rto || prev.dlRto,
+            phone: prev.phone || String(f.emergency_contact || "").replace(/\D/g, "").slice(-10),
           }));
           setDriverOcrStatus("done");
           showToast(L("Driver details auto-filled from licence photo. Please check once."), "success");
@@ -4469,6 +4470,7 @@ const downloadTicketPdf = async () => {
             dob: dates.filter((d) => Number(d.slice(0, 4)) < new Date().getFullYear() - 16).sort()[0] || prev.dob,
             dlValidUpto: dates.filter((d) => d > today).sort().pop() || prev.dlValidUpto,
             dlRto: dl ? dl.slice(0, 4) : prev.dlRto,
+            phone: prev.phone || (text.match(/(?:\+91[\s-]?)?([6-9]\d{9})/)?.[1] || ""),
           }));
           setDriverOcrStatus("done");
           showToast(L("Driver details auto-filled from licence photo. Please check once."), "success");

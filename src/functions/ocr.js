@@ -14,7 +14,7 @@ const REGION = "asia-south1";
 const GEMINI_PROMPT =
   "This is a photo of an Indian driving licence (front side). Read it and reply with ONLY a JSON " +
   'object with these keys: "name", "licence_number", "date_of_birth", "valid_until", "rto", ' +
-  '"licence_class", "raw_text". Use an empty string for anything you cannot see clearly - never ' +
+  '"licence_class", "emergency_contact", "raw_text". Use an empty string for anything you cannot see clearly - never ' +
   "guess or invent. Dates as DD-MM-YYYY. licence_number with no spaces.";
 
 async function viaOcrSpace(apiKey, base64) {
@@ -68,7 +68,7 @@ async function groqFields(apiKey, text) {
       temperature: 0,
       response_format: { type: "json_object" },
       messages: [
-        { role: "system", content: "You read raw OCR text of an Indian driving licence and sort it into fields. Reply with ONLY one JSON object: {\"name\": string, \"licence_number\": string, \"date_of_birth\": string, \"valid_until\": string, \"rto\": string, \"licence_class\": string}. Dates DD-MM-YYYY, licence_number no spaces, empty string when unsure - never guess." },
+        { role: "system", content: "You read raw OCR text of an Indian driving licence and sort it into fields. Reply with ONLY one JSON object: {\"name\": string, \"licence_number\": string, \"date_of_birth\": string, \"valid_until\": string, \"rto\": string, \"licence_class\": string, \"emergency_contact\": string}. Dates DD-MM-YYYY, licence_number no spaces, emergency_contact is the 10-digit mobile number printed on the licence (often on the back), empty string when unsure - never guess." },
         { role: "user", content: text.slice(0, 4000) },
       ],
     }),
