@@ -855,6 +855,7 @@ function App() {
   const [collectionExpenses, setCollectionExpenses] = useState([]);
   const [expenseLabel, setExpenseLabel] = useState("");
   const [vehicleFiles, setVehicleFiles] = useState({ rc: null, permit: null, fitness: null, insurance: null });
+  const [driverOcrStatus, setDriverOcrStatus] = useState("");
   const [driverApplications, setDriverApplications] = useState([]);
   const [driverFiles, setDriverFiles] = useState({ dlFront: null, dlBack: null, photo: null });
   const [driverForm, setDriverForm] = useState({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", experience: "" });
@@ -4385,6 +4386,47 @@ const downloadTicketPdf = async () => {
   // RC verification for the vehicle form: runs the verifyVehicleRc
   // Cloudflare Worker (API Sathi primary, Way2API fallback). Optional — a
   // failed or unavailable check never blocks vehicle submission.
+  // Licence OCR auto-fill (14 Dec 2026): reads the licence front photo in
+  // the browser with Tesseract.js (loaded on demand) and fills driver
+  // fields. Operator can correct anything it misreads.
+  const handleLicenceOcr = async (file) => {
+    if (!file) return;
+    setDriverOcrStatus("reading");
+    try {
+      if (!window.Tesseract) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+          script.onload = resolve;
+          script.onerror = reject;
+          document.head.appendChild(script);
+        });
+      }
+      const { data } = await window.Tesseract.recognize(file, "eng");
+      const text = String(data?.text || "");
+      const upper = text.toUpperCase().replace(/[^A-Z0-9/\-\s]/g, " ");
+      const dlMatch = upper.replace(/\s/g, "").match(/[A-Z]{2}\d{2}(19|20)\d{2}\d{7}/);
+      const dates = [...text.matchAll(/(\d{2})[-\/](\d{2})[-\/](\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`);
+      const dob = dates.find((d) => Number(d.slice(0, 4)) < new Date().getFullYear() - 16) || "";
+      const validUpto = dates.filter((d) => d > new Date().toISOString().slice(0, 10)).sort().pop() || "";
+      const nameMatch = text.match(/Name[:\s]+([A-Za-z ]{3,40})/i);
+      setDriverForm((prev) => ({
+        ...prev,
+        licenceNo: dlMatch ? dlMatch[0] : prev.licenceNo,
+        dlName: nameMatch ? nameMatch[1].trim().toUpperCase() : prev.dlName,
+        name: prev.name || (nameMatch ? nameMatch[1].trim() : prev.name),
+        dob: dob || prev.dob,
+        dlValidUpto: validUpto || prev.dlValidUpto,
+        dlRto: dlMatch ? dlMatch[0].slice(0, 4) : prev.dlRto,
+      }));
+      setDriverOcrStatus("done");
+      showToast(L("Driver details auto-filled from licence photo. Please check once."), "success");
+    } catch {
+      setDriverOcrStatus("error");
+      showToast(L("Could not read the licence photo. Please fill the fields manually."), "error");
+    }
+  };
+
   const handleVerifyRc = async () => {
     if (!isValidReg(vehicleForm.regNo)) {
       setRcVerify({ status: "error", result: null, error: "invalid" });
@@ -11125,11 +11167,13 @@ const downloadTicketPdf = async () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[["dlFront", L("Licence front photo")], ["dlBack", L("Licence back photo")], ["photo", L("Driver photo")]].map(([key, label]) => (
                   <label key={key} className="text-xs font-bold text-slate-600">{label}
-                    <input type="file" accept="image/*" onChange={(e) => setDriverFiles({ ...driverFiles, [key]: e.target.files?.[0] || null })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
+                    <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront") handleLicenceOcr(f); }} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
                     {driverFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{driverFiles[key].name}</span>}
                   </label>
                 ))}
               </div>
+              {driverOcrStatus === "reading" && <p className="text-xs font-bold text-[#008CFF]">{L("Reading licence photo…")}</p>}
+              {driverOcrStatus === "done" && <p className="text-xs font-bold text-emerald-700">{L("Licence photo read. Fields auto-filled — please check once.")}</p>}
               <button
                 type="button"
                 className="bg-[#008CFF] hover:bg-[#0070D1] text-white text-sm font-bold px-5 py-2.5 rounded-full shadow-sm"
