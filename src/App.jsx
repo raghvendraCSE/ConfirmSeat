@@ -4714,6 +4714,14 @@ const downloadTicketPdf = async () => {
                 )}
               </span>
             )}
+            {isOperatorAccount && (
+              <button
+                onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("COLLECTION"); }}
+                className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "COLLECTION" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              >
+                <i className="fa-solid fa-indian-rupee-sign mr-1.5"></i> {L("Collection")}
+              </button>
+            )}
             <button
               onClick={() => setCurrentView("SOS")}
               className={`whitespace-nowrap px-2.5 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
@@ -4916,6 +4924,9 @@ const downloadTicketPdf = async () => {
                   </button>
                 ))}
               </div>
+              <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("COLLECTION"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "COLLECTION" ? "text-[#008CFF]" : ""}`}>
+                <i className="fa-solid fa-indian-rupee-sign mr-1.5"></i> {L("Collection")}
+              </button>
               <button onClick={() => { setCurrentView("SOS"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 font-bold ${currentView === "SOS" ? "text-rose-600" : "text-rose-500"}`}>
                 <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
               </button>
@@ -8397,7 +8408,7 @@ const downloadTicketPdf = async () => {
                 VIEW 6: DRIVER / OPERATOR DASHBOARD
             ========================================================================== */}
         {currentUser?.role === "OPERATOR" &&
-          (currentView === "OPERATOR_DASH" || currentRole === "OPERATOR") && (
+          (currentView === "OPERATOR_DASH" || (currentRole === "OPERATOR" && currentView !== "COLLECTION")) && (
             <div className="space-y-6">
               {/* Operator Activation — ₹49 recharge for 24h visibility */}
               {(() => {
@@ -10740,6 +10751,13 @@ const downloadTicketPdf = async () => {
                 );
               })()}
 
+            </div>
+          )}
+
+        {/* Collection page: opened from the top toolbar, shows only
+            collection information (14 Dec 2026). */}
+        {currentUser?.role === "OPERATOR" && currentView === "COLLECTION" && (
+          <div className="space-y-6">
               {/* Collection page (14 Dec 2026): money view for the
                   operator — collected vs pending, cash/UPI/online split,
                   trip-wise hisab, pending passengers, CSV download. */}
@@ -10759,16 +10777,16 @@ const downloadTicketPdf = async () => {
                 const tripIds = [...new Set(inRange.map((b) => b.tripId))];
                 return (
                   <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4 overflow-hidden">
-                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer" onClick={() => setCollectionOpen((v) => !v)}>
+                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer" >
                       <div>
                         <h3 className="text-lg font-bold text-brand-navy">{L("Collection")}</h3>
                         <p className="text-xs text-slate-500">{L("Collected, pending, cash / UPI / online — trip-wise collection with download.")}</p>
                       </div>
                       <button type="button" aria-expanded={collectionOpen} className="self-start sm:self-center bg-[#008CFF] hover:bg-[#0070D1] text-white text-sm font-bold px-4 py-2.5 rounded-full shadow-sm">
-                        {L("Collection")} {collectionOpen ? "▴" : "▾"}
+                        {L("Collection")}
                       </button>
                     </div>
-                    {collectionOpen && (
+                    {true && (
                       <div className="space-y-4">
                         <div className="flex flex-wrap gap-2">
                           {[["TODAY", L("Today")], ["WEEK", L("This week")], ["MONTH", L("This month")], ["ALL", L("All time")]].map(([key, label]) => (
@@ -10830,8 +10848,8 @@ const downloadTicketPdf = async () => {
                   </div>
                 );
               })()}
-            </div>
-          )}
+          </div>
+        )}
 
         {/* =========================================================================
                 VIEW 7: ADMINISTRATOR CONTROL DASHBOARD
