@@ -11128,11 +11128,20 @@ const downloadTicketPdf = async () => {
                 </label>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {[["dlFront", L("Licence front photo — scan or upload")], ["dlBack", L("Licence back photo — scan or upload")], ["photo", L("Driver photo — take or upload")]].map(([key, label]) => (
-                  <label key={key} className="text-xs font-bold text-slate-600">{label}
-                    <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront") handleLicenceOcr(f); }} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
+                {[["dlFront", L("Licence front photo")], ["dlBack", L("Licence back photo")], ["photo", L("Driver photo")]].map(([key, label]) => (
+                  <div key={key} className="text-xs font-bold text-slate-600">{label}
+                    <div className="mt-1 flex gap-2">
+                      <label className="flex-1 text-center cursor-pointer bg-brand-navy text-white font-bold px-3 py-2.5 rounded-xl">
+                        <i className="fa-solid fa-camera mr-1.5"></i>{L("Scan")}
+                        <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront") handleLicenceOcr(f); }} />
+                      </label>
+                      <label className="flex-1 text-center cursor-pointer bg-white border border-slate-300 text-slate-700 font-bold px-3 py-2.5 rounded-xl">
+                        <i className="fa-solid fa-upload mr-1.5"></i>{L("Upload")}
+                        <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront") handleLicenceOcr(f); }} />
+                      </label>
+                    </div>
                     {driverFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{driverFiles[key].name}</span>}
-                  </label>
+                  </div>
                 ))}
               </div>
               {driverOcrStatus === "reading" && <p className="text-xs font-bold text-[#008CFF]">{L("Reading licence photo…")}</p>}
