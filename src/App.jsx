@@ -4426,14 +4426,85 @@ const downloadTicketPdf = async () => {
           document.head.appendChild(script);
         });
       }
-      const { data } = await window.Tesseract.recognize(file, "eng");
+      // BookBridge OCR chain via Cloud Function (OCR.space -> Gemini ->
+      // Google Vision); browser Tesseract below is the fallback.
+      try {
+        const { httpsCallable } = await import("firebase/functions");
+        const { functions } = await import("./lib/firebase.js");
+        const buf = await file.arrayBuffer();
+        let binary = "";
+        new Uint8Array(buf).forEach((b) => { binary += String.fromCharCode(b); });
+        const res = await httpsCallable(functions, "readLicenceOcr")({ imageBase64: btoa(binary) });
+        const f = res.data?.fields;
+        if (f && (f.licence_number || f.name)) {
+          const toInput = (v) => { const m = String(v || "").match(/(\d{2})[-/.](\d{2})[-/.](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
+          setDriverForm((prev) => ({
+            ...prev,
+            licenceNo: String(f.licence_number || prev.licenceNo).replace(/\s/g, "").toUpperCase(),
+            dlName: (f.name || prev.dlName).toUpperCase(),
+            name: prev.name || f.name || prev.name,
+            dob: toInput(f.date_of_birth) || prev.dob,
+            dlValidUpto: toInput(f.valid_until) || prev.dlValidUpto,
+            dlRto: f.rto || prev.dlRto,
+          }));
+          setDriverOcrStatus("done");
+          showToast(L("Driver details auto-filled from licence photo. Please check once."), "success");
+          return;
+        }
+        if (res.data?.text) {
+          // Plain-text engine result: fall through to the same parsing
+          // below by seeding it via a synthetic recognizer result.
+          window.__csOcrText = res.data.text;
+        }
+      } catch { /* keys not set / function not deployed: Tesseract fallback */ }
+      // Preprocess: upscale + grayscale + contrast so OCR reads small
+      // licence print better (15 Dec 2026).
+      const bitmap = await createImageBitmap(file).catch(() => null);
+      let ocrInput = file;
+      if (bitmap) {
+        const scale = Math.min(3, Math.max(1, 2000 / bitmap.width));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(bitmap.width * scale);
+        canvas.height = Math.round(bitmap.height * scale);
+        const ctx = canvas.getContext("2d");
+        ctx.filter = "grayscale(1) contrast(1.4) brightness(1.05)";
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        ocrInput = canvas;
+      }
+      const worker = await window.Tesseract.createWorker("eng");
+      await worker.setParameters({ tessedit_pageseg_mode: "6" });
+      const { data } = await worker.recognize(ocrInput);
+      await worker.terminate();
       const text = String(data?.text || "");
       const upper = text.toUpperCase().replace(/[^A-Z0-9/\-\s]/g, " ");
-      const dlMatch = upper.replace(/\s/g, "").match(/[A-Z]{2}\d{2}(19|20)\d{2}\d{7}/);
-      const dates = [...text.matchAll(/(\d{2})[-/](\d{2})[-/](\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`);
-      const dob = dates.find((d) => Number(d.slice(0, 4)) < new Date().getFullYear() - 16) || "";
-      const validUpto = dates.filter((d) => d > new Date().toISOString().slice(0, 10)).sort().pop() || "";
-      const nameMatch = text.match(/Name[:\s]+([A-Za-z ]{3,40})/i);
+      const compact = upper.replace(/\s/g, "").replace(/O/g, "0");
+      const dlMatch = compact.match(/[A-Z]{2}\d{2}(19|20)\d{2}\d{7}/)
+        || upper.replace(/\s/g, "").match(/[A-Z]{2}\d{2}(19|20)\d{2}\d{7}/)
+        || compact.match(/[A-Z]{2}\d{13}/);
+      const cleanDate = (raw) => {
+        const m = String(raw || "").match(/(\d{2})[-/.](\d{2})[-/.](\d{4})/);
+        if (!m) return "";
+        const [, dd, mm, yyyy] = m;
+        if (Number(dd) > 31 || Number(mm) > 12) return "";
+        return `${yyyy}-${mm}-${dd}`;
+      };
+      const labelled = (labels) => {
+        for (const label of labels) {
+          const m = text.match(new RegExp(label + "[^0-9]{0,20}(\\d{2}[-\\/.]\\d{2}[-\\/.]\\d{4})", "i"));
+          const d = cleanDate(m?.[1]);
+          if (d) return d;
+        }
+        return "";
+      };
+      const dates = [...text.matchAll(/(\d{2})[-/.](\d{2})[-/.](\d{4})/g)]
+        .map((m) => cleanDate(m[0])).filter(Boolean);
+      const today = new Date().toISOString().slice(0, 10);
+      const dob = labelled(["DOB", "Date of Birth", "Birth"])
+        || dates.filter((d) => Number(d.slice(0, 4)) < new Date().getFullYear() - 16).sort()[0] || "";
+      const validUpto = labelled(["Valid Till", "Valid Until", "Validity", "Valid upto", "NT", "TR"])
+        || dates.filter((d) => d > today).sort().pop() || "";
+      const nameMatch = text.match(/Name[:\s]+([A-Za-z][A-Za-z .]{2,40})/i)
+        || text.match(/([A-Z][A-Z ]{5,40})\n[^\n]*(?:S\/O|D\/O|W\/O)/);
       setDriverForm((prev) => ({
         ...prev,
         licenceNo: dlMatch ? dlMatch[0] : prev.licenceNo,

@@ -18,6 +18,7 @@ Object.assign(exports, require("./payments"));
 // Same deploy note as payments: nothing runs until functions deploy.
 Object.assign(exports, require("./notifications"));
 Object.assign(exports, require("./rc"));
+Object.assign(exports, require("./ocr"));
 
 const REGION = "asia-south1";
 const TIME_ZONE = "Asia/Kolkata";
