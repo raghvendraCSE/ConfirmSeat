@@ -11031,6 +11031,12 @@ const downloadTicketPdf = async () => {
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
                     />
                   </label>
+                  {[["rc", L("RC photo (required)")], ["permit", L("Permit photo (optional)")], ["fitness", L("Fitness photo (optional)")], ["insurance", L("Insurance photo (optional)")]].map(([key, label]) => (
+                    <label key={key} className="text-xs font-bold text-slate-600">{label}
+                      <input type="file" accept="image/*,application/pdf" onChange={(e) => setVehicleFiles({ ...vehicleFiles, [key]: e.target.files?.[0] || null })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
+                      {vehicleFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{vehicleFiles[key].name}</span>}
+                    </label>
+                  ))}
                   <div className="sm:col-span-2 lg:col-span-3">
                     <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3 mb-3">
 {L("RC photo is required. Permit, fitness and insurance photos are optional.")}
