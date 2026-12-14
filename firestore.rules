@@ -571,7 +571,7 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/vehicles/$(request.resource.data.vehicleId)).data.regNo == request.resource.data.regNo
           ))
         && request.resource.data.keys().hasOnly([
-          'id', 'vehicleId', 'operatorId', 'operatorName', 'vehicleModel', 'regNo',
+          'id', 'vehicleId', 'operatorId', 'operatorName', 'operatorPhoto', 'vehicleModel', 'regNo',
           'vehicleColour', 'driverId', 'driverName', 'driverPhone', 'driverPhotoUrl',
           'womenOnly',
           'originId', 'destinationId', 'boardingPoint', 'dropPoint',
@@ -579,6 +579,8 @@ service cloud.firestore {
           'date', 'farePerKm', 'baseFare', 'acceptedPaymentMethods', 'status',
           'safetyInspectionCompleted', 'legacyImportedAt', 'legacyImportedBy'
         ])
+        && (!('operatorPhoto' in request.resource.data)
+          || request.resource.data.operatorPhoto is string)
         && (!('driverId' in request.resource.data)
           || request.resource.data.driverId is string)
         && (!('driverName' in request.resource.data)
