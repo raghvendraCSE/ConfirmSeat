@@ -847,8 +847,10 @@ function App() {
   const [addTripOpen, setAddTripOpen] = useState(false);
   const [activationOpen, setActivationOpen] = useState(false);
   const [manifestOpen, setManifestOpen] = useState(false);
+  const [collectionOpen, setCollectionOpen] = useState(false);
+  const [collectionRange, setCollectionRange] = useState("TODAY");
   const [openTripPassengers, setOpenTripPassengers] = useState(null);
-  const [manifestFilter, setManifestFilter] = useState("ALL");
+  const [manifestFilter, setManifestFilter] = useState("BOOKED");
   const [openPastManifestTrips, setOpenPastManifestTrips] = useState([]);
   const [myTripsOpen, setMyTripsOpen] = useState(false);
   const [pastTripsOpen, setPastTripsOpen] = useState(false);
@@ -10361,8 +10363,7 @@ const downloadTicketPdf = async () => {
                 })()}
 
                 <div className="flex flex-wrap gap-2">
-                  {[["ALL", L("All passengers"), manifestBookings.filter((b) => b.status === "CONFIRMED").length],
-                    ["BOOKED", L("Booking list"), manifestBookings.filter((b) => (b.status === "CONFIRMED" && !b.checkedIn) || b.status === "PENDING_VERIFICATION").length],
+                  {[                    ["BOOKED", L("Booking list"), manifestBookings.filter((b) => (b.status === "CONFIRMED" && !b.checkedIn) || b.status === "PENDING_VERIFICATION").length],
                     ["CHECKED_IN", L("Checked in"), manifestBookings.filter((b) => b.status === "CONFIRMED" && b.checkedIn).length],
                   ].map(([key, label, count]) => (
                     <button
@@ -10736,6 +10737,97 @@ const downloadTicketPdf = async () => {
                 </div>
                 </>)}
               </div>
+                );
+              })()}
+
+              {/* Collection page (14 Dec 2026): money view for the
+                  operator — collected vs pending, cash/UPI/online split,
+                  trip-wise hisab, pending passengers, CSV download. */}
+              {(() => {
+                const myBookings = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED");
+                const days = collectionRange === "TODAY" ? 1 : collectionRange === "WEEK" ? 7 : collectionRange === "MONTH" ? 30 : 100000;
+                const inRange = myBookings.filter((b) => {
+                  const t = Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0;
+                  return Date.now() - t <= days * 86400000;
+                });
+                const collectedOf = (b) => (b.paymentMode !== "CASH" || b.cashCollected || b.operatorReportedCollected ? Number(b.advancePaid) || 0 : 0) + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0);
+                const pendingOf = (b) => b.operatorReportedCollected ? 0 : b.paymentMode === "CASH" && !b.cashCollected ? (Number(b.totalFare) || 0) : Number(b.balanceDue) || 0;
+                const sumBy = (mode) => inRange.filter((b) => b.paymentMode === mode).reduce((a, b) => a + collectedOf(b), 0);
+                const totalCollected = inRange.reduce((a, b) => a + collectedOf(b), 0);
+                const totalPending = inRange.reduce((a, b) => a + pendingOf(b), 0);
+                const pendingList = inRange.filter((b) => pendingOf(b) > 0);
+                const tripIds = [...new Set(inRange.map((b) => b.tripId))];
+                return (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4 overflow-hidden">
+                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer" onClick={() => setCollectionOpen((v) => !v)}>
+                      <div>
+                        <h3 className="text-lg font-bold text-brand-navy">{L("Collection")}</h3>
+                        <p className="text-xs text-slate-500">{L("Collected, pending, cash / UPI / online — trip-wise collection with download.")}</p>
+                      </div>
+                      <button type="button" aria-expanded={collectionOpen} className="self-start sm:self-center bg-[#008CFF] hover:bg-[#0070D1] text-white text-sm font-bold px-4 py-2.5 rounded-full shadow-sm">
+                        {L("Collection")} {collectionOpen ? "▴" : "▾"}
+                      </button>
+                    </div>
+                    {collectionOpen && (
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap gap-2">
+                          {[["TODAY", L("Today")], ["WEEK", L("This week")], ["MONTH", L("This month")], ["ALL", L("All time")]].map(([key, label]) => (
+                            <button key={key} type="button" onClick={() => setCollectionRange(key)} className={`px-3.5 py-1.5 rounded-full text-xs font-bold border ${collectionRange === key ? "bg-brand-navy text-white border-brand-navy" : "bg-white text-slate-600 border-slate-300"}`}>{label}</button>
+                          ))}
+                          <button type="button" className="ml-auto px-3.5 py-1.5 rounded-full text-xs font-bold border border-slate-300 bg-white text-slate-700" onClick={() => {
+                            const rows = [["Booking", "Passenger", "Phone", "Trip", "Mode", "Total fare", "Collected", "Pending"]];
+                            inRange.forEach((b) => rows.push([b.id, b.passengerName || "", b.passengerPhone || "", b.tripId, b.paymentMode || "", b.totalFare ?? "", collectedOf(b), pendingOf(b)]));
+                            const csv = rows.map((r) => r.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\n");
+                            const a = document.createElement("a");
+                            a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+                            a.download = "collection.csv"; a.click(); URL.revokeObjectURL(a.href);
+                          }}>{L("Download report")}</button>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-center">
+                          {[[L("Collected"), totalCollected], [L("Pending"), totalPending], [L("Cash collected"), sumBy("CASH")], [L("UPI collected"), sumBy("UPI_MANUAL")], [L("Online collected"), sumBy("RAZORPAY")], [L("Bookings"), inRange.length]].map(([label, val]) => (
+                            <div key={label} className="bg-slate-50 border border-slate-200 rounded-xl py-3">
+                              <div className="text-base font-extrabold text-brand-navy">{label === L("Bookings") ? val : "₹" + val}</div>
+                              <div className="text-[11px] font-bold text-slate-500">{label}</div>
+                            </div>
+                          ))}
+                        </div>
+                        <div>
+                          <div className="text-sm font-extrabold text-brand-navy mb-2">{L("Trip-wise collection")}</div>
+                          {tripIds.length === 0 ? <p className="text-xs text-slate-500">{L("No bookings in this period.")}</p> : (
+                            <div className="space-y-1.5">
+                              {tripIds.map((tid) => {
+                                const list = inRange.filter((b) => b.tripId === tid);
+                                const tr = trips.find((x) => x.id === tid);
+                                return (
+                                  <div key={tid} className="flex flex-wrap gap-x-3 gap-y-1 text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                                    <span className="font-bold text-slate-800">{tr ? `${tr.originId} → ${tr.destinationId} · ${tr.date}` : tid}</span>
+                                    <span>{L("Passengers: {0}", list.length)}</span>
+                                    <span>{L("Collected")} ₹{list.reduce((a, b) => a + collectedOf(b), 0)}</span>
+                                    <span className="font-bold text-amber-700">{L("Pending")} ₹{list.reduce((a, b) => a + pendingOf(b), 0)}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <div className="text-sm font-extrabold text-brand-navy mb-2">{L("Pending list")}</div>
+                          {pendingList.length === 0 ? <p className="text-xs text-slate-500">{L("Nothing pending. All accounts are clear.")}</p> : (
+                            <div className="space-y-1.5">
+                              {pendingList.map((b) => (
+                                <div key={b.id} className="flex flex-wrap gap-x-3 gap-y-1 text-xs bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                                  <span className="font-bold text-slate-800">{b.passengerName}</span>
+                                  <span>{b.passengerPhone}</span>
+                                  <span>{b.originId} → {b.destinationId}</span>
+                                  <span className="font-extrabold text-amber-800">{L("Pending")} ₹{pendingOf(b)}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 );
               })()}
             </div>
