@@ -9886,14 +9886,6 @@ const downloadTicketPdf = async () => {
                   const pending = confirmed.reduce((a, b) => a + pendingAmount(b), 0);
                   return (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                        {[[L("Today"), sum(1)], [L("This week"), sum(7)], [L("This month"), sum(30)], [L("Balance pending"), pending]].map(([label, val]) => (
-                          <div key={label} className="bg-slate-50 border border-slate-200 rounded-xl py-3">
-                            <div className="text-base font-extrabold text-brand-navy">₹{val}</div>
-                            <div className="text-[11px] font-bold text-slate-500">{label}</div>
-                          </div>
-                        ))}
-                      </div>
                       <div className="flex flex-wrap gap-2 text-xs">
                         <span className="bg-slate-100 text-slate-700 font-semibold px-2.5 py-1 rounded-full">
                           {L("Bookings:")} {confirmed.length} {L("confirmed ·")} {manifestBookings.filter((b) => b.status === "CANCELLED").length} {L("cancelled")}
