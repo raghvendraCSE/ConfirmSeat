@@ -8262,7 +8262,7 @@ const downloadTicketPdf = async () => {
                             (13 Dec 2026): delay, cancellation, time/fare
                             changes and operator messages show here the
                             moment the operator saves them. */}
-                        {bkg.status !== "CANCELLED" && <TripStatusBanner trip={trip} booking={bkg} t={t} />}
+                        {bkg.status !== "CANCELLED" && !["COMPLETED", "EXPIRED", "AWAITING_COMPLETION"].includes(trip?.status) && !(trip?.date && new Date(trip.date + "T23:59:59") < new Date()) && <TripStatusBanner trip={trip} booking={bkg} t={t} />}
                         {(() => {
                           const dep = trip?.date && trip?.departureTime ? new Date(trip.date + "T" + trip.departureTime) : null;
                           const mins = dep ? Math.round((dep - new Date()) / 60000) : null;
@@ -8284,7 +8284,7 @@ const downloadTicketPdf = async () => {
                             </div>
                           );
                         })()}
-                        {trip?.status !== "CANCELLED" && bkg.status !== "CANCELLED" && (
+                        {trip?.status !== "CANCELLED" && bkg.status !== "CANCELLED" && !["COMPLETED", "EXPIRED", "AWAITING_COMPLETION"].includes(trip?.status) && !(trip?.date && new Date(trip.date + "T23:59:59") < new Date()) && (
                           <DriverCarCard
                             trip={trip}
                             vehicle={vehicle}
