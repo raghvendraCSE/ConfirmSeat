@@ -855,7 +855,7 @@ function App() {
   const [collectionExpenses, setCollectionExpenses] = useState([]);
   const [expenseLabel, setExpenseLabel] = useState("");
   const [driverFiles, setDriverFiles] = useState({ dlFront: null, dlBack: null, photo: null });
-  const [driverForm, setDriverForm] = useState({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", aadhaarLast4: "", experience: "" });
+  const [driverForm, setDriverForm] = useState({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", experience: "" });
   const [expenseAmount, setExpenseAmount] = useState("");
   useEffect(() => {
     if ((currentView === "COLLECTION" || currentView === "VEHICLES") && currentUser?.id) {
@@ -11076,11 +11076,7 @@ const downloadTicketPdf = async () => {
                 <label className="text-xs font-bold text-slate-600">{L("PSV badge number")}
                   <input value={driverForm.psvBadge} onChange={(e) => setDriverForm({ ...driverForm, psvBadge: e.target.value.toUpperCase() })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder={L("Public service vehicle badge")} />
                 </label>
-                <label className="text-xs font-bold text-slate-600">{L("Aadhaar last 4 digits")}
-                  <input value={driverForm.aadhaarLast4} onChange={(e) => setDriverForm({ ...driverForm, aadhaarLast4: e.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" maxLength={4} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="1234" />
-                </label>
               </div>
-              <p className="text-xs text-slate-500">{L("Only the last 4 digits of Aadhaar are saved. Identity is checked by the admin during approval.")}</p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[["dlFront", L("Licence front photo")], ["dlBack", L("Licence back photo")], ["photo", L("Driver photo")]].map(([key, label]) => (
                   <label key={key} className="text-xs font-bold text-slate-600">{label}
@@ -11102,9 +11098,9 @@ const downloadTicketPdf = async () => {
                       uploadOperatorDoc(currentUser.id, "dl-back", driverFiles.dlBack),
                       uploadOperatorDoc(currentUser.id, "driver-photo", driverFiles.photo),
                     ]);
-                    await addOperatorStaff(currentUser.id, { dlFrontUrl: dlFront.url, dlBackUrl: dlBack.url, photo: driverPhoto.url, name: driverForm.name.trim(), phone: driverForm.phone.trim(), role: "Driver", licenceNo: driverForm.licenceNo.trim().toUpperCase(), experience: driverForm.experience, dob: driverForm.dob, dlName: driverForm.dlName.trim(), dlRto: driverForm.dlRto.trim(), dlType: driverForm.dlType, dlValidUpto: driverForm.dlValidUpto, psvBadge: driverForm.psvBadge.trim(), aadhaarLast4: driverForm.aadhaarLast4 });
+                    await addOperatorStaff(currentUser.id, { dlFrontUrl: dlFront.url, dlBackUrl: dlBack.url, photo: driverPhoto.url, name: driverForm.name.trim(), phone: driverForm.phone.trim(), role: "Driver", licenceNo: driverForm.licenceNo.trim().toUpperCase(), experience: driverForm.experience, dob: driverForm.dob, dlName: driverForm.dlName.trim(), dlRto: driverForm.dlRto.trim(), dlType: driverForm.dlType, dlValidUpto: driverForm.dlValidUpto, psvBadge: driverForm.psvBadge.trim(), });
                     setOperatorStaffList(await getOperatorStaff(currentUser.id).catch(() => operatorStaffList));
-                    setDriverForm({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", aadhaarLast4: "", experience: "" });
+                    setDriverForm({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", experience: "" });
                     setDriverFiles({ dlFront: null, dlBack: null, photo: null });
                     showToast(L("Driver added. Identity approval is pending."), "success");
                   } catch { showToast(L("Could not save driver."), "error"); }
