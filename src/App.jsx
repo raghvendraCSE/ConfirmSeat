@@ -4395,7 +4395,7 @@ const downloadTicketPdf = async () => {
       const text = String(data?.text || "");
       const upper = text.toUpperCase().replace(/[^A-Z0-9/\-\s]/g, " ");
       const dlMatch = upper.replace(/\s/g, "").match(/[A-Z]{2}\d{2}(19|20)\d{2}\d{7}/);
-      const dates = [...text.matchAll(/(\d{2})[-\/](\d{2})[-\/](\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`);
+      const dates = [...text.matchAll(/(\d{2})[-/](\d{2})[-/](\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`);
       const dob = dates.find((d) => Number(d.slice(0, 4)) < new Date().getFullYear() - 16) || "";
       const validUpto = dates.filter((d) => d > new Date().toISOString().slice(0, 10)).sort().pop() || "";
       const nameMatch = text.match(/Name[:\s]+([A-Za-z ]{3,40})/i);
@@ -4431,7 +4431,7 @@ const downloadTicketPdf = async () => {
       // Auto-fill the vehicle form from the RC record (14 Dec 2026).
       const af = result.autofill || {};
       const toDateInput = (v) => {
-        const m = String(v || "").match(/(\d{4})-(\d{2})-(\d{2})/) || String(v || "").match(/(\d{2})[-\/](\d{2})[-\/](\d{4})/);
+        const m = String(v || "").match(/(\d{4})-(\d{2})-(\d{2})/) || String(v || "").match(/(\d{2})[-/](\d{2})[-/](\d{4})/);
         if (!m) return "";
         return m[1].length === 4 ? `${m[1]}-${m[2]}-${m[3]}` : `${m[3]}-${m[2]}-${m[1]}`;
       };
@@ -10344,7 +10344,7 @@ const downloadTicketPdf = async () => {
                         {L("Collection")}
                       </button>
                     </div>
-                    {true && (
+                    {(
                       <div className="space-y-4">
                         <div className="flex flex-wrap gap-2">
                           {[["TODAY", L("Today")], ["WEEK", L("This week")], ["MONTH", L("This month")], ["ALL", L("All time")]].map(([key, label]) => (
@@ -10575,7 +10575,7 @@ const downloadTicketPdf = async () => {
                     {L("Add Vehicle")}
                   </button>
                 </div>
-                {true && (<>
+                {<>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {vehicles
                     .filter((v) => v.operatorId === currentUser?.id)
