@@ -55,6 +55,10 @@ import {
   calculateFare,
   getOccupiedSeatsForSegment,
 } from "../features/booking/bookingLogic.js";
+import {
+  isRescheduleCandidate,
+  rescheduleSeatCapacity,
+} from "../features/booking/rescheduleLogic.js";
 
 function newBookingId() {
   return "CS-" + Math.floor(100000 + Math.random() * 900000);
@@ -75,6 +79,7 @@ export default function RescheduleFlow({
   booking,
   currentUser,
   trips = [],
+  vehicles = [],
   availableSeats,
   takenSeats = [],
   bookings = [],
@@ -96,15 +101,7 @@ export default function RescheduleFlow({
   const candidates = useMemo(() => {
     const today = todayIso();
     return (trips || [])
-      .filter(
-        (t) =>
-          t &&
-          t.id !== booking?.tripId &&
-          t.originId === booking?.originId &&
-          t.destinationId === booking?.destinationId &&
-          t.status === "SCHEDULED" &&
-          t.date >= today,
-      )
+      .filter((t) => isRescheduleCandidate(t, booking, today))
       .sort((a, b) =>
         `${a.date} ${a.departureTime}`.localeCompare(
           `${b.date} ${b.departureTime}`,
@@ -117,14 +114,16 @@ export default function RescheduleFlow({
 
   const seatOptions = useMemo(() => {
     // Real seat map: parent prop wins, else the picked car's capacity
-    // (a 4-seat car must not show 16 seats — P0 fix, 15 Dec 2026).
-    const capacity = Number(selectedTrip?.totalCapacity) || 0;
+    // derived from its vehicle — raw trip docs have no totalCapacity,
+    // so the old 16-seat fallback let a 4-seat car sell seat 9
+    // (15 Dec 2026). Unknown capacity shows no seats, never invented.
+    const capacity = rescheduleSeatCapacity(selectedTrip, vehicles);
     const base =
       Array.isArray(availableSeats) && availableSeats.length > 0
-        ? availableSeats
+        ? availableSeats.filter((seat) => !capacity || seat <= capacity)
         : capacity > 0
           ? Array.from({ length: capacity }, (_, i) => i + 1)
-          : Array.from({ length: 16 }, (_, i) => i + 1);
+          : [];
     const taken = new Set(takenSeats || []);
     if (selectedTrip && (bookings.length > 0 || seatLocks.length > 0)) {
       getOccupiedSeatsForSegment(
@@ -137,7 +136,7 @@ export default function RescheduleFlow({
       ).forEach((s) => taken.add(s));
     }
     return base.map((seat) => ({ seat, taken: taken.has(seat) }));
-  }, [availableSeats, takenSeats, selectedTrip, bookings, seatLocks, booking]);
+  }, [availableSeats, takenSeats, selectedTrip, vehicles, bookings, seatLocks, booking]);
 
   const newTotalFare = selectedTrip
     ? calculateFare(selectedTrip, booking.originId, booking.destinationId) *
@@ -241,11 +240,35 @@ export default function RescheduleFlow({
         luggage: booking.luggage || "SMALL_BAG",
         pickupLat: booking.pickupLat ?? null,
         pickupLng: booking.pickupLng ?? null,
+        ...(booking.boardingPoint ? { boardingPoint: booking.boardingPoint } : {}),
+        ...(booking.dropPoint ? { dropPoint: booking.dropPoint } : {}),
       };
       await createBookingWithSeats(newBooking, currentUser);
 
-      // New booking is safe — now cancel the old one.
-      await cancelBookingWithSeats(booking, refundAmount, currentUser);
+      // New booking is safe — now cancel the old one. If that cancel
+      // fails, say so plainly and finish: retrying would create a
+      // third booking (15 Dec 2026).
+      try {
+        await cancelBookingWithSeats(booking, refundAmount, currentUser);
+      } catch (cancelErr) {
+        console.error("Reschedule old-booking cancel failed:", cancelErr);
+        const result = {
+          oldBookingId: booking.id,
+          newBooking,
+          checkoutPending: false,
+          fareDifference,
+          refundAmount,
+        };
+        setDone(result);
+        setError(
+          L(
+            "New booking {0} is created, but the old booking could not be cancelled. Please contact support — do not reschedule again.",
+            newBooking.id,
+          ),
+        );
+        onDone?.(result);
+        return;
+      }
 
       // Best-effort link on the old booking. Needs the rules allowlist
       // update (PHASE4-INTEGRATION.md); if it fails, ignore it — the

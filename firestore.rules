@@ -572,7 +572,7 @@ service cloud.firestore {
           ))
         && request.resource.data.keys().hasOnly([
           'id', 'vehicleId', 'operatorId', 'operatorName', 'operatorPhoto', 'vehicleModel', 'regNo',
-          'vehicleColour', 'driverId', 'driverName', 'driverPhone', 'driverPhotoUrl',
+          'vehicleColour', 'driverId', 'driverName', 'driverPhotoUrl',
           'womenOnly',
           'originId', 'destinationId', 'boardingPoint', 'dropPoint',
           'departureTime', 'estimatedArrivalTime',
@@ -585,8 +585,6 @@ service cloud.firestore {
           || request.resource.data.driverId is string)
         && (!('driverName' in request.resource.data)
           || request.resource.data.driverName is string)
-        && (!('driverPhone' in request.resource.data)
-          || request.resource.data.driverPhone is string)
         && (!('driverPhotoUrl' in request.resource.data)
           || request.resource.data.driverPhotoUrl is string)
         && (!('womenOnly' in request.resource.data)
@@ -628,13 +626,12 @@ service cloud.firestore {
           // changed — the banner reads it, the function also writes it.
           (resource.data.status in ['SCHEDULED', 'IN_PROGRESS']
             && request.resource.data.status == resource.data.status
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentStopId', 'delayMinutes', 'blockedSeats', 'driverId', 'driverName', 'driverPhone', 'operatorMessage', 'couponCode', 'couponDiscount', 'waitlistCount', 'departureTime', 'estimatedArrivalTime', 'farePerKm', 'baseFare', 'lastChange'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentStopId', 'delayMinutes', 'blockedSeats', 'driverId', 'driverName', 'operatorMessage', 'couponCode', 'couponDiscount', 'waitlistCount', 'departureTime', 'estimatedArrivalTime', 'farePerKm', 'baseFare', 'lastChange'])
             && (!('currentStopId' in request.resource.data) || request.resource.data.currentStopId is string)
             && (!('delayMinutes' in request.resource.data) || (request.resource.data.delayMinutes is number && request.resource.data.delayMinutes >= 0 && request.resource.data.delayMinutes <= 720))
             && (!('blockedSeats' in request.resource.data) || request.resource.data.blockedSeats is list)
             && (!('driverId' in request.resource.data) || request.resource.data.driverId is string)
             && (!('driverName' in request.resource.data) || request.resource.data.driverName is string)
-            && (!('driverPhone' in request.resource.data) || request.resource.data.driverPhone is string)
             && (!('lastChange' in request.resource.data)
               || (request.resource.data.lastChange is map
                 && request.resource.data.lastChange.keys().hasOnly(['type', 'message', 'at'])
@@ -643,6 +640,47 @@ service cloud.firestore {
                 && request.resource.data.lastChange.at is timestamp)))
         );
       allow delete: if false;
+    }
+
+    // Waitlist demand (15 Dec 2026): a passenger writes only their own
+    // waitlist/{tripId}_{uid} doc; the trip operator reads demand for
+    // their trips. Trip docs stay operator-only to update.
+    match /waitlist/{entryId} {
+      allow get: if verifiedUser() && (
+        resource.data.passengerId == request.auth.uid
+        || resource.data.operatorId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if verifiedUser() && (
+        resource.data.passengerId == request.auth.uid
+        || resource.data.operatorId == request.auth.uid
+        || isAdmin()
+      );
+      allow create, update: if verifiedUser()
+        && request.resource.data.passengerId == request.auth.uid
+        && entryId == request.resource.data.tripId + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['tripId', 'operatorId', 'passengerId', 'createdAt'])
+        && request.resource.data.tripId is string
+        && request.resource.data.operatorId is string;
+      allow delete: if verifiedUser() && (
+        resource.data.passengerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // Driver contact (15 Dec 2026): phone lives here, not on the
+    // public trip doc. Signed-in get only (booked passenger driver
+    // card, operator, admin); no list, so numbers cannot be harvested.
+    match /tripDriverContacts/{tripId} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create, update: if verifiedUser()
+        && request.resource.data.operatorId == request.auth.uid
+        && request.resource.data.tripId == tripId
+        && request.resource.data.keys().hasOnly(['tripId', 'operatorId', 'driverName', 'driverPhone'])
+        && request.resource.data.driverPhone is string;
+      allow delete: if verifiedUser() && (
+        resource.data.operatorId == request.auth.uid || isAdmin()
+      );
     }
 
     // Live GPS positions (Phase 5, 12 Dec 2026). One doc per trip:
@@ -862,9 +900,11 @@ service cloud.firestore {
         ||
         // Passenger in-app message to driver/operator (number stays
         // hidden) and backup-car request after operator cancellation.
+        // Backup request also works after the auto-cancel reconciliation
+        // already cancelled the booking (15 Dec 2026).
         (resource.data.passengerId == request.auth.uid
-          && resource.data.status == 'CONFIRMED'
-          && request.resource.data.status == 'CONFIRMED'
+          && resource.data.status in ['CONFIRMED', 'CANCELLED']
+          && request.resource.data.status == resource.data.status
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['passengerMessage', 'backupRequested', 'updatedAt'])
           && (!('passengerMessage' in request.resource.data)
             || (request.resource.data.passengerMessage is string

@@ -5,13 +5,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 
-export function ticketQrPayload(booking) {
+export function ticketQrPayload(booking, travelDate) {
   return JSON.stringify({
     v: 1,
     app: "ConfirmSeats",
     id: booking.id,
     route: `${booking.originId}->${booking.destinationId}`,
-    date: booking.bookingTime,
+    // Travel date, not the booking time (15 Dec 2026).
+    date: travelDate || booking.travelDate || booking.date || booking.bookingTime,
     seats: booking.seats,
     name: booking.passengerName,
     fare: booking.totalFare,
@@ -19,12 +20,12 @@ export function ticketQrPayload(booking) {
   });
 }
 
-export default function TicketQR({ booking, size = 200, t, L = (s) => s }) {
+export default function TicketQR({ booking, travelDate, size = 200, t, L = (s) => s }) {
   const canvasRef = useRef(null);
   const [qrError, setQrError] = useState("");
   const [shared, setShared] = useState(false);
 
-  const payload = ticketQrPayload(booking);
+  const payload = ticketQrPayload(booking, travelDate);
 
   useEffect(() => {
     let cancelled = false;

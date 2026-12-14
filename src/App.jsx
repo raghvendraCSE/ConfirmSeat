@@ -48,6 +48,8 @@ import {
   onSnapshot,
   updateDoc,
   serverTimestamp,
+  query,
+  where,
 } from "firebase/firestore";
 import {
   getOperatorApplication,
@@ -814,7 +816,7 @@ function App() {
     document.title =
       language === "HI"
         ? "ConfirmSeats — लखनऊ से गाज़ीपुर गाड़ी बुकिंग | पूर्वांचल एक्सप्रेसवे"
-        : "ConfirmSeats — Lucknow to Ghazipur Bus Booking | Purvanchal Expressway";
+        : "ConfirmSeats — Lucknow to Ghazipur Car Booking | Purvanchal Expressway";
   }, [language]);
   // Trip-result filters (MMT style).
   const [resultSort, setResultSort] = useState("RECOMMENDED");
@@ -842,6 +844,26 @@ function App() {
   const [showBoardingScanner, setShowBoardingScanner] = useState(false);
   const [publicOperator, setPublicOperator] = useState(null);
   const [operatorStaffList, setOperatorStaffList] = useState([]);
+  // Waitlist demand per trip (15 Dec 2026): passengers write their own
+  // waitlist/{tripId}_{uid} doc — trip docs are operator-only to update,
+  // so the old waitlistCount increment always failed.
+  const [waitlistCounts, setWaitlistCounts] = useState({});
+  useEffect(() => {
+    if (currentUser?.role !== "OPERATOR" || !currentUser?.id) return undefined;
+    const unsub = onSnapshot(
+      query(collection(db, "waitlist"), where("operatorId", "==", currentUser.id)),
+      (snap) => {
+        const counts = {};
+        snap.docs.forEach((d) => {
+          const tid = d.data().tripId;
+          if (tid) counts[tid] = (counts[tid] || 0) + 1;
+        });
+        setWaitlistCounts(counts);
+      },
+      () => setWaitlistCounts({}),
+    );
+    return unsub;
+  }, [currentUser?.id, currentUser?.role]);
   useEffect(() => { if (currentUser?.id) getOperatorStaff(currentUser.id).then(setOperatorStaffList).catch(() => {}); }, [currentUser?.id]);
   const [vehiclesOpen] = useState(true);
   const [addTripOpen, setAddTripOpen] = useState(false);
@@ -1212,6 +1234,8 @@ function App() {
   const operatorCancelReconciledRef = useRef(new Set());
   // Family share deep link (?track=TRIP-…): applied once, when trips load.
   const sharedLinkHandledRef = useRef(false);
+  // Where to land after sign-in (SOS return, 15 Dec 2026).
+  const postAuthViewRef = useRef(null);
   const [passengerDetails, setPassengerDetails] = useState({
     fullName: "",
     phone: "",
@@ -1225,6 +1249,7 @@ function App() {
   const [luggageOption, setLuggageOption] = useState("SMALL_BAG");
   const [pickupPin, setPickupPin] = useState(null); // { lat, lng } | null
   const [activeLockTimer, setActiveLockTimer] = useState(null); // remaining seconds
+  const lockExpiresAtRef = useRef(0); // wall-clock lock expiry (ms epoch)
   const [lockingSeats, setLockingSeats] = useState(false); // remote lock in flight
   const [latestBooking, setLatestBooking] = useState(null);
   // True while the ticket PDF is being rendered for download.
@@ -1607,7 +1632,7 @@ function App() {
                 firebaseUser.displayName ||
                 email.split("@")[0],
               email,
-              phone: cloudProfile?.phone || "",
+              phone: cloudProfile?.phone || firebaseUser.phoneNumber || "",
               profilePhoto:
                 cloudProfile?.photoURL ||
                 cloudProfile?.profilePhoto ||
@@ -1633,13 +1658,24 @@ function App() {
               phone: session.phone,
             }));
 
+            // Family share link / SOS return (15 Dec 2026): session
+            // restore must not throw the passenger back to HOME when
+            // they opened ?track=… or signed in from the SOS page.
+            const shareTrackId = (() => {
+              try {
+                return new URLSearchParams(window.location.search).get("track");
+              } catch {
+                return null;
+              }
+            })();
             setCurrentView(
               role === "ADMIN"
                 ? "ADMIN_DASH"
                 : role === "OPERATOR"
                   ? "OPERATOR_DASH"
-                  : "HOME",
+                  : postAuthViewRef.current || (shareTrackId ? "TRACK" : "HOME"),
             );
+            postAuthViewRef.current = null;
           } catch (error) {
             console.error("Firebase session restoration failed:", error);
             setCurrentUser(null);
@@ -2564,6 +2600,9 @@ const downloadTicketPdf = async () => {
     if (!currentUser?.id || !trips?.length || !bookings?.length) return;
     bookings.forEach((bkg) => {
       if (bkg.status !== "CONFIRMED") return;
+      // A passenger who already asked for a backup car keeps the
+      // booking visible for the operator (15 Dec 2026).
+      if (bkg.backupRequested) return;
       if (bkg.passengerId !== currentUser.id) return;
       if (operatorCancelReconciledRef.current.has(bkg.id)) return;
       const trip = trips.find((t) => t.id === bkg.tripId);
@@ -2610,28 +2649,36 @@ const downloadTicketPdf = async () => {
     });
   }, [currentUser?.id]);
 
-  // Active Lock Countdown Timer
+  // Active Lock Countdown Timer — wall-clock based (15 Dec 2026): the
+  // old tick counter paused while the passenger was in a UPI app, so
+  // the display said time remained after the real hold had expired.
   useEffect(() => {
-    if (!activeLockTimer || activeLockTimer <= 0) return;
-    const timer = setInterval(() => {
-      setActiveLockTimer((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          setSelectedSeats([]);
-          releaseRemoteSeatLock(ownRemoteLockRef.current);
-          ownRemoteLockRef.current = null;
-          showToast(
-            L("Your 10-minute seat lock has expired. Please select seats again."),
-            "error",
-          );
-          if (currentView === "CHECKOUT") setCurrentView("SEATS");
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [activeLockTimer, currentView]);
+    if (!activeLockTimer || activeLockTimer <= 0) return undefined;
+    const tick = () => {
+      const remaining = Math.ceil((lockExpiresAtRef.current - Date.now()) / 1000);
+      if (remaining <= 0) {
+        setSelectedSeats([]);
+        releaseRemoteSeatLock(ownRemoteLockRef.current);
+        ownRemoteLockRef.current = null;
+        lockExpiresAtRef.current = 0;
+        showToast(
+          L("Your 10-minute seat lock has expired. Please select seats again."),
+          "error",
+        );
+        if (currentView === "CHECKOUT") setCurrentView("SEATS");
+        setActiveLockTimer(0);
+        return;
+      }
+      setActiveLockTimer(remaining);
+    };
+    const timer = setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(activeLockTimer), currentView]);
 
   // Operators never use passenger features: keep them locked in the
   // operator portal even if a passenger view is requested (brand click,
@@ -2704,6 +2751,13 @@ const downloadTicketPdf = async () => {
         return !tripHasCrossedStop(t, fromStop.id);
       })
       .filter((t) => t.status === "IN_PROGRESS" || !t.date || t.date >= new Date().toISOString().slice(0, 10)) // hide past trips
+      // Departed but never started (15 Dec 2026): today's SCHEDULED car
+      // whose departure time has passed is not bookable any more.
+      .filter((t) => {
+        if (t.status !== "SCHEDULED" || !t.date || !t.departureTime) return true;
+        const dep = new Date(`${t.date}T${t.departureTime}`);
+        return Number.isNaN(dep.getTime()) || dep.getTime() > Date.now();
+      })
       // Journey date: only trips running on the date the passenger picked.
       // Trips without a date (legacy/seed) still show; a cleared date
       // input also falls back to showing all upcoming trips.
@@ -2957,6 +3011,16 @@ const downloadTicketPdf = async () => {
       openAuth("login");
       return;
     }
+    // Name + reachable phone are required (15 Dec 2026): empty details
+    // left the driver with nobody to contact at boarding.
+    if (!(passengerDetails.fullName || currentUser.fullName || "").trim()) {
+      showToast(L("Please enter the passenger name."), "warning");
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(String(passengerDetails.phone || currentUser.phone || "").replace(/\D/g, "").slice(-10))) {
+      showToast(L("Please enter a valid 10-digit mobile number."), "warning");
+      return;
+    }
 
     // Concurrency Check: re-verify no seat was snatched in the background
     const occupied = getOccupiedSeatsForSegment(
@@ -3017,6 +3081,7 @@ const downloadTicketPdf = async () => {
       return;
     }
     ownRemoteLockRef.current = remoteLockId;
+    lockExpiresAtRef.current = lockObj.expiresAt;
     setLockingSeats(false);
     setActiveLockTimer(600); // 600 seconds
     setCurrentView("CHECKOUT");
@@ -3213,13 +3278,31 @@ const downloadTicketPdf = async () => {
       luggage: luggageOption,
       pickupLat: pickupPin ? pickupPin.lat : null,
       pickupLng: pickupPin ? pickupPin.lng : null,
-      // Boarding/drop points copied from the trip so the ticket shows
-      // them even if the trip doc later changes. Only set when the trip
-      // has them (older trips do not) — rules allow them as optional.
-      ...(selectedTrip.boardingPoint
-        ? { boardingPoint: selectedTrip.boardingPoint }
+      // Boarding/drop points for the PASSENGER's cities (15 Dec 2026):
+      // the trip doc point is the operator's origin-city point, so a
+      // mid-route passenger (Ayodhya->Mau) was shown "Charbagh". Use
+      // the trip point only at the trip's own end cities, else that
+      // city's default point. Rules allow both as optional strings.
+      ...((fromStop.id === selectedTrip.originId
+        ? selectedTrip.boardingPoint
+        : defaultBoardingPoint(fromStop.id))
+        ? {
+            boardingPoint:
+              fromStop.id === selectedTrip.originId
+                ? selectedTrip.boardingPoint
+                : defaultBoardingPoint(fromStop.id),
+          }
         : {}),
-      ...(selectedTrip.dropPoint ? { dropPoint: selectedTrip.dropPoint } : {}),
+      ...((toStop.id === selectedTrip.destinationId
+        ? selectedTrip.dropPoint
+        : defaultBoardingPoint(toStop.id))
+        ? {
+            dropPoint:
+              toStop.id === selectedTrip.destinationId
+                ? selectedTrip.dropPoint
+                : defaultBoardingPoint(toStop.id),
+          }
+        : {}),
     };
   };
 
@@ -3598,9 +3681,10 @@ const downloadTicketPdf = async () => {
   };
 
   // SOS / emergency incident reporting. Incidents live in Firestore (see the cloud write-through effect).
-  const handleSosSubmit = (event) => {
+  const handleSosSubmit = async (event) => {
     event.preventDefault();
     if (!currentUser) {
+      postAuthViewRef.current = "SOS";
       openAuth("login");
       showToast(L("Please log in to report an incident."), "info");
       return;
@@ -3643,22 +3727,36 @@ const downloadTicketPdf = async () => {
       },
       ...prev,
     ]);
-    showToast(
-      L("SOS report saved: {0}. If anyone is in immediate danger, call 112 now.", incident.id),
-      "success",
-    );
-    // Persistent in-view confirmation (11 Dec 2026): the toast above
-    // disappears after 4 seconds and fires before the cloud write finishes.
-    // This banner stays in the SOS view until the next submit; the
-    // write-through effect below replaces it with an error if the cloud
-    // save actually fails.
+    // "Submitted" only after the cloud save confirms (15 Dec 2026) —
+    // the old code showed success instantly and corrected it later.
     setSosStatus({
-      type: "success",
-      text: L(
-        "Report submitted — reference {0}. An admin will review it. If anyone is in immediate danger, call 112 now.",
-        incident.id,
-      ),
+      type: "saving",
+      text: L("Sending your SOS…"),
     });
+    try {
+      const result = await saveCloudRecords("sosIncidents", [incident], currentUser);
+      if (result && result.failed > 0) throw new Error("SOS_SAVE_FAILED");
+      showToast(
+        L("SOS report saved: {0}. If anyone is in immediate danger, call 112 now.", incident.id),
+        "success",
+      );
+      setSosStatus({
+        type: "success",
+        text: L(
+          "Report submitted — reference {0}. An admin will review it. If anyone is in immediate danger, call 112 now.",
+          incident.id,
+        ),
+      });
+    } catch (err) {
+      console.error("SOS cloud save failed:", err);
+      setSosStatus({
+        type: "error",
+        text: L(
+          "Your SOS could not be sent. Check your connection and try again, or call 112 now.",
+        ),
+      });
+      showToast(L("SOS could not be sent. Please try again or call 112."), "error");
+    }
   };
 
   const handleSosStatusUpdate = (incidentId, status) => {
@@ -5895,7 +5993,7 @@ const downloadTicketPdf = async () => {
                 <motion.div variants={staggerContainer} initial="hidden" animate="show" className="mt-6 flex flex-wrap gap-2.5">
                   {[
                     { icon: "fa-route", value: "341 km", label: t("hero.statExpressway") },
-                    { icon: "fa-location-dot", value: "10 Stops", label: t("hero.statStops") },
+                    { icon: "fa-location-dot", value: "8 Cities", label: t("hero.statStops") },
                     { icon: "fa-indian-rupee-sign", value: "₹20", label: t("hero.statAdvance") },
                     { icon: "fa-circle-check", value: "100%", label: t("hero.statVerified") },
                   ].map((s) => (
@@ -6273,10 +6371,18 @@ const downloadTicketPdf = async () => {
                             </span>
                           )}
                           <button type="button" className="block mt-1 text-xs font-bold text-[#008CFF] hover:underline" onClick={async () => {
-                            try { await updateDoc(doc(db, "trips", trip.id), { waitlistCount: (trip.waitlistCount || 0) + 1 }); showToast(L("Added to waitlist. Operator will see demand."), "success"); }
-                            catch { showToast(L("Please sign in to join waitlist."), "info"); }
+                            if (!currentUser?.id) { openAuth("login"); showToast(L("Please sign in to join waitlist."), "info"); return; }
+                            try {
+                              await setDoc(doc(db, "waitlist", `${trip.id}_${currentUser.id}`), {
+                                tripId: trip.id,
+                                operatorId: trip.operatorId || "",
+                                passengerId: currentUser.id,
+                                createdAt: serverTimestamp(),
+                              }, { merge: true });
+                              showToast(L("Added to waitlist. Operator will see demand."), "success");
+                            } catch { showToast(L("Could not join the waitlist. Please try again."), "error"); }
                           }}>
-                            {L("Join waitlist")}{trip.waitlistCount ? L(" ({0} waiting)", trip.waitlistCount) : ""}
+                            {L("Join waitlist")}
                           </button>
                         </div>
 
@@ -7274,7 +7380,7 @@ const downloadTicketPdf = async () => {
                           </div>
 
                           {/* Real QR ticket — encodes booking id, route, seats */}
-                          <TicketQR booking={latestBooking} t={t} L={L} />
+                          <TicketQR booking={latestBooking} travelDate={selectedTrip?.date || searchQuery.date} t={t} L={L} />
                         </div>
 
                         {/* Route Details Box */}
@@ -7416,7 +7522,20 @@ const downloadTicketPdf = async () => {
         {currentView === "TRACK" && (
           <TrackBus
             trips={trips}
-            preselectTrip={trackTrip || selectedTrip}
+            preselectTrip={
+              trackTrip ||
+              (currentUser?.id
+                ? trips.find((trip) =>
+                    bookings.some(
+                      (b) =>
+                        b.tripId === trip.id &&
+                        b.status === "CONFIRMED" &&
+                        b.passengerId === currentUser.id &&
+                        (trip.status === "IN_PROGRESS" || trip.status === "SCHEDULED"),
+                    ),
+                  ) || selectedTrip
+                : selectedTrip)
+            }
             onBack={() => setCurrentView("HOME")}
             t={t}
             L={L}
@@ -7683,7 +7802,7 @@ const downloadTicketPdf = async () => {
         )}
 
         {/* PROFILE VIEW */}
-        {currentView === "SUPPORT" && currentUser && (
+        {currentView === "SUPPORT" && (
           <section className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
             <div className="bg-slate-900 text-white rounded-2xl p-6 sm:p-8">
               <div className="flex items-center gap-3">
@@ -7823,13 +7942,13 @@ const downloadTicketPdf = async () => {
                   </h2>
                   <span className="text-xs text-slate-500">
                     {
-                      supportTickets.filter((t) => t.userId === currentUser.id)
+                      supportTickets.filter((t) => currentUser && t.userId === currentUser.id)
                         .length
                     }{" "}
                     {L("total")}
                   </span>
                 </div>
-                {supportTickets.filter((t) => t.userId === currentUser.id)
+                {supportTickets.filter((t) => currentUser && t.userId === currentUser.id)
                   .length === 0 ? (
                   <div className="text-center py-10 text-slate-500">
                     <i className="fa-regular fa-message text-3xl mb-3"></i>
@@ -8240,7 +8359,7 @@ const downloadTicketPdf = async () => {
                                 ? L("Payment Pending")
                                 : displayStatus === "TRIP_CANCELLED"
                                   ? L("Trip cancelled")
-                                  : displayStatus}
+                                  : L(displayStatus)}
                             </span>
                             {(bkg.seats || []).length ===
                               (vehicle?.approvedCapacity || 0) &&
@@ -8285,7 +8404,8 @@ const downloadTicketPdf = async () => {
                           />
                         )}
                         {trip?.status === "CANCELLED" &&
-                          bkg.status === "CONFIRMED" && (
+                          (bkg.status === "CONFIRMED" ||
+                            bkg.status === "CANCELLED") && (
                             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
                               <span className="text-amber-900">
                                 {bkg.backupRequested
@@ -8430,7 +8550,7 @@ const downloadTicketPdf = async () => {
                         {bkg.status === "CONFIRMED" && (
                           <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center gap-4">
                             {!tripCancelled && (
-                              <TicketQR booking={bkg} size={120} t={t} L={L} />
+                              <TicketQR booking={bkg} travelDate={trip?.date} size={120} t={t} L={L} />
                             )}
                             <div className="flex flex-col gap-2 w-full sm:w-auto">
                               <button
@@ -8570,6 +8690,7 @@ const downloadTicketPdf = async () => {
                               booking={bkg}
                               currentUser={currentUser}
                               trips={trips}
+                              vehicles={vehicles}
                               bookings={bookings}
                               seatLocks={effectiveSeatLocks}
                               onDone={(result) => {
@@ -9148,7 +9269,11 @@ const downloadTicketPdf = async () => {
                         ? {
                             driverId: approvedDriverKey(selectedApprovedDriver),
                             driverName: selectedApprovedDriver.name,
-                            driverPhone: selectedApprovedDriver.phone || "",
+                            // driverPhone is NOT written to the public
+                            // trip doc (15 Dec 2026): trips list is
+                            // readable without login, so anyone could
+                            // harvest driver numbers. It goes to
+                            // tripDriverContacts/{tripId} below.
                             ...(selectedApprovedDriver.photo ||
                             selectedApprovedDriver.photoURL
                               ? {
@@ -9166,6 +9291,19 @@ const downloadTicketPdf = async () => {
                     // Save to Firestore first.
                     const tripRef = doc(db, "trips", newTrip.id);
                     await setDoc(tripRef, newTrip);
+                    // Driver contact in its own protected doc (signed-in
+                    // get only, no public list). Best-effort until the
+                    // rules for it are deployed.
+                    if (selectedApprovedDriver?.phone) {
+                      try {
+                        await setDoc(doc(db, "tripDriverContacts", newTrip.id), {
+                          tripId: newTrip.id,
+                          operatorId: currentUser.id,
+                          driverName: selectedApprovedDriver.name || "",
+                          driverPhone: selectedApprovedDriver.phone,
+                        });
+                      } catch { /* rules pending deploy; trip still published */ }
+                    }
 
                     // Reverse trip (14 Dec 2026): publishing A -> B also
                     // publishes B -> A for the same vehicle/date, departing
@@ -9206,6 +9344,16 @@ const downloadTicketPdf = async () => {
                           estimatedArrivalTime: toTime(toMinutes(returnDeparture) + duration),
                         };
                         await setDoc(doc(db, "trips", returnTrip.id), returnTrip);
+                        if (selectedApprovedDriver?.phone) {
+                          try {
+                            await setDoc(doc(db, "tripDriverContacts", returnTrip.id), {
+                              tripId: returnTrip.id,
+                              operatorId: currentUser.id,
+                              driverName: selectedApprovedDriver.name || "",
+                              driverPhone: selectedApprovedDriver.phone,
+                            });
+                          } catch { /* rules pending deploy */ }
+                        }
                         returnPublished = true;
                       }
                     }
@@ -9627,12 +9775,15 @@ const downloadTicketPdf = async () => {
                                           {trip.driverName ? (
                                             <>
                                               <span className="font-bold text-slate-800">{trip.driverName}</span>
-                                              {trip.driverPhone && (
-                                                <>
-                                                  {" · "}
-                                                  <a href={`tel:${trip.driverPhone}`} className="font-bold text-[#008CFF] hover:underline">{trip.driverPhone}</a>
-                                                </>
-                                              )}
+                                              {(() => {
+                                                const phone = trip.driverPhone || operatorStaffList.find((x) => String(x.id || x.phone || x.name || "") === String(trip.driverId || "") || x.name === trip.driverName)?.phone || "";
+                                                return phone ? (
+                                                  <>
+                                                    {" · "}
+                                                    <a href={`tel:${phone}`} className="font-bold text-[#008CFF] hover:underline">{phone}</a>
+                                                  </>
+                                                ) : null;
+                                              })()}
                                             </>
                                           ) : (
                                             L("Not assigned")
@@ -9769,7 +9920,7 @@ const downloadTicketPdf = async () => {
                                               try { await updateDoc(doc(db, "trips", trip.id), patch); showToast(L("Trip updated."), "success"); }
                                               catch { showToast(L("Could not update trip."), "error"); }
                                             }}>{L("Edit time / fare")}</button>
-                                            <span className="text-xs text-slate-500 self-center text-center sm:text-left">{L("Waitlist:")} {trip.waitlistCount || 0}</span>
+                                            <span className="text-xs text-slate-500 self-center text-center sm:text-left">{L("Waitlist:")} {waitlistCounts[trip.id] || trip.waitlistCount || 0}</span>
                                             <button type="button" className="col-span-2 sm:col-span-1 text-xs font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const reason = window.prompt(L("Reason for cancelling this trip (passengers will see it)"));
                                               if (!reason) return;
@@ -12446,7 +12597,14 @@ const downloadTicketPdf = async () => {
       {/* Floating trip SOS quick action appears only while a relevant trip is in progress. */}
       {(() => {
         if (!currentUser) return null;
-        const activeTrips = trips.filter((t) => t.status === "IN_PROGRESS");
+        // Until the trip is COMPLETED (15 Dec 2026): today's scheduled
+        // trip counts too, not only IN_PROGRESS.
+        const todayLocal = new Date().toLocaleDateString("en-CA");
+        const activeTrips = trips.filter(
+          (t) =>
+            t.status === "IN_PROGRESS" ||
+            (t.status === "SCHEDULED" && t.date === todayLocal),
+        );
         let activeTrip = null;
         if (currentUser.role === "OPERATOR")
           activeTrip =

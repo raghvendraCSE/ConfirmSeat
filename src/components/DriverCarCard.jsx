@@ -10,10 +10,27 @@
 // (My Bookings has the vehicles list), its category/colour fill in
 // details the trip snapshot does not carry. Renders nothing when the
 // trip carries no driver or vehicle details yet.
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "../lib/firebase.js";
 
 export default function DriverCarCard({ trip, vehicle, t, onMessage, L = (s) => s }) {
+  // Driver phone lives in tripDriverContacts/{tripId} (signed-in get
+  // only), not on the public trip doc (15 Dec 2026). Old trips may
+  // still carry it inline — that value wins when present.
+  const [contactPhone, setContactPhone] = useState("");
+  useEffect(() => {
+    let active = true;
+    if (!trip?.id || trip.driverPhone) return undefined;
+    getDoc(doc(db, "tripDriverContacts", String(trip.id)))
+      .then((snap) => {
+        if (active && snap.exists()) setContactPhone(snap.data().driverPhone || "");
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [trip?.id, trip?.driverPhone]);
   if (!trip) return null;
+  const driverPhone = trip.driverPhone || contactPhone;
   const hasDriver = Boolean(trip.driverName);
   const hasVehicle = Boolean(trip.vehicleModel || trip.regNo);
   if (!hasDriver && !hasVehicle) return null;
@@ -66,9 +83,9 @@ export default function DriverCarCard({ trip, vehicle, t, onMessage, L = (s) => 
               <span>{L("Chat")}</span>
             </button>
           )}
-          {trip.driverPhone && (
+          {driverPhone && (
             <a
-              href={`tel:${String(trip.driverPhone).replace(/[^+0-9]/g, "")}`}
+              href={`tel:${String(driverPhone).replace(/[^+0-9]/g, "")}`}
               className="shrink-0 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2 flex items-center gap-2"
             >
               <i className="fa-solid fa-phone"></i>
