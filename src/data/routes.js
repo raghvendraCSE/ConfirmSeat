@@ -115,3 +115,30 @@ export function boardingPointsFor(cityId) {
 export function defaultBoardingPoint(cityId) {
   return boardingPointsFor(cityId)[0] || "";
 }
+
+// Boarding-point coordinates (OpenStreetMap Nominatim, ODbL). Where OSM
+// has no separate point (some bus stands), the city centre is used —
+// close enough for nearest-point distance, labelled approximate in UI.
+export const BOARDING_POINT_COORDS = {
+  LKO: { "Charbagh": [26.8335, 80.9264], "Alambagh": [26.814, 80.9025], "Gomti Nagar": [26.8612, 81.0039], "Polytechnic Chauraha": [26.8734, 80.996], "Awadh Chauraha": [26.8381, 80.9346] },
+  AYD: { "Ayodhya Bus Stand": [26.7991, 82.2052], "Naya Ghat": [26.8112, 82.2076] },
+  AZM: { "Azamgarh Bus Stand": [26.0654, 83.1844], "Azamgarh Railway Station": [26.039, 83.1617] },
+  MAU: { "Mau Bus Stand": [25.9365, 83.568], "Mau Railway Station": [25.9381, 83.5634] },
+  GZP: { "Ghazipur Bus Stand": [25.5874, 83.5904], "Ghazipur Railway Station": [25.5835, 83.5679] },
+  BUI: { "Ballia Bus Stand": [25.7557, 84.1503], "Ballia Railway Station": [25.7594, 84.1489] },
+  GKP: { "Gorakhpur Railway Station": [26.7593, 83.3793], "Kachahari Bus Stand": [26.76, 83.3668], "Medical College Gate": [26.76, 83.3668] },
+  VNS: { "Varanasi Cantt Railway Station": [25.3276, 82.9862], "Varanasi Cantt Bus Stand": [25.3356, 83.0076], "Lanka Chauraha": [25.3356, 83.0076] },
+};
+
+// Straight-line distance in km (haversine) — for 'nearest point'
+// suggestions only, always shown as approximate.
+export function distanceKm(a, b) {
+  if (!a || !b) return null;
+  const rad = (d) => (d * Math.PI) / 180;
+  const dLat = rad(b[0] - a[0]);
+  const dLng = rad(b[1] - a[1]);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}

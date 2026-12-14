@@ -83,6 +83,8 @@ import {
   isValidTripRoute,
   boardingPointsFor,
   defaultBoardingPoint,
+  CITY_MASTER_LIST,
+  distanceKm,
 } from "./data/index.js";
 
 import AppFooter from "./components/AppFooter.jsx";
@@ -437,6 +439,150 @@ function shortStopName(name) {
     .split("(")[0]
     .replace(/\s+(Toll Plaza|Cut Waypoint|Interchange|Link Connector|Bypass Junction|District Link|Terminal|Cut)$/i, "")
     .trim();
+}
+
+
+// From/To type-ahead (14 Dec 2026): type a city or boarding point
+// (English or Hindi) and pick from enabled cities + their boarding
+// points. Typing a place that is not an enabled city (a disabled
+// district / kasba in the 75-district master list) shows the NEAREST
+// enabled city with approximate distance, so the passenger can still
+// start from the closest point where cars actually run. Coordinates
+// are baked in from OpenStreetMap — no live geocoding, no Google API.
+function CitySearchField({ stopId, onSelect, L, ariaLabel }) {
+  const selected = AUTHORIZED_STOPS.find((st) => st.id === stopId);
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const displayText = open ? text : L(shortStopName(selected?.name || ""));
+  const query = text.trim().toLowerCase();
+  const enabled = CITY_MASTER_LIST.filter((c) => c.enabledInFromTo);
+  const cityMatches = query
+    ? enabled.filter(
+        (c) =>
+          c.name.toLowerCase().includes(query) ||
+          c.district.toLowerCase().includes(query) ||
+          c.nameHi.includes(text.trim()),
+      )
+    : enabled;
+  const pointMatches = query
+    ? enabled.flatMap((c) =>
+        boardingPointsFor(c.id)
+          .filter(
+            (point) =>
+              point.toLowerCase().includes(query) ||
+              L(point).includes(text.trim()),
+          )
+          .map((point) => ({ city: c, point })),
+      )
+    : [];
+  // Nearest enabled city for a typed non-enabled place.
+  const nearestSuggestions =
+    query.length >= 2 && cityMatches.length === 0
+      ? CITY_MASTER_LIST.filter(
+          (c) =>
+            !c.enabledInFromTo &&
+            (c.name.toLowerCase().includes(query) ||
+              c.district.toLowerCase().includes(query) ||
+              c.nameHi.includes(text.trim())),
+        )
+          .slice(0, 3)
+          .map((place) => {
+            let best = null;
+            enabled.forEach((c) => {
+              const km = distanceKm([place.lat, place.lng], [c.lat, c.lng]);
+              if (km !== null && (!best || km < best.km)) best = { city: c, km };
+            });
+            return best ? { place, ...best } : null;
+          })
+          .filter(Boolean)
+      : [];
+  const pick = (cityId) => {
+    onSelect(cityId);
+    setText("");
+    setOpen(false);
+  };
+  return (
+    <div className="relative">
+      <input
+        type="text"
+        value={displayText}
+        aria-label={ariaLabel}
+        placeholder={L("Type city or boarding point")}
+        onFocus={() => {
+          setText("");
+          setOpen(true);
+        }}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none pr-6 placeholder:text-base placeholder:font-semibold placeholder:text-slate-400"
+      />
+      <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+      {open && (
+        <div className="absolute left-0 right-0 top-full mt-2 z-30 bg-white rounded-2xl border border-slate-200 shadow-2xl shadow-slate-900/15 max-h-72 overflow-y-auto py-1.5 text-left">
+          {cityMatches.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(c.id);
+              }}
+              className="w-full px-4 py-2.5 hover:bg-slate-50 flex items-center gap-2 text-left"
+            >
+              <i className="fa-solid fa-location-dot text-[#008CFF] text-xs"></i>
+              <span className="font-bold text-brand-navy">{L(c.name)}</span>
+            </button>
+          ))}
+          {pointMatches.map(({ city, point }) => (
+            <button
+              key={city.id + point}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(city.id);
+              }}
+              className="w-full px-4 py-2.5 hover:bg-slate-50 flex items-center gap-2 text-left"
+            >
+              <i className="fa-solid fa-map-pin text-emerald-500 text-xs"></i>
+              <span className="font-semibold text-slate-700">
+                {L(point)}
+                <span className="text-slate-400 font-normal"> · {L(city.name)}</span>
+              </span>
+            </button>
+          ))}
+          {nearestSuggestions.map(({ place, city, km }) => (
+            <button
+              key={place.id}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(city.id);
+              }}
+              className="w-full px-4 py-2.5 hover:bg-amber-50 flex items-start gap-2 text-left"
+            >
+              <i className="fa-solid fa-route text-amber-500 text-xs mt-1"></i>
+              <span>
+                <span className="block font-bold text-brand-navy">
+                  {L("Nearest")}: {L(city.name)} ({L("approx")} {Math.round(km)} {L("km")})
+                </span>
+                <span className="block text-xs text-slate-500">
+                  {L(place.name)} — {L("cars do not run from here yet")}
+                </span>
+              </span>
+            </button>
+          ))}
+          {query.length >= 2 &&
+            cityMatches.length === 0 &&
+            pointMatches.length === 0 &&
+            nearestSuggestions.length === 0 && (
+              <div className="px-4 py-3 text-sm text-slate-500">
+                {L("No match. Try your district name.")}
+              </div>
+            )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // Dates are IST (UTC+5:30), matching DEMO_DATE, so the chips never show "tomorrow"
@@ -5541,16 +5687,12 @@ const downloadTicketPdf = async () => {
               <div className="relative grid grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1fr] border border-slate-200 rounded-2xl bg-slate-50/60 shadow-inner overflow-visible">
                 <div className="relative px-4 py-3 border-b lg:border-b-0 border-r border-slate-200 hover:bg-slate-50 rounded-tl-2xl lg:rounded-bl-2xl">
                   <label className="block text-[11px] font-bold uppercase tracking-widest text-slate-400"><i className="fa-solid fa-location-dot text-[#008CFF] mr-1"></i>{t("search.from")}</label>
-                  <select
-                    value={searchQuery.fromStopId}
-                    onChange={(e) => setSearchQuery((prev) => ({ ...prev, fromStopId: e.target.value }))}
-                    className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
-                  >
-                    {AUTHORIZED_STOPS.map((stop) => (
-                      <option key={"from-" + stop.id} value={stop.id} style={{ fontSize: "16px", fontWeight: 500 }}>{L(shortStopName(stop.name))}</option>
-                    ))}
-                  </select>
-                  <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                  <CitySearchField
+                    stopId={searchQuery.fromStopId}
+                    onSelect={(cityId) => setSearchQuery((prev) => ({ ...prev, fromStopId: cityId }))}
+                    L={L}
+                    ariaLabel={t("search.from")}
+                  />
                 </div>
                 <button
                   type="button"
@@ -5562,16 +5704,12 @@ const downloadTicketPdf = async () => {
                 </button>
                 <div className="relative px-4 py-3 lg:pl-8 border-b lg:border-b-0 lg:border-r border-slate-200 hover:bg-slate-50 rounded-tr-2xl lg:rounded-tr-none">
                   <label className="block text-[11px] font-bold uppercase tracking-widest text-slate-400"><i className="fa-solid fa-flag-checkered text-emerald-500 mr-1"></i>{t("search.to")}</label>
-                  <select
-                    value={searchQuery.toStopId}
-                    onChange={(e) => setSearchQuery((prev) => ({ ...prev, toStopId: e.target.value }))}
-                    className="w-full bg-transparent text-xl sm:text-2xl font-extrabold text-brand-navy focus:outline-none cursor-pointer appearance-none pr-6"
-                  >
-                    {AUTHORIZED_STOPS.map((stop) => (
-                      <option key={"to-" + stop.id} value={stop.id} style={{ fontSize: "16px", fontWeight: 500 }}>{L(shortStopName(stop.name))}</option>
-                    ))}
-                  </select>
-                  <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                  <CitySearchField
+                    stopId={searchQuery.toStopId}
+                    onSelect={(cityId) => setSearchQuery((prev) => ({ ...prev, toStopId: cityId }))}
+                    L={L}
+                    ariaLabel={t("search.to")}
+                  />
                 </div>
                 <div className="relative px-4 py-3 border-r border-slate-200 hover:bg-slate-50 rounded-bl-2xl lg:rounded-bl-none">
                   <label className="block text-xs text-slate-500">{t("search.date")} <i className="fa-solid fa-chevron-down text-[10px] text-brand-teal"></i></label>

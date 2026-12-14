@@ -142,3 +142,17 @@ test("master list: 75 districts, only 8 enabled, all in a corridor", () => {
     assert.ok(city.nameHi.length > 0, `${city.id} missing Hindi name`);
   }
 });
+
+import { distanceKm } from "../src/data/routes.js";
+test("nearest enabled city for a non-enabled district (Sultanpur)", () => {
+  const place = CITY_MASTER_LIST.find((c) => c.id === "UP-SULTANPUR");
+  const enabled = CITY_MASTER_LIST.filter((c) => c.enabledInFromTo);
+  const ranked = enabled
+    .map((c) => ({ id: c.id, km: distanceKm([place.lat, place.lng], [c.lat, c.lng]) }))
+    .sort((a, b) => a.km - b.km);
+  assert.ok(ranked[0].km > 0 && ranked[0].km < 150, JSON.stringify(ranked[0]));
+  assert.ok(["AYD", "LKO", "AZM"].includes(ranked[0].id));
+  for (const c of CITY_MASTER_LIST) {
+    assert.ok(Number.isFinite(c.lat) && Number.isFinite(c.lng), c.id);
+  }
+});
