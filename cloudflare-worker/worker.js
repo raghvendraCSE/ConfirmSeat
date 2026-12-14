@@ -202,6 +202,10 @@ function rcVerificationPayload(provider, fields, rcNumber) {
     commercialConfidence: fields.commercialConfidence || "inferred",
     vehicleClass: fields.vehicleClass || "",
     rcStatus: fields.rcStatus || "",
+    // Auto-fill fields for the Add Vehicle form (14 Dec 2026). Returned to
+    // the signed-in operator only; the app fills the form, nothing is
+    // stored by the Worker beyond the 7-day verification cache.
+    autofill: fields.autofill || {},
     rcNumber,
     verifiedAt: new Date().toISOString(),
   };
@@ -249,6 +253,13 @@ async function verifyRcWithApiSathi(apiKey, rcNumber) {
     // API Sathi returns no explicit rc_status field; verified:true means
     // the RC record exists and is valid.
     rcStatus: "ACTIVE",
+    autofill: {
+      model: res.data.maker_model || "",
+      rcOwner: res.data.owner_name || "",
+      fitnessValidUpto: res.data.fitness_upto || "",
+      insuranceValidUpto: res.data.insurance_upto || "",
+      registrationDate: res.data.registration_date || "",
+    },
   }, rcNumber);
 }
 
@@ -292,6 +303,14 @@ async function verifyRcWithAttestr(authToken, rcNumber) {
     commercialConfidence: hasExplicitFlag ? "explicit" : "inferred",
     vehicleClass,
     rcStatus: res.data.status || "ACTIVE",
+    autofill: {
+      model: res.data.makerDescription || res.data.model || "",
+      rcOwner: res.data.owner || "",
+      fitnessValidUpto: res.data.fitnessUpto || "",
+      insuranceValidUpto: res.data.insuranceUpto || "",
+      permitNo: res.data.permitNumber || "",
+      registrationDate: res.data.registrationDate || "",
+    },
   }, rcNumber);
 }
 

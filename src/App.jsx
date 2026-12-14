@@ -4397,6 +4397,23 @@ const downloadTicketPdf = async () => {
         vehicleForm.regNo,
       );
       setRcVerify({ status: "done", result, error: null });
+      // Auto-fill the vehicle form from the RC record (14 Dec 2026).
+      const af = result.autofill || {};
+      const toDateInput = (v) => {
+        const m = String(v || "").match(/(\d{4})-(\d{2})-(\d{2})/) || String(v || "").match(/(\d{2})[-\/](\d{2})[-\/](\d{4})/);
+        if (!m) return "";
+        return m[1].length === 4 ? `${m[1]}-${m[2]}-${m[3]}` : `${m[3]}-${m[2]}-${m[1]}`;
+      };
+      setVehicleForm((prev) => ({
+        ...prev,
+        model: af.model || prev.model,
+        rcOwner: af.rcOwner || prev.rcOwner,
+        permitNo: af.permitNo || prev.permitNo,
+        fitnessValidUpto: toDateInput(af.fitnessValidUpto) || prev.fitnessValidUpto,
+        insuranceValidUpto: toDateInput(af.insuranceValidUpto) || prev.insuranceValidUpto,
+        year: (String(af.registrationDate || "").match(/(19|20)\d{2}/) || [])[0] || prev.year,
+      }));
+      if (Object.values(af).some(Boolean)) showToast(L("Vehicle details auto-filled from RC. Please check once."), "success");
     } catch (error) {
       setRcVerify({
         status: "error",
