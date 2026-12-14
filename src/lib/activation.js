@@ -10,7 +10,7 @@
 // Payment reuses the existing Razorpay test-mode / simulated pattern
 // from src/lib/razorpay.js — no real-money handling is added here.
 
-import { doc, setDoc, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 
 import { auth, authReady, db } from "./firebase.js";
 
@@ -41,17 +41,17 @@ export async function mirrorActivationToFirestore(
     if (!uid || auth.currentUser?.uid !== uid) return false;
     let statusWritten = false;
     try {
-      await setDoc(
-        doc(db, "operatorStatus", uid),
-        {
-          operatorId: uid,
-          activeUntil,
-          businessName: businessName || "",
-          razorpayPaymentId: paymentId || "",
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
+      const statusRef = doc(db, "operatorStatus", uid);
+      const existing = await getDoc(statusRef).catch(() => null);
+      const upiId = existing?.data()?.upiId || "";
+      await setDoc(statusRef, {
+        operatorId: uid,
+        activeUntil,
+        businessName: businessName || "",
+        razorpayPaymentId: paymentId || "",
+        ...(upiId ? { upiId } : {}),
+        updatedAt: serverTimestamp(),
+      });
       statusWritten = true;
     } catch (error) {
       console.warn("Could not write operator activation to operatorStatus:", error);
