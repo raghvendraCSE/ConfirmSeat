@@ -11105,7 +11105,7 @@ const downloadTicketPdf = async () => {
                     </button>
                   </div>
                 </form>
-                </>)}
+                </>}
               </div>
 
               {/* Publish a trip: only vehicles approved for this operator are selectable */}
