@@ -9711,8 +9711,8 @@ const downloadTicketPdf = async () => {
 
                         return (
                           <>
-                            {renderSection(L("Upcoming Trips"), upcomingTrips, L("Upcoming"))}
                             {renderSection(L("Active Trips"), activeTrips, L("Active"))}
+                            {renderSection(L("Upcoming Trips"), upcomingTrips, L("Upcoming"))}
                             {renderSection(L("Past Trips"), pastTrips, L("Past"))}
                           </>
                         );
