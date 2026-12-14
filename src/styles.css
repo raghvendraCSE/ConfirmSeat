@@ -200,3 +200,4 @@
 .dark .shadow-xl, .dark .shadow-lg, .dark .shadow-2xl { --tw-shadow-color: rgb(0 0 0 / 0.6); }
 .dark .text-\[\#0F172A\] { color: #f1f5f9 !important; }
 .dark .bg-\[\#EAF4FF\] { background-color: #1e293b !important; }
+.dark .bg-\[linear-gradient\(180deg\,\#050B1F_0\%\,\#0A1F44_340px\,\#DCEBFF_720px\,\#EAF4FF_100\%\)\] { background: linear-gradient(180deg,#050B1F 0%,#0A1F44 340px,#0f172a 720px,#0f172a 100%) !important; }
