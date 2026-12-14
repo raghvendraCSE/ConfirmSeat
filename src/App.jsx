@@ -9861,13 +9861,6 @@ const downloadTicketPdf = async () => {
 
                 {(() => {
                   const confirmed = manifestBookings.filter((b) => b.status === "CONFIRMED");
-                  const byStop = {};
-                  confirmed.forEach((b) => {
-                    byStop[b.originId] = byStop[b.originId] || { board: 0, drop: 0 };
-                    byStop[b.destinationId] = byStop[b.destinationId] || { board: 0, drop: 0 };
-                    byStop[b.originId].board += (b.seats || []).length || 1;
-                    byStop[b.destinationId].drop += (b.seats || []).length || 1;
-                  });
                   return (
                     <div className="space-y-3">
                       <div className="flex flex-wrap gap-2 text-xs">
@@ -9887,16 +9880,6 @@ const downloadTicketPdf = async () => {
                             )),
                         )}
                       </div>
-                      {Object.keys(byStop).length > 0 && (
-                        <div className="flex flex-wrap gap-2 text-xs">
-                          <span className="font-bold text-slate-600 py-1">{L("Stop-wise:")}</span>
-                          {Object.entries(byStop).map(([stop, v]) => (
-                            <span key={stop} className="bg-[#EAF4FF] text-slate-700 font-semibold px-2.5 py-1 rounded-full">
-                              {stop}: {v.board} {L("boarding ·")} {v.drop} {L("dropping")}
-                            </span>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   );
                 })()}
