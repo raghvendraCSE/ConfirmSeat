@@ -156,3 +156,87 @@ test("nearest enabled city for a non-enabled district (Sultanpur)", () => {
     assert.ok(Number.isFinite(c.lat) && Number.isFinite(c.lng), c.id);
   }
 });
+
+import {
+  POPULAR_CITY_IDS,
+  searchMasterList,
+  nearestEnabledCity,
+} from "../src/data/cityMasterList.js";
+
+test("search: empty field shows only 5-6 popular enabled cities", () => {
+  assert.ok(POPULAR_CITY_IDS.length >= 5 && POPULAR_CITY_IDS.length <= 6);
+  for (const id of POPULAR_CITY_IDS) {
+    const city = CITY_MASTER_LIST.find((c) => c.id === id);
+    assert.ok(city && city.enabledInFromTo, `${id} must be enabled`);
+  }
+  assert.deepEqual(searchMasterList(""), []);
+  assert.deepEqual(searchMasterList("   "), []);
+});
+
+test("search: typing searches all 75 districts, enabled first", () => {
+  // Every district is findable by its own name.
+  for (const city of CITY_MASTER_LIST) {
+    const hits = searchMasterList(city.name);
+    assert.ok(hits.some((c) => c.id === city.id), `${city.name} not found`);
+  }
+  // Partial + Hindi match, non-enabled district visible in results.
+  const sultanpur = searchMasterList("sultan");
+  assert.ok(sultanpur.some((c) => c.id === "UP-SULTANPUR" && !c.enabledInFromTo));
+  const hindi = searchMasterList("सुल्तानपुर");
+  assert.ok(hindi.some((c) => c.id === "UP-SULTANPUR"));
+  // Enabled matches rank before non-enabled ones.
+  const mixed = searchMasterList("a");
+  const firstDisabled = mixed.findIndex((c) => !c.enabledInFromTo);
+  assert.ok(mixed.slice(0, firstDisabled).every((c) => c.enabledInFromTo));
+  assert.ok(mixed.length > 8, "search must reach beyond the 8 enabled cities");
+});
+
+test("search: non-enabled district resolves to nearest enabled city, never itself", () => {
+  for (const place of CITY_MASTER_LIST.filter((c) => !c.enabledInFromTo)) {
+    const nearest = nearestEnabledCity(place);
+    assert.ok(nearest, place.id);
+    assert.ok(nearest.city.enabledInFromTo, place.id);
+    assert.notEqual(nearest.city.id, place.id);
+    assert.ok(Number.isFinite(nearest.km) && nearest.km > 0, place.id);
+  }
+  const sultanpur = CITY_MASTER_LIST.find((c) => c.id === "UP-SULTANPUR");
+  assert.equal(nearestEnabledCity(sultanpur).city.id, "AYD");
+});
+
+import {
+  DISTRICT_POINTS,
+  districtPointsFor,
+  nearestEnabledPoint,
+} from "../src/data/cityMasterList.js";
+import { BOARDING_POINTS } from "../src/data/routes.js";
+
+test("points: every district has 3-4 boarding points with Hindi names + coords", () => {
+  for (const city of CITY_MASTER_LIST) {
+    const points = city.enabledInFromTo
+      ? boardingPointsFor(city.id).map((name) => ({ name }))
+      : districtPointsFor(city.id);
+    assert.ok(points.length >= 3 && points.length <= 5, `${city.id}: ${points.length}`);
+    if (!city.enabledInFromTo) {
+      for (const pt of points) {
+        assert.ok(pt.nameHi.length > 0, `${city.id} ${pt.name} Hindi`);
+        assert.ok(Number.isFinite(pt.lat) && Number.isFinite(pt.lng), `${city.id} ${pt.name} coords`);
+      }
+    }
+  }
+  assert.equal(Object.keys(DISTRICT_POINTS).length, 67);
+  for (const id of ENABLED_CITY_IDS) {
+    assert.ok(BOARDING_POINTS[id].length >= 4, `${id} topped up to 4+`);
+  }
+});
+
+test("nearest suggestion resolves to an enabled boarding point", () => {
+  const sultanpur = CITY_MASTER_LIST.find((c) => c.id === "UP-SULTANPUR");
+  const nearest = nearestEnabledPoint(sultanpur);
+  assert.equal(nearest.city.id, "AYD");
+  assert.ok(boardingPointsFor("AYD").includes(nearest.point));
+  assert.ok(nearest.km > 0 && nearest.km < 150);
+  for (const place of CITY_MASTER_LIST.filter((c) => !c.enabledInFromTo)) {
+    const n = nearestEnabledPoint(place);
+    assert.ok(n.city.enabledInFromTo && n.point, place.id);
+  }
+});

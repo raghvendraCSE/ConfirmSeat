@@ -9,6 +9,8 @@
 // (free, ODbL) for nearest-point search; corridor order follows the major
 // highways/expressways between district headquarters.
 
+import { distanceKm, boardingPointsFor, BOARDING_POINT_COORDS } from "./routes.js";
+
 export const CITY_MASTER_LIST = [
   { id: "AYD", name: "Ayodhya", district: "Ayodhya", nameHi: "अयोध्या", division: "Ayodhya", lat: 26.7991, lng: 82.2052, enabledInFromTo: true },
   { id: "AZM", name: "Azamgarh", district: "Azamgarh", nameHi: "आजमगढ़", division: "Azamgarh", lat: 26.0654, lng: 83.1844, enabledInFromTo: true },
@@ -130,4 +132,486 @@ export function corridorsForCity(cityId) {
     corridor: c,
     index: c.stops.indexOf(cityId),
   }));
+}
+
+// From/To search (14 Dec 2026, user refinement): the opened field
+// shows only these popular enabled cities; typing searches ALL 75
+// districts. Non-enabled districts stay visible in search results
+// (marked "cars do not run from here yet") and picking one selects
+// the nearest enabled city instead — they never become a bookable
+// From/To until a real car runs there.
+export const POPULAR_CITY_IDS = ["LKO", "AYD", "AZM", "MAU", "GZP", "VNS"];
+
+// Partial match across all 75 districts by English name, district
+// name or Hindi name. Enabled cities come first so bookable places
+// stay at the top; the rest keep master-list order.
+export function searchMasterList(query) {
+  const raw = (query || "").trim();
+  const q = raw.toLowerCase();
+  if (!q) return [];
+  const matches = CITY_MASTER_LIST.filter(
+    (c) =>
+      c.name.toLowerCase().includes(q) ||
+      c.district.toLowerCase().includes(q) ||
+      c.nameHi.includes(raw),
+  );
+  return [
+    ...matches.filter((c) => c.enabledInFromTo),
+    ...matches.filter((c) => !c.enabledInFromTo),
+  ];
+}
+
+// Nearest enabled city (with approx km) for a non-enabled place, so
+// the passenger can book from the closest point where cars run.
+// Coordinates are baked in from OpenStreetMap — no live geocoding.
+export function nearestEnabledCity(place) {
+  if (!place) return null;
+  let best = null;
+  for (const c of CITY_MASTER_LIST) {
+    if (!c.enabledInFromTo) continue;
+    const km = distanceKm([place.lat, place.lng], [c.lat, c.lng]);
+    if (km !== null && (!best || km < best.km)) best = { city: c, km };
+  }
+  return best;
+}
+
+
+// Boarding/nearest points for the 67 non-enabled districts (14 Dec
+// 2026, user: "nearest point bhi district ke 3-4 har zilla ke").
+// Four standard pickup points per district headquarters town — bus
+// stand, railway station, main chauraha, highway point — seeded so
+// the district is data-ready the day a car starts running there.
+// HONEST NOTE: these are the standard pickup categories, not
+// verified famous-point names for every town; the operator confirms
+// or replaces them with the real points when the district is enabled
+// (same as enabled cities, where operators can write their own).
+// Coordinates: bus stand / railway station from OpenStreetMap
+// Nominatim where found near the town (66 of 134 lookups);
+// the rest use the district-headquarters centre already in the
+// master list — close enough for approximate nearest distance,
+// labelled approximate in the UI. No Google API.
+export const DISTRICT_POINTS = {
+  "UP-AGRA": [
+    { name: "Agra Bus Stand", nameHi: "आगरा बस स्टैंड", lat: 27.1589, lng: 78.0013 },
+    { name: "Agra Railway Station", nameHi: "आगरा रेलवे स्टेशन", lat: 27.159, lng: 77.99 },
+    { name: "Agra Main Chauraha", nameHi: "आगरा मुख्य चौराहा", lat: 27.1753, lng: 78.0098 },
+    { name: "Agra Highway Point", nameHi: "आगरा हाईवे पॉइंट", lat: 27.1753, lng: 78.0098 },
+  ],
+  "UP-AMBEDKAR-NAGAR": [
+    { name: "Akbarpur Bus Stand", nameHi: "अंबेडकर नगर बस स्टैंड", lat: 26.4201, lng: 82.5383 },
+    { name: "Akbarpur Railway Station", nameHi: "अंबेडकर नगर रेलवे स्टेशन", lat: 26.4297, lng: 82.5393 },
+    { name: "Akbarpur Main Chauraha", nameHi: "अंबेडकर नगर मुख्य चौराहा", lat: 26.4201, lng: 82.5383 },
+    { name: "Akbarpur Highway Point", nameHi: "अंबेडकर नगर हाईवे पॉइंट", lat: 26.4201, lng: 82.5383 },
+  ],
+  "UP-KANPUR-DEHAT": [
+    { name: "Akbarpur Bus Stand", nameHi: "कानपुर देहात बस स्टैंड", lat: 26.4399, lng: 80.0174 },
+    { name: "Akbarpur Railway Station", nameHi: "कानपुर देहात रेलवे स्टेशन", lat: 26.4399, lng: 80.0174 },
+    { name: "Akbarpur Main Chauraha", nameHi: "कानपुर देहात मुख्य चौराहा", lat: 26.4399, lng: 80.0174 },
+    { name: "Akbarpur Highway Point", nameHi: "कानपुर देहात हाईवे पॉइंट", lat: 26.4399, lng: 80.0174 },
+  ],
+  "UP-ALIGARH": [
+    { name: "Aligarh Bus Stand", nameHi: "अलीगढ़ बस स्टैंड", lat: 27.8815, lng: 78.069 },
+    { name: "Aligarh Railway Station", nameHi: "अलीगढ़ रेलवे स्टेशन", lat: 27.8888, lng: 78.0747 },
+    { name: "Aligarh Main Chauraha", nameHi: "अलीगढ़ मुख्य चौराहा", lat: 27.8815, lng: 78.069 },
+    { name: "Aligarh Highway Point", nameHi: "अलीगढ़ हाईवे पॉइंट", lat: 27.8815, lng: 78.069 },
+  ],
+  "UP-AMROHA": [
+    { name: "Amroha Bus Stand", nameHi: "अमरोहा बस स्टैंड", lat: 28.8922, lng: 78.4744 },
+    { name: "Amroha Railway Station", nameHi: "अमरोहा रेलवे स्टेशन", lat: 28.8922, lng: 78.4744 },
+    { name: "Amroha Main Chauraha", nameHi: "अमरोहा मुख्य चौराहा", lat: 28.8922, lng: 78.4744 },
+    { name: "Amroha Highway Point", nameHi: "अमरोहा हाईवे पॉइंट", lat: 28.8922, lng: 78.4744 },
+  ],
+  "UP-AURAIYA": [
+    { name: "Auraiya Bus Stand", nameHi: "औरैया बस स्टैंड", lat: 26.5201, lng: 79.4714 },
+    { name: "Auraiya Railway Station", nameHi: "औरैया रेलवे स्टेशन", lat: 26.5201, lng: 79.4714 },
+    { name: "Auraiya Main Chauraha", nameHi: "औरैया मुख्य चौराहा", lat: 26.5201, lng: 79.4714 },
+    { name: "Auraiya Highway Point", nameHi: "औरैया हाईवे पॉइंट", lat: 26.5201, lng: 79.4714 },
+  ],
+  "UP-BAGPAT": [
+    { name: "Bagpat Bus Stand", nameHi: "बागपत बस स्टैंड", lat: 29.0375, lng: 77.3063 },
+    { name: "Bagpat Railway Station", nameHi: "बागपत रेलवे स्टेशन", lat: 29.0375, lng: 77.3063 },
+    { name: "Bagpat Main Chauraha", nameHi: "बागपत मुख्य चौराहा", lat: 29.0375, lng: 77.3063 },
+    { name: "Bagpat Highway Point", nameHi: "बागपत हाईवे पॉइंट", lat: 29.0375, lng: 77.3063 },
+  ],
+  "UP-BAHRAICH": [
+    { name: "Bahraich Bus Stand", nameHi: "बहराइच बस स्टैंड", lat: 27.5752, lng: 81.5954 },
+    { name: "Bahraich Railway Station", nameHi: "बहराइच रेलवे स्टेशन", lat: 27.5821, lng: 81.6074 },
+    { name: "Bahraich Main Chauraha", nameHi: "बहराइच मुख्य चौराहा", lat: 27.5752, lng: 81.5954 },
+    { name: "Bahraich Highway Point", nameHi: "बहराइच हाईवे पॉइंट", lat: 27.5752, lng: 81.5954 },
+  ],
+  "UP-BALRAMPUR": [
+    { name: "Balrampur Bus Stand", nameHi: "बलरामपुर बस स्टैंड", lat: 27.4156, lng: 82.161 },
+    { name: "Balrampur Railway Station", nameHi: "बलरामपुर रेलवे स्टेशन", lat: 27.4156, lng: 82.161 },
+    { name: "Balrampur Main Chauraha", nameHi: "बलरामपुर मुख्य चौराहा", lat: 27.4156, lng: 82.161 },
+    { name: "Balrampur Highway Point", nameHi: "बलरामपुर हाईवे पॉइंट", lat: 27.4156, lng: 82.161 },
+  ],
+  "UP-BANDA": [
+    { name: "Banda Bus Stand", nameHi: "बांदा बस स्टैंड", lat: 25.4775, lng: 80.3349 },
+    { name: "Banda Railway Station", nameHi: "बांदा रेलवे स्टेशन", lat: 25.4775, lng: 80.3349 },
+    { name: "Banda Main Chauraha", nameHi: "बांदा मुख्य चौराहा", lat: 25.4775, lng: 80.3349 },
+    { name: "Banda Highway Point", nameHi: "बांदा हाईवे पॉइंट", lat: 25.4775, lng: 80.3349 },
+  ],
+  "UP-BARABANKI": [
+    { name: "Barabanki Bus Stand", nameHi: "बाराबंकी बस स्टैंड", lat: 26.9274, lng: 81.1948 },
+    { name: "Barabanki Railway Station", nameHi: "बाराबंकी रेलवे स्टेशन", lat: 26.9341, lng: 81.1787 },
+    { name: "Barabanki Main Chauraha", nameHi: "बाराबंकी मुख्य चौराहा", lat: 26.9274, lng: 81.1948 },
+    { name: "Barabanki Highway Point", nameHi: "बाराबंकी हाईवे पॉइंट", lat: 26.9274, lng: 81.1948 },
+  ],
+  "UP-BAREILLY": [
+    { name: "Bareilly Bus Stand", nameHi: "बरेली बस स्टैंड", lat: 28.4582, lng: 79.4047 },
+    { name: "Bareilly Railway Station", nameHi: "बरेली रेलवे स्टेशन", lat: 28.3381, lng: 79.4103 },
+    { name: "Bareilly Main Chauraha", nameHi: "बरेली मुख्य चौराहा", lat: 28.4582, lng: 79.4047 },
+    { name: "Bareilly Highway Point", nameHi: "बरेली हाईवे पॉइंट", lat: 28.4582, lng: 79.4047 },
+  ],
+  "UP-BASTI": [
+    { name: "Basti Bus Stand", nameHi: "बस्ती बस स्टैंड", lat: 26.8154, lng: 82.7699 },
+    { name: "Basti Railway Station", nameHi: "बस्ती रेलवे स्टेशन", lat: 26.8154, lng: 82.7699 },
+    { name: "Basti Main Chauraha", nameHi: "बस्ती मुख्य चौराहा", lat: 26.8154, lng: 82.7699 },
+    { name: "Basti Highway Point", nameHi: "बस्ती हाईवे पॉइंट", lat: 26.8154, lng: 82.7699 },
+  ],
+  "UP-BHADOHI": [
+    { name: "Bhadohi Bus Stand", nameHi: "भदोही बस स्टैंड", lat: 25.3941, lng: 82.5701 },
+    { name: "Bhadohi Railway Station", nameHi: "भदोही रेलवे स्टेशन", lat: 25.395, lng: 82.5587 },
+    { name: "Bhadohi Main Chauraha", nameHi: "भदोही मुख्य चौराहा", lat: 25.3941, lng: 82.5701 },
+    { name: "Bhadohi Highway Point", nameHi: "भदोही हाईवे पॉइंट", lat: 25.3941, lng: 82.5701 },
+  ],
+  "UP-SHRAVASTI": [
+    { name: "Bhinga Bus Stand", nameHi: "श्रावस्ती बस स्टैंड", lat: 27.6634, lng: 81.8844 },
+    { name: "Bhinga Railway Station", nameHi: "श्रावस्ती रेलवे स्टेशन", lat: 27.6634, lng: 81.8844 },
+    { name: "Bhinga Main Chauraha", nameHi: "श्रावस्ती मुख्य चौराहा", lat: 27.6634, lng: 81.8844 },
+    { name: "Bhinga Highway Point", nameHi: "श्रावस्ती हाईवे पॉइंट", lat: 27.6634, lng: 81.8844 },
+  ],
+  "UP-BIJNOR": [
+    { name: "Bijnor Bus Stand", nameHi: "बिजनौर बस स्टैंड", lat: 29.3695, lng: 78.1371 },
+    { name: "Bijnor Railway Station", nameHi: "बिजनौर रेलवे स्टेशन", lat: 29.3857, lng: 78.1468 },
+    { name: "Bijnor Main Chauraha", nameHi: "बिजनौर मुख्य चौराहा", lat: 29.3695, lng: 78.1371 },
+    { name: "Bijnor Highway Point", nameHi: "बिजनौर हाईवे पॉइंट", lat: 29.3695, lng: 78.1371 },
+  ],
+  "UP-BUDAUN": [
+    { name: "Budaun Bus Stand", nameHi: "बदायूं बस स्टैंड", lat: 28.0367, lng: 79.1234 },
+    { name: "Budaun Railway Station", nameHi: "बदायूं रेलवे स्टेशन", lat: 28.0286, lng: 79.137 },
+    { name: "Budaun Main Chauraha", nameHi: "बदायूं मुख्य चौराहा", lat: 28.0367, lng: 79.1234 },
+    { name: "Budaun Highway Point", nameHi: "बदायूं हाईवे पॉइंट", lat: 28.0367, lng: 79.1234 },
+  ],
+  "UP-BULANDSHAHR": [
+    { name: "Bulandshahr Bus Stand", nameHi: "बुलंदशहर बस स्टैंड", lat: 28.4057, lng: 77.8543 },
+    { name: "Bulandshahr Railway Station", nameHi: "बुलंदशहर रेलवे स्टेशन", lat: 28.3931, lng: 77.848 },
+    { name: "Bulandshahr Main Chauraha", nameHi: "बुलंदशहर मुख्य चौराहा", lat: 28.4057, lng: 77.8543 },
+    { name: "Bulandshahr Highway Point", nameHi: "बुलंदशहर हाईवे पॉइंट", lat: 28.4057, lng: 77.8543 },
+  ],
+  "UP-CHANDAULI": [
+    { name: "Chandauli Bus Stand", nameHi: "चंदौली बस स्टैंड", lat: 25.2657, lng: 83.4065 },
+    { name: "Chandauli Railway Station", nameHi: "चंदौली रेलवे स्टेशन", lat: 25.261, lng: 83.2677 },
+    { name: "Chandauli Main Chauraha", nameHi: "चंदौली मुख्य चौराहा", lat: 25.2657, lng: 83.4065 },
+    { name: "Chandauli Highway Point", nameHi: "चंदौली हाईवे पॉइंट", lat: 25.2657, lng: 83.4065 },
+  ],
+  "UP-CHITRAKOOT": [
+    { name: "Chitrakoot Bus Stand", nameHi: "चित्रकूट बस स्टैंड", lat: 25.2136, lng: 80.8796 },
+    { name: "Chitrakoot Railway Station", nameHi: "चित्रकूट रेलवे स्टेशन", lat: 25.2158, lng: 80.9164 },
+    { name: "Chitrakoot Main Chauraha", nameHi: "चित्रकूट मुख्य चौराहा", lat: 25.2158, lng: 80.9164 },
+    { name: "Chitrakoot Highway Point", nameHi: "चित्रकूट हाईवे पॉइंट", lat: 25.2158, lng: 80.9164 },
+  ],
+  "UP-DEORIA": [
+    { name: "Deoria Bus Stand", nameHi: "देवरिया बस स्टैंड", lat: 26.6667, lng: 83.75 },
+    { name: "Deoria Railway Station", nameHi: "देवरिया रेलवे स्टेशन", lat: 26.508, lng: 83.782 },
+    { name: "Deoria Main Chauraha", nameHi: "देवरिया मुख्य चौराहा", lat: 26.6667, lng: 83.75 },
+    { name: "Deoria Highway Point", nameHi: "देवरिया हाईवे पॉइंट", lat: 26.6667, lng: 83.75 },
+  ],
+  "UP-ETAH": [
+    { name: "Etah Bus Stand", nameHi: "एटा बस स्टैंड", lat: 27.5722, lng: 78.654 },
+    { name: "Etah Railway Station", nameHi: "एटा रेलवे स्टेशन", lat: 27.5722, lng: 78.654 },
+    { name: "Etah Main Chauraha", nameHi: "एटा मुख्य चौराहा", lat: 27.5722, lng: 78.654 },
+    { name: "Etah Highway Point", nameHi: "एटा हाईवे पॉइंट", lat: 27.5722, lng: 78.654 },
+  ],
+  "UP-ETAWAH": [
+    { name: "Etawah Bus Stand", nameHi: "इटावा बस स्टैंड", lat: 26.8195, lng: 79.0601 },
+    { name: "Etawah Railway Station", nameHi: "इटावा रेलवे स्टेशन", lat: 26.7869, lng: 79.0209 },
+    { name: "Etawah Main Chauraha", nameHi: "इटावा मुख्य चौराहा", lat: 26.8195, lng: 79.0601 },
+    { name: "Etawah Highway Point", nameHi: "इटावा हाईवे पॉइंट", lat: 26.8195, lng: 79.0601 },
+  ],
+  "UP-FARRUKHABAD": [
+    { name: "Farrukhabad Bus Stand", nameHi: "फर्रुखाबाद बस स्टैंड", lat: 27.3895, lng: 79.5791 },
+    { name: "Farrukhabad Railway Station", nameHi: "फर्रुखाबाद रेलवे स्टेशन", lat: 27.3825, lng: 79.5716 },
+    { name: "Farrukhabad Main Chauraha", nameHi: "फर्रुखाबाद मुख्य चौराहा", lat: 27.3895, lng: 79.5791 },
+    { name: "Farrukhabad Highway Point", nameHi: "फर्रुखाबाद हाईवे पॉइंट", lat: 27.3895, lng: 79.5791 },
+  ],
+  "UP-FATEHPUR": [
+    { name: "Fatehpur Bus Stand", nameHi: "फतेहपुर बस स्टैंड", lat: 25.9168, lng: 80.8017 },
+    { name: "Fatehpur Railway Station", nameHi: "फतेहपुर रेलवे स्टेशन", lat: 25.9168, lng: 80.8017 },
+    { name: "Fatehpur Main Chauraha", nameHi: "फतेहपुर मुख्य चौराहा", lat: 25.9168, lng: 80.8017 },
+    { name: "Fatehpur Highway Point", nameHi: "फतेहपुर हाईवे पॉइंट", lat: 25.9168, lng: 80.8017 },
+  ],
+  "UP-FIROZABAD": [
+    { name: "Firozabad Bus Stand", nameHi: "फिरोजाबाद बस स्टैंड", lat: 27.1528, lng: 78.3991 },
+    { name: "Firozabad Railway Station", nameHi: "फिरोजाबाद रेलवे स्टेशन", lat: 27.1479, lng: 78.3864 },
+    { name: "Firozabad Main Chauraha", nameHi: "फिरोजाबाद मुख्य चौराहा", lat: 27.1528, lng: 78.3991 },
+    { name: "Firozabad Highway Point", nameHi: "फिरोजाबाद हाईवे पॉइंट", lat: 27.1528, lng: 78.3991 },
+  ],
+  "UP-AMETHI": [
+    { name: "Gauriganj Bus Stand", nameHi: "अमेठी बस स्टैंड", lat: 26.2658, lng: 81.6992 },
+    { name: "Gauriganj Railway Station", nameHi: "अमेठी रेलवे स्टेशन", lat: 26.2039, lng: 81.6863 },
+    { name: "Gauriganj Main Chauraha", nameHi: "अमेठी मुख्य चौराहा", lat: 26.2658, lng: 81.6992 },
+    { name: "Gauriganj Highway Point", nameHi: "अमेठी हाईवे पॉइंट", lat: 26.2658, lng: 81.6992 },
+  ],
+  "UP-GHAZIABAD": [
+    { name: "Ghaziabad Bus Stand", nameHi: "गाजियाबाद बस स्टैंड", lat: 28.6692, lng: 77.4158 },
+    { name: "Ghaziabad Railway Station", nameHi: "गाजियाबाद रेलवे स्टेशन", lat: 28.6726, lng: 77.4137 },
+    { name: "Ghaziabad Main Chauraha", nameHi: "गाजियाबाद मुख्य चौराहा", lat: 28.6712, lng: 77.412 },
+    { name: "Ghaziabad Highway Point", nameHi: "गाजियाबाद हाईवे पॉइंट", lat: 28.6712, lng: 77.412 },
+  ],
+  "UP-GONDA": [
+    { name: "Gonda Bus Stand", nameHi: "गोंडा बस स्टैंड", lat: 27.1335, lng: 81.962 },
+    { name: "Gonda Railway Station", nameHi: "गोंडा रेलवे स्टेशन", lat: 27.1546, lng: 81.9774 },
+    { name: "Gonda Main Chauraha", nameHi: "गोंडा मुख्य चौराहा", lat: 27.1335, lng: 81.962 },
+    { name: "Gonda Highway Point", nameHi: "गोंडा हाईवे पॉइंट", lat: 27.1335, lng: 81.962 },
+  ],
+  "UP-HAMIRPUR": [
+    { name: "Hamirpur Bus Stand", nameHi: "हमीरपुर बस स्टैंड", lat: 25.9382, lng: 80.0303 },
+    { name: "Hamirpur Railway Station", nameHi: "हमीरपुर रेलवे स्टेशन", lat: 26.0162, lng: 80.1903 },
+    { name: "Hamirpur Main Chauraha", nameHi: "हमीरपुर मुख्य चौराहा", lat: 25.9382, lng: 80.0303 },
+    { name: "Hamirpur Highway Point", nameHi: "हमीरपुर हाईवे पॉइंट", lat: 25.9382, lng: 80.0303 },
+  ],
+  "UP-HAPUR": [
+    { name: "Hapur Bus Stand", nameHi: "हापुड़ बस स्टैंड", lat: 28.7395, lng: 77.8352 },
+    { name: "Hapur Railway Station", nameHi: "हापुड़ रेलवे स्टेशन", lat: 28.7395, lng: 77.779 },
+    { name: "Hapur Main Chauraha", nameHi: "हापुड़ मुख्य चौराहा", lat: 28.7395, lng: 77.8352 },
+    { name: "Hapur Highway Point", nameHi: "हापुड़ हाईवे पॉइंट", lat: 28.7395, lng: 77.8352 },
+  ],
+  "UP-HARDOI": [
+    { name: "Hardoi Bus Stand", nameHi: "हरदोई बस स्टैंड", lat: 27.3966, lng: 80.1253 },
+    { name: "Hardoi Railway Station", nameHi: "हरदोई रेलवे स्टेशन", lat: 27.4001, lng: 80.1475 },
+    { name: "Hardoi Main Chauraha", nameHi: "हरदोई मुख्य चौराहा", lat: 27.3966, lng: 80.1253 },
+    { name: "Hardoi Highway Point", nameHi: "हरदोई हाईवे पॉइंट", lat: 27.3966, lng: 80.1253 },
+  ],
+  "UP-HATHRAS": [
+    { name: "Hathras Bus Stand", nameHi: "हाथरस बस स्टैंड", lat: 27.5976, lng: 78.0545 },
+    { name: "Hathras Railway Station", nameHi: "हाथरस रेलवे स्टेशन", lat: 27.6246, lng: 78.1373 },
+    { name: "Hathras Main Chauraha", nameHi: "हाथरस मुख्य चौराहा", lat: 27.5976, lng: 78.0545 },
+    { name: "Hathras Highway Point", nameHi: "हाथरस हाईवे पॉइंट", lat: 27.5976, lng: 78.0545 },
+  ],
+  "UP-JAUNPUR": [
+    { name: "Jaunpur Bus Stand", nameHi: "जौनपुर बस स्टैंड", lat: 25.7472, lng: 82.689 },
+    { name: "Jaunpur Railway Station", nameHi: "जौनपुर रेलवे स्टेशन", lat: 25.7613, lng: 82.6994 },
+    { name: "Jaunpur Main Chauraha", nameHi: "जौनपुर मुख्य चौराहा", lat: 25.7472, lng: 82.689 },
+    { name: "Jaunpur Highway Point", nameHi: "जौनपुर हाईवे पॉइंट", lat: 25.7472, lng: 82.689 },
+  ],
+  "UP-JHANSI": [
+    { name: "Jhansi Bus Stand", nameHi: "झांसी बस स्टैंड", lat: 25.4459, lng: 78.5896 },
+    { name: "Jhansi Railway Station", nameHi: "झांसी रेलवे स्टेशन", lat: 25.444, lng: 78.5534 },
+    { name: "Jhansi Main Chauraha", nameHi: "झांसी मुख्य चौराहा", lat: 25.4502, lng: 78.58 },
+    { name: "Jhansi Highway Point", nameHi: "झांसी हाईवे पॉइंट", lat: 25.4502, lng: 78.58 },
+  ],
+  "UP-KANNAUJ": [
+    { name: "Kannauj Bus Stand", nameHi: "कन्नौज बस स्टैंड", lat: 27.0281, lng: 79.9249 },
+    { name: "Kannauj Railway Station", nameHi: "कन्नौज रेलवे स्टेशन", lat: 27.0281, lng: 79.9249 },
+    { name: "Kannauj Main Chauraha", nameHi: "कन्नौज मुख्य चौराहा", lat: 27.0281, lng: 79.9249 },
+    { name: "Kannauj Highway Point", nameHi: "कन्नौज हाईवे पॉइंट", lat: 27.0281, lng: 79.9249 },
+  ],
+  "UP-KANPUR-NAGAR": [
+    { name: "Kanpur Bus Stand", nameHi: "कानपुर नगर बस स्टैंड", lat: 26.4609, lng: 80.3218 },
+    { name: "Kanpur Railway Station", nameHi: "कानपुर नगर रेलवे स्टेशन", lat: 26.4539, lng: 80.3512 },
+    { name: "Kanpur Main Chauraha", nameHi: "कानपुर नगर मुख्य चौराहा", lat: 26.4609, lng: 80.3218 },
+    { name: "Kanpur Highway Point", nameHi: "कानपुर नगर हाईवे पॉइंट", lat: 26.4609, lng: 80.3218 },
+  ],
+  "UP-KASGANJ": [
+    { name: "Kasganj Bus Stand", nameHi: "कासगंज बस स्टैंड", lat: 27.8842, lng: 78.6339 },
+    { name: "Kasganj Railway Station", nameHi: "कासगंज रेलवे स्टेशन", lat: 27.802, lng: 78.6461 },
+    { name: "Kasganj Main Chauraha", nameHi: "कासगंज मुख्य चौराहा", lat: 27.8842, lng: 78.6339 },
+    { name: "Kasganj Highway Point", nameHi: "कासगंज हाईवे पॉइंट", lat: 27.8842, lng: 78.6339 },
+  ],
+  "UP-SANT-KABIR-NAGAR": [
+    { name: "Khalilabad Bus Stand", nameHi: "संत कबीर नगर बस स्टैंड", lat: 26.7751, lng: 83.0542 },
+    { name: "Khalilabad Railway Station", nameHi: "संत कबीर नगर रेलवे स्टेशन", lat: 26.7751, lng: 83.0542 },
+    { name: "Khalilabad Main Chauraha", nameHi: "संत कबीर नगर मुख्य चौराहा", lat: 26.7751, lng: 83.0542 },
+    { name: "Khalilabad Highway Point", nameHi: "संत कबीर नगर हाईवे पॉइंट", lat: 26.7751, lng: 83.0542 },
+  ],
+  "UP-LAKHIMPUR-KHERI": [
+    { name: "Lakhimpur Bus Stand", nameHi: "लखीमपुर खीरी बस स्टैंड", lat: 27.9851, lng: 80.7538 },
+    { name: "Lakhimpur Railway Station", nameHi: "लखीमपुर खीरी रेलवे स्टेशन", lat: 27.9471, lng: 80.7773 },
+    { name: "Lakhimpur Main Chauraha", nameHi: "लखीमपुर खीरी मुख्य चौराहा", lat: 27.9851, lng: 80.7538 },
+    { name: "Lakhimpur Highway Point", nameHi: "लखीमपुर खीरी हाईवे पॉइंट", lat: 27.9851, lng: 80.7538 },
+  ],
+  "UP-LALITPUR": [
+    { name: "Lalitpur Bus Stand", nameHi: "ललितपुर बस स्टैंड", lat: 24.6976, lng: 78.4151 },
+    { name: "Lalitpur Railway Station", nameHi: "ललितपुर रेलवे स्टेशन", lat: 24.6879, lng: 78.3957 },
+    { name: "Lalitpur Main Chauraha", nameHi: "ललितपुर मुख्य चौराहा", lat: 24.6936, lng: 78.4179 },
+    { name: "Lalitpur Highway Point", nameHi: "ललितपुर हाईवे पॉइंट", lat: 24.6936, lng: 78.4179 },
+  ],
+  "UP-MAHARAJGANJ": [
+    { name: "Maharajganj Bus Stand", nameHi: "महाराजगंज बस स्टैंड", lat: 27.1445, lng: 83.5623 },
+    { name: "Maharajganj Railway Station", nameHi: "महाराजगंज रेलवे स्टेशन", lat: 27.1445, lng: 83.5623 },
+    { name: "Maharajganj Main Chauraha", nameHi: "महाराजगंज मुख्य चौराहा", lat: 27.1445, lng: 83.5623 },
+    { name: "Maharajganj Highway Point", nameHi: "महाराजगंज हाईवे पॉइंट", lat: 27.1445, lng: 83.5623 },
+  ],
+  "UP-MAHOBA": [
+    { name: "Mahoba Bus Stand", nameHi: "महोबा बस स्टैंड", lat: 25.2887, lng: 79.8792 },
+    { name: "Mahoba Railway Station", nameHi: "महोबा रेलवे स्टेशन", lat: 25.3064, lng: 79.8503 },
+    { name: "Mahoba Main Chauraha", nameHi: "महोबा मुख्य चौराहा", lat: 25.2887, lng: 79.8792 },
+    { name: "Mahoba Highway Point", nameHi: "महोबा हाईवे पॉइंट", lat: 25.2887, lng: 79.8792 },
+  ],
+  "UP-MAINPURI": [
+    { name: "Mainpuri Bus Stand", nameHi: "मैनपुरी बस स्टैंड", lat: 27.2271, lng: 79.0272 },
+    { name: "Mainpuri Railway Station", nameHi: "मैनपुरी रेलवे स्टेशन", lat: 27.2167, lng: 79.0337 },
+    { name: "Mainpuri Main Chauraha", nameHi: "मैनपुरी मुख्य चौराहा", lat: 27.2271, lng: 79.0272 },
+    { name: "Mainpuri Highway Point", nameHi: "मैनपुरी हाईवे पॉइंट", lat: 27.2271, lng: 79.0272 },
+  ],
+  "UP-KAUSHAMBI": [
+    { name: "Manjhanpur Bus Stand", nameHi: "कौशांबी बस स्टैंड", lat: 25.3998, lng: 81.3319 },
+    { name: "Manjhanpur Railway Station", nameHi: "कौशांबी रेलवे स्टेशन", lat: 25.3998, lng: 81.3319 },
+    { name: "Manjhanpur Main Chauraha", nameHi: "कौशांबी मुख्य चौराहा", lat: 25.3998, lng: 81.3319 },
+    { name: "Manjhanpur Highway Point", nameHi: "कौशांबी हाईवे पॉइंट", lat: 25.3998, lng: 81.3319 },
+  ],
+  "UP-MATHURA": [
+    { name: "Mathura Bus Stand", nameHi: "मथुरा बस स्टैंड", lat: 27.4956, lng: 77.6856 },
+    { name: "Mathura Railway Station", nameHi: "मथुरा रेलवे स्टेशन", lat: 27.4801, lng: 77.6738 },
+    { name: "Mathura Main Chauraha", nameHi: "मथुरा मुख्य चौराहा", lat: 27.4956, lng: 77.6856 },
+    { name: "Mathura Highway Point", nameHi: "मथुरा हाईवे पॉइंट", lat: 27.4956, lng: 77.6856 },
+  ],
+  "UP-MEERUT": [
+    { name: "Meerut Bus Stand", nameHi: "मेरठ बस स्टैंड", lat: 28.9963, lng: 77.7062 },
+    { name: "Meerut Railway Station", nameHi: "मेरठ रेलवे स्टेशन", lat: 29.0163, lng: 77.6871 },
+    { name: "Meerut Main Chauraha", nameHi: "मेरठ मुख्य चौराहा", lat: 28.9963, lng: 77.7062 },
+    { name: "Meerut Highway Point", nameHi: "मेरठ हाईवे पॉइंट", lat: 28.9963, lng: 77.7062 },
+  ],
+  "UP-MIRZAPUR": [
+    { name: "Mirzapur Bus Stand", nameHi: "मिर्जापुर बस स्टैंड", lat: 25.1359, lng: 82.5732 },
+    { name: "Mirzapur Railway Station", nameHi: "मिर्जापुर रेलवे स्टेशन", lat: 25.135, lng: 82.5684 },
+    { name: "Mirzapur Main Chauraha", nameHi: "मिर्जापुर मुख्य चौराहा", lat: 25.1016, lng: 82.6258 },
+    { name: "Mirzapur Highway Point", nameHi: "मिर्जापुर हाईवे पॉइंट", lat: 25.1016, lng: 82.6258 },
+  ],
+  "UP-MORADABAD": [
+    { name: "Moradabad Bus Stand", nameHi: "मुरादाबाद बस स्टैंड", lat: 28.8335, lng: 78.7733 },
+    { name: "Moradabad Railway Station", nameHi: "मुरादाबाद रेलवे स्टेशन", lat: 28.8314, lng: 78.7654 },
+    { name: "Moradabad Main Chauraha", nameHi: "मुरादाबाद मुख्य चौराहा", lat: 28.8335, lng: 78.7733 },
+    { name: "Moradabad Highway Point", nameHi: "मुरादाबाद हाईवे पॉइंट", lat: 28.8335, lng: 78.7733 },
+  ],
+  "UP-MUZAFFARNAGAR": [
+    { name: "Muzaffarnagar Bus Stand", nameHi: "मुजफ्फरनगर बस स्टैंड", lat: 29.4662, lng: 77.6962 },
+    { name: "Muzaffarnagar Railway Station", nameHi: "मुजफ्फरनगर रेलवे स्टेशन", lat: 29.47, lng: 77.7082 },
+    { name: "Muzaffarnagar Main Chauraha", nameHi: "मुजफ्फरनगर मुख्य चौराहा", lat: 29.4662, lng: 77.6962 },
+    { name: "Muzaffarnagar Highway Point", nameHi: "मुजफ्फरनगर हाईवे पॉइंट", lat: 29.4662, lng: 77.6962 },
+  ],
+  "UP-SIDDHARTHNAGAR": [
+    { name: "Naugarh Bus Stand", nameHi: "सिद्धार्थनगर बस स्टैंड", lat: 27.2748, lng: 83.0885 },
+    { name: "Naugarh Railway Station", nameHi: "सिद्धार्थनगर रेलवे स्टेशन", lat: 27.2748, lng: 83.0885 },
+    { name: "Naugarh Main Chauraha", nameHi: "सिद्धार्थनगर मुख्य चौराहा", lat: 27.2748, lng: 83.0885 },
+    { name: "Naugarh Highway Point", nameHi: "सिद्धार्थनगर हाईवे पॉइंट", lat: 27.2748, lng: 83.0885 },
+  ],
+  "UP-GAUTAM-BUDDHA-NAGAR": [
+    { name: "Noida Bus Stand", nameHi: "गौतम बुद्ध नगर बस स्टैंड", lat: 28.5706, lng: 77.3272 },
+    { name: "Noida Railway Station", nameHi: "गौतम बुद्ध नगर रेलवे स्टेशन", lat: 28.6283, lng: 77.375 },
+    { name: "Noida Main Chauraha", nameHi: "गौतम बुद्ध नगर मुख्य चौराहा", lat: 28.5706, lng: 77.3272 },
+    { name: "Noida Highway Point", nameHi: "गौतम बुद्ध नगर हाईवे पॉइंट", lat: 28.5706, lng: 77.3272 },
+  ],
+  "UP-JALAUN": [
+    { name: "Orai Bus Stand", nameHi: "जालौन बस स्टैंड", lat: 25.936, lng: 79.4243 },
+    { name: "Orai Railway Station", nameHi: "जालौन रेलवे स्टेशन", lat: 25.9828, lng: 79.4598 },
+    { name: "Orai Main Chauraha", nameHi: "जालौन मुख्य चौराहा", lat: 25.936, lng: 79.4243 },
+    { name: "Orai Highway Point", nameHi: "जालौन हाईवे पॉइंट", lat: 25.936, lng: 79.4243 },
+  ],
+  "UP-KUSHINAGAR": [
+    { name: "Padrauna Bus Stand", nameHi: "कुशीनगर बस स्टैंड", lat: 26.8976, lng: 83.9827 },
+    { name: "Padrauna Railway Station", nameHi: "कुशीनगर रेलवे स्टेशन", lat: 26.8976, lng: 83.9827 },
+    { name: "Padrauna Main Chauraha", nameHi: "कुशीनगर मुख्य चौराहा", lat: 26.8976, lng: 83.9827 },
+    { name: "Padrauna Highway Point", nameHi: "कुशीनगर हाईवे पॉइंट", lat: 26.8976, lng: 83.9827 },
+  ],
+  "UP-PILIBHIT": [
+    { name: "Pilibhit Bus Stand", nameHi: "पीलीभीत बस स्टैंड", lat: 28.6295, lng: 79.8054 },
+    { name: "Pilibhit Railway Station", nameHi: "पीलीभीत रेलवे स्टेशन", lat: 28.6157, lng: 79.8124 },
+    { name: "Pilibhit Main Chauraha", nameHi: "पीलीभीत मुख्य चौराहा", lat: 28.6295, lng: 79.8054 },
+    { name: "Pilibhit Highway Point", nameHi: "पीलीभीत हाईवे पॉइंट", lat: 28.6295, lng: 79.8054 },
+  ],
+  "UP-PRATAPGARH": [
+    { name: "Pratapgarh Bus Stand", nameHi: "प्रतापगढ़ बस स्टैंड", lat: 25.8974, lng: 81.9374 },
+    { name: "Pratapgarh Railway Station", nameHi: "प्रतापगढ़ रेलवे स्टेशन", lat: 25.9116, lng: 82.0008 },
+    { name: "Pratapgarh Main Chauraha", nameHi: "प्रतापगढ़ मुख्य चौराहा", lat: 25.8974, lng: 81.9374 },
+    { name: "Pratapgarh Highway Point", nameHi: "प्रतापगढ़ हाईवे पॉइंट", lat: 25.8974, lng: 81.9374 },
+  ],
+  "UP-PRAYAGRAJ": [
+    { name: "Prayagraj Bus Stand", nameHi: "प्रयागराज बस स्टैंड", lat: 25.4381, lng: 81.8338 },
+    { name: "Prayagraj Railway Station", nameHi: "प्रयागराज रेलवे स्टेशन", lat: 25.4454, lng: 81.826 },
+    { name: "Prayagraj Main Chauraha", nameHi: "प्रयागराज मुख्य चौराहा", lat: 25.4381, lng: 81.8338 },
+    { name: "Prayagraj Highway Point", nameHi: "प्रयागराज हाईवे पॉइंट", lat: 25.4381, lng: 81.8338 },
+  ],
+  "UP-RAEBARELI": [
+    { name: "Raebareli Bus Stand", nameHi: "रायबरेली बस स्टैंड", lat: 26.226, lng: 81.2343 },
+    { name: "Raebareli Railway Station", nameHi: "रायबरेली रेलवे स्टेशन", lat: 26.2535, lng: 81.1754 },
+    { name: "Raebareli Main Chauraha", nameHi: "रायबरेली मुख्य चौराहा", lat: 26.2535, lng: 81.1754 },
+    { name: "Raebareli Highway Point", nameHi: "रायबरेली हाईवे पॉइंट", lat: 26.2535, lng: 81.1754 },
+  ],
+  "UP-RAMPUR": [
+    { name: "Rampur Bus Stand", nameHi: "रामपुर बस स्टैंड", lat: 28.8014, lng: 79.0284 },
+    { name: "Rampur Railway Station", nameHi: "रामपुर रेलवे स्टेशन", lat: 28.7785, lng: 79.0232 },
+    { name: "Rampur Main Chauraha", nameHi: "रामपुर मुख्य चौराहा", lat: 28.8014, lng: 79.0284 },
+    { name: "Rampur Highway Point", nameHi: "रामपुर हाईवे पॉइंट", lat: 28.8014, lng: 79.0284 },
+  ],
+  "UP-SONBHADRA": [
+    { name: "Robertsganj Bus Stand", nameHi: "सोनभद्र बस स्टैंड", lat: 24.6266, lng: 83.2403 },
+    { name: "Robertsganj Railway Station", nameHi: "सोनभद्र रेलवे स्टेशन", lat: 24.6832, lng: 83.0781 },
+    { name: "Robertsganj Main Chauraha", nameHi: "सोनभद्र मुख्य चौराहा", lat: 24.6266, lng: 83.2403 },
+    { name: "Robertsganj Highway Point", nameHi: "सोनभद्र हाईवे पॉइंट", lat: 24.6266, lng: 83.2403 },
+  ],
+  "UP-SAHARANPUR": [
+    { name: "Saharanpur Bus Stand", nameHi: "सहारनपुर बस स्टैंड", lat: 29.9637, lng: 77.5427 },
+    { name: "Saharanpur Railway Station", nameHi: "सहारनपुर रेलवे स्टेशन", lat: 29.9615, lng: 77.5412 },
+    { name: "Saharanpur Main Chauraha", nameHi: "सहारनपुर मुख्य चौराहा", lat: 29.9637, lng: 77.5427 },
+    { name: "Saharanpur Highway Point", nameHi: "सहारनपुर हाईवे पॉइंट", lat: 29.9637, lng: 77.5427 },
+  ],
+  "UP-SAMBHAL": [
+    { name: "Sambhal Bus Stand", nameHi: "संभल बस स्टैंड", lat: 28.5852, lng: 78.5709 },
+    { name: "Sambhal Railway Station", nameHi: "संभल रेलवे स्टेशन", lat: 28.5972, lng: 78.5685 },
+    { name: "Sambhal Main Chauraha", nameHi: "संभल मुख्य चौराहा", lat: 28.5852, lng: 78.5709 },
+    { name: "Sambhal Highway Point", nameHi: "संभल हाईवे पॉइंट", lat: 28.5852, lng: 78.5709 },
+  ],
+  "UP-SHAHJAHANPUR": [
+    { name: "Shahjahanpur Bus Stand", nameHi: "शाहजहांपुर बस स्टैंड", lat: 27.8934, lng: 79.9049 },
+    { name: "Shahjahanpur Railway Station", nameHi: "शाहजहांपुर रेलवे स्टेशन", lat: 27.8934, lng: 79.9049 },
+    { name: "Shahjahanpur Main Chauraha", nameHi: "शाहजहांपुर मुख्य चौराहा", lat: 27.8934, lng: 79.9049 },
+    { name: "Shahjahanpur Highway Point", nameHi: "शाहजहांपुर हाईवे पॉइंट", lat: 27.8934, lng: 79.9049 },
+  ],
+  "UP-SHAMLI": [
+    { name: "Shamli Bus Stand", nameHi: "शामली बस स्टैंड", lat: 29.4483, lng: 77.3088 },
+    { name: "Shamli Railway Station", nameHi: "शामली रेलवे स्टेशन", lat: 29.4449, lng: 77.3167 },
+    { name: "Shamli Main Chauraha", nameHi: "शामली मुख्य चौराहा", lat: 29.4483, lng: 77.3088 },
+    { name: "Shamli Highway Point", nameHi: "शामली हाईवे पॉइंट", lat: 29.4483, lng: 77.3088 },
+  ],
+  "UP-SITAPUR": [
+    { name: "Sitapur Bus Stand", nameHi: "सीतापुर बस स्टैंड", lat: 27.5616, lng: 80.684 },
+    { name: "Sitapur Railway Station", nameHi: "सीतापुर रेलवे स्टेशन", lat: 27.5574, lng: 80.6994 },
+    { name: "Sitapur Main Chauraha", nameHi: "सीतापुर मुख्य चौराहा", lat: 27.5616, lng: 80.684 },
+    { name: "Sitapur Highway Point", nameHi: "सीतापुर हाईवे पॉइंट", lat: 27.5616, lng: 80.684 },
+  ],
+  "UP-SULTANPUR": [
+    { name: "Sultanpur Bus Stand", nameHi: "सुल्तानपुर बस स्टैंड", lat: 26.2589, lng: 82.0717 },
+    { name: "Sultanpur Railway Station", nameHi: "सुल्तानपुर रेलवे स्टेशन", lat: 26.2652, lng: 82.067 },
+    { name: "Sultanpur Main Chauraha", nameHi: "सुल्तानपुर मुख्य चौराहा", lat: 26.2589, lng: 82.0717 },
+    { name: "Sultanpur Highway Point", nameHi: "सुल्तानपुर हाईवे पॉइंट", lat: 26.2589, lng: 82.0717 },
+  ],
+  "UP-UNNAO": [
+    { name: "Unnao Bus Stand", nameHi: "उन्नाव बस स्टैंड", lat: 26.5436, lng: 80.4871 },
+    { name: "Unnao Railway Station", nameHi: "उन्नाव रेलवे स्टेशन", lat: 26.5492, lng: 80.4874 },
+    { name: "Unnao Main Chauraha", nameHi: "उन्नाव मुख्य चौराहा", lat: 26.5436, lng: 80.4871 },
+    { name: "Unnao Highway Point", nameHi: "उन्नाव हाईवे पॉइंट", lat: 26.5436, lng: 80.4871 },
+  ],
+};
+
+export function districtPointsFor(cityId) {
+  return DISTRICT_POINTS[cityId] || [];
+}
+
+// Nearest ENABLED boarding point (with its city and approx km) for a
+// non-enabled place — suggestions resolve to a real pickup point,
+// not just a city name.
+export function nearestEnabledPoint(place) {
+  if (!place) return null;
+  let best = null;
+  for (const c of CITY_MASTER_LIST) {
+    if (!c.enabledInFromTo) continue;
+    for (const point of boardingPointsFor(c.id)) {
+      const coord = BOARDING_POINT_COORDS[c.id]?.[point] || [c.lat, c.lng];
+      const km = distanceKm([place.lat, place.lng], coord);
+      if (km !== null && (!best || km < best.km)) best = { city: c, point, km };
+    }
+  }
+  return best;
 }
