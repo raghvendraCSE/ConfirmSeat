@@ -5486,21 +5486,21 @@ const downloadTicketPdf = async () => {
             </div>
 
             {/* TRIP SEARCH CARD */}
-            <motion.div id="search-card" initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }} className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 -mt-10 sm:-mt-14 relative z-20 shadow-xl shadow-slate-900/10">
+            <motion.div id="search-card" initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }} className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 -mt-10 sm:-mt-14 relative z-20 shadow-2xl shadow-slate-900/15 ring-1 ring-slate-900/5">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-bold text-brand-navy flex items-center">
+                <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-brand-navy flex items-center">
                   <i className="fa-solid fa-magnifying-glass text-brand-teal mr-2"></i>
                   {t("search.title")}
                 </h2>
-                <span className="text-xs bg-teal-50 text-brand-teal font-semibold px-2.5 py-1 rounded-full border border-teal-200">
+                <span className="text-xs bg-emerald-50 text-emerald-700 font-bold px-3 py-1.5 rounded-full border border-emerald-200 flex items-center gap-1.5">
                   {t("search.realTime")}
                 </span>
               </div>
 
               {/* MakeMyTrip-style segmented search bar */}
-              <div className="relative grid grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1fr] border border-slate-300 rounded-2xl">
+              <div className="relative grid grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1fr] border border-slate-200 rounded-2xl bg-slate-50/60 shadow-inner overflow-visible">
                 <div className="relative px-4 py-3 border-b lg:border-b-0 border-r border-slate-200 hover:bg-slate-50 rounded-tl-2xl lg:rounded-bl-2xl">
-                  <label className="block text-xs text-slate-500">{t("search.from")}</label>
+                  <label className="block text-[11px] font-bold uppercase tracking-widest text-slate-400"><i className="fa-solid fa-location-dot text-[#008CFF] mr-1"></i>{t("search.from")}</label>
                   <select
                     value={searchQuery.fromStopId}
                     onChange={(e) => setSearchQuery((prev) => ({ ...prev, fromStopId: e.target.value }))}
@@ -5516,12 +5516,12 @@ const downloadTicketPdf = async () => {
                   type="button"
                   aria-label={L("Swap from and to")}
                   onClick={() => setSearchQuery((prev) => ({ ...prev, fromStopId: prev.toStopId, toStopId: prev.fromStopId }))}
-                  className="absolute z-10 left-1/2 lg:left-[27%] top-[52px] lg:top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white border border-slate-300 shadow text-brand-teal hover:rotate-180 transition-transform duration-300"
+                  className="absolute z-10 left-1/2 lg:left-[27%] top-[52px] lg:top-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-[#008CFF] border-4 border-white shadow-lg shadow-blue-500/40 text-white hover:rotate-180 hover:scale-110 transition-all duration-300"
                 >
                   <i className="fa-solid fa-arrow-right-arrow-left text-sm"></i>
                 </button>
                 <div className="relative px-4 py-3 lg:pl-8 border-b lg:border-b-0 lg:border-r border-slate-200 hover:bg-slate-50 rounded-tr-2xl lg:rounded-tr-none">
-                  <label className="block text-xs text-slate-500">{t("search.to")}</label>
+                  <label className="block text-[11px] font-bold uppercase tracking-widest text-slate-400"><i className="fa-solid fa-flag-checkered text-emerald-500 mr-1"></i>{t("search.to")}</label>
                   <select
                     value={searchQuery.toStopId}
                     onChange={(e) => setSearchQuery((prev) => ({ ...prev, toStopId: e.target.value }))}
@@ -5588,7 +5588,7 @@ const downloadTicketPdf = async () => {
                   whileHover={{ scale: 1.03 }}
                   whileTap={{ scale: 0.97 }}
                   transition={{ type: "spring", stiffness: 400, damping: 20 }}
-                  className="btn-glow btn-sheen text-white font-bold text-base px-14 py-3 rounded-full shadow-lg shadow-blue-500/40"
+                  className="btn-glow btn-sheen text-white font-extrabold tracking-wide text-base px-16 py-3.5 rounded-full shadow-xl shadow-blue-500/40 bg-gradient-to-r from-[#008CFF] to-[#0066CC]"
                 >
                   {t("search.title").split(" ")[0]} <i className="fa-solid fa-arrow-right ml-1"></i>
                 </motion.button>
