@@ -15,7 +15,8 @@
 //   failed-precondition (service not configured) | not-found (no RC record) |
 //   unavailable (both providers down — retry later)
 
-import { auth } from "./firebase.js";
+import { auth, functions } from "./firebase.js";
+import { httpsCallable } from "firebase/functions";
 
 const RC_WORKER_URL = import.meta.env.VITE_RC_WORKER_URL || "";
 
@@ -37,6 +38,20 @@ const STATUS_TO_CODE = {
 };
 
 export async function verifyVehicleRc(vehicleId, rcNumber) {
+  // Firebase Blaze (14 Dec 2026): callable Cloud Function first.
+  try {
+    const fn = httpsCallable(functions, "verifyVehicleRc");
+    const res = await fn({ vehicleId, rcNumber });
+    return res.data;
+  } catch (e) {
+    const code = String(e?.code || "").replace("functions/", "");
+    if (["invalid-argument", "unauthenticated", "not-found"].includes(code)) {
+      const error = new Error(e.message || code);
+      error.code = code;
+      throw error;
+    }
+    // fall through to the Cloudflare Worker if configured
+  }
   if (!RC_WORKER_URL) {
     const error = new Error("RC verification is not configured yet.");
     error.code = "failed-precondition";

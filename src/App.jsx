@@ -35,6 +35,7 @@ import {
   subscribeTripRatings,
 } from "./lib/cloudData.js";
 import { getOperatorStaff, getOperatorExpenses, addOperatorStaff, addOperatorExpense } from "./lib/operatorRecords.js";
+import { uploadOperatorDoc } from "./lib/storageUpload.js";
 import {
   saveOperatorUpiId,
   subscribeOperatorStatus,
@@ -830,25 +831,39 @@ function App() {
   // QR boarding scanner modal (operator manifest).
   const [showBoardingScanner, setShowBoardingScanner] = useState(false);
   const [publicOperator, setPublicOperator] = useState(null);
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [operatorStaffList, setOperatorStaffList] = useState([]);
   useEffect(() => { if (currentUser?.id) getOperatorStaff(currentUser.id).then(setOperatorStaffList).catch(() => {}); }, [currentUser?.id]);
-  const operatorTools = [
-                      [L("Add staff"), async () => { const name = window.prompt(L("Staff name")); if (!name) return; const phone = window.prompt(L("Staff phone")) || ""; const role = window.prompt(L("Role (Manager / Conductor / Driver)"), "Conductor") || "Staff"; try { await addOperatorStaff(currentUser.id, { name, phone, role }); showToast(L("Staff added: {0}", name), "success"); } catch { showToast(L("Could not save staff."), "error"); } }],
-                      [L("View staff"), async () => { const list = await getOperatorStaff(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.name} · ${x.role} · ${x.phone}`).join("\n") : L("No staff added yet.")); }],
-                      [L("Add expense"), async () => { const label = window.prompt(L("Expense (Diesel / Toll / Driver)")); if (!label) return; const amount = Number(window.prompt(L("Amount (₹)")) || 0); if (!amount) return; try { await addOperatorExpense(currentUser.id, { label, amount, date: new Date().toISOString().slice(0,10) }); showToast(L("Expense saved: {0} ₹{1}", label, amount), "success"); } catch { showToast(L("Could not save expense."), "error"); } }],
-                      [L("View expenses"), async () => { const list = await getOperatorExpenses(currentUser.id).catch(() => []); window.alert(list.length ? list.map((x) => `${x.date} · ${x.label} · ₹${x.amount}`).join("\n") : L("No expenses yet.")); }],
-                      [L("Coupon"), async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert(L("No scheduled trips.")); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date} (${L("Waitlist")}: ${t.waitlistCount || 0})`).join("\n") + "\n\n" + L("Enter trip number")); const trip = mine[Number(pick) - 1]; if (!trip) return; const code = window.prompt(L("Coupon code"), trip.couponCode || "REGULAR50"); if (code === null) return; const off = window.prompt(L("Discount amount (₹)"), String(trip.couponDiscount || 50)); if (off === null) return; try { await updateDoc(doc(db, "trips", trip.id), { couponCode: code.toUpperCase(), couponDiscount: Number(off) || 0 }); showToast(L("Coupon saved."), "success"); } catch { showToast(L("Could not save coupon."), "error"); } }],
-                      [L("Payout statement"), async () => { const mine = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED"); const expenses = await getOperatorExpenses(currentUser.id).catch(() => []); const totalExp = expenses.reduce((a, x) => a + x.amount, 0); const earned = mine.reduce((a, b) => a + (Number(b.advancePaid) || 0) + (b.operatorReportedCollected || b.cashCollected ? Number(b.balanceDue) || 0 : 0), 0); const rows = [[L("Payout statement")],[L("Operator"), currentUser?.businessName || currentUser?.fullName || ""],[L("Date"), new Date().toISOString().slice(0,10)],[""],[L("Booking"),L("Advance"),L("Balance"),L("Collected")], ...mine.map((b) => [b.id, b.advancePaid || 0, b.balanceDue || 0, b.operatorReportedCollected || b.cashCollected ? L("Yes") : L("No")]), [""],[L("Total earnings"), earned],[L("Total expenses"), totalExp],[L("Net"), earned - totalExp]]; const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payout-statement.csv"; a.click(); URL.revokeObjectURL(a.href); }],
-                      [L("Message passengers"), async () => { const mine = trips.filter((t) => t.operatorId === currentUser?.id && t.status === "SCHEDULED"); if (!mine.length) { window.alert(L("No scheduled trips.")); return; } const pick = window.prompt(mine.map((t, i) => `${i + 1}. ${t.id} ${t.originId} → ${t.destinationId} ${t.date}`).join("\n") + "\n\n" + L("Enter trip number")); const trip = mine[Number(pick) - 1]; if (!trip) return; const msg = window.prompt(L("Message for all passengers on this trip"), trip.operatorMessage || ""); if (msg === null) return; try { await updateDoc(doc(db, "trips", trip.id), { operatorMessage: msg }); showToast(L("Message sent to passengers."), "success"); } catch { showToast(L("Could not send message."), "error"); } }],
-                      [L("Earnings & Manifest"), () => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); }],
-                    ];
-  const [vehiclesOpen, setVehiclesOpen] = useState(false);
+  const [vehiclesOpen] = useState(true);
   const [addTripOpen, setAddTripOpen] = useState(false);
   const [activationOpen, setActivationOpen] = useState(false);
   const [manifestOpen, setManifestOpen] = useState(false);
+  const [collectionOpen] = useState(true);
+  const [collectionRange, setCollectionRange] = useState("TODAY");
+  const [collectionFrom, setCollectionFrom] = useState("");
+  const [collectionTo, setCollectionTo] = useState("");
+  const [collectionExpenses, setCollectionExpenses] = useState([]);
+  const [expenseLabel, setExpenseLabel] = useState("");
+  const [vehicleFiles, setVehicleFiles] = useState({ rc: null, permit: null, fitness: null, insurance: null });
+  const [driverOcrStatus, setDriverOcrStatus] = useState("");
+  const [driverApplications, setDriverApplications] = useState([]);
+  const [driverFiles, setDriverFiles] = useState({ dlFront: null, dlBack: null, photo: null });
+  const [driverForm, setDriverForm] = useState({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", experience: "" });
+  const [expenseAmount, setExpenseAmount] = useState("");
+  useEffect(() => {
+    if ((currentView === "COLLECTION" || currentView === "VEHICLES") && currentUser?.id) {
+      getOperatorExpenses(currentUser.id).then(setCollectionExpenses).catch(() => setCollectionExpenses([]));
+      getOperatorStaff(currentUser.id).then(setOperatorStaffList).catch(() => {});
+    }
+  }, [currentView, currentUser?.id]);
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const unsub = onSnapshot(collection(db, "driverApplications"), (snap) => {
+      setDriverApplications(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    }, () => setDriverApplications([]));
+    return unsub;
+  }, [currentUser?.id]);
   const [openTripPassengers, setOpenTripPassengers] = useState(null);
-  const [manifestFilter, setManifestFilter] = useState("ALL");
+  const [manifestFilter, setManifestFilter] = useState("BOOKED");
   const [openPastManifestTrips, setOpenPastManifestTrips] = useState([]);
   const [myTripsOpen, setMyTripsOpen] = useState(false);
   const [pastTripsOpen, setPastTripsOpen] = useState(false);
@@ -4360,6 +4375,47 @@ const downloadTicketPdf = async () => {
   // RC verification for the vehicle form: runs the verifyVehicleRc
   // Cloudflare Worker (API Sathi primary, Way2API fallback). Optional — a
   // failed or unavailable check never blocks vehicle submission.
+  // Licence OCR auto-fill (14 Dec 2026): reads the licence front photo in
+  // the browser with Tesseract.js (loaded on demand) and fills driver
+  // fields. Operator can correct anything it misreads.
+  const handleLicenceOcr = async (file) => {
+    if (!file) return;
+    setDriverOcrStatus("reading");
+    try {
+      if (!window.Tesseract) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+          script.onload = resolve;
+          script.onerror = reject;
+          document.head.appendChild(script);
+        });
+      }
+      const { data } = await window.Tesseract.recognize(file, "eng");
+      const text = String(data?.text || "");
+      const upper = text.toUpperCase().replace(/[^A-Z0-9/\-\s]/g, " ");
+      const dlMatch = upper.replace(/\s/g, "").match(/[A-Z]{2}\d{2}(19|20)\d{2}\d{7}/);
+      const dates = [...text.matchAll(/(\d{2})[-/](\d{2})[-/](\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`);
+      const dob = dates.find((d) => Number(d.slice(0, 4)) < new Date().getFullYear() - 16) || "";
+      const validUpto = dates.filter((d) => d > new Date().toISOString().slice(0, 10)).sort().pop() || "";
+      const nameMatch = text.match(/Name[:\s]+([A-Za-z ]{3,40})/i);
+      setDriverForm((prev) => ({
+        ...prev,
+        licenceNo: dlMatch ? dlMatch[0] : prev.licenceNo,
+        dlName: nameMatch ? nameMatch[1].trim().toUpperCase() : prev.dlName,
+        name: prev.name || (nameMatch ? nameMatch[1].trim() : prev.name),
+        dob: dob || prev.dob,
+        dlValidUpto: validUpto || prev.dlValidUpto,
+        dlRto: dlMatch ? dlMatch[0].slice(0, 4) : prev.dlRto,
+      }));
+      setDriverOcrStatus("done");
+      showToast(L("Driver details auto-filled from licence photo. Please check once."), "success");
+    } catch {
+      setDriverOcrStatus("error");
+      showToast(L("Could not read the licence photo. Please fill the fields manually."), "error");
+    }
+  };
+
   const handleVerifyRc = async () => {
     if (!isValidReg(vehicleForm.regNo)) {
       setRcVerify({ status: "error", result: null, error: "invalid" });
@@ -4372,6 +4428,23 @@ const downloadTicketPdf = async () => {
         vehicleForm.regNo,
       );
       setRcVerify({ status: "done", result, error: null });
+      // Auto-fill the vehicle form from the RC record (14 Dec 2026).
+      const af = result.autofill || {};
+      const toDateInput = (v) => {
+        const m = String(v || "").match(/(\d{4})-(\d{2})-(\d{2})/) || String(v || "").match(/(\d{2})[-/](\d{2})[-/](\d{4})/);
+        if (!m) return "";
+        return m[1].length === 4 ? `${m[1]}-${m[2]}-${m[3]}` : `${m[3]}-${m[2]}-${m[1]}`;
+      };
+      setVehicleForm((prev) => ({
+        ...prev,
+        model: af.model || prev.model,
+        rcOwner: af.rcOwner || prev.rcOwner,
+        permitNo: af.permitNo || prev.permitNo,
+        fitnessValidUpto: toDateInput(af.fitnessValidUpto) || prev.fitnessValidUpto,
+        insuranceValidUpto: toDateInput(af.insuranceValidUpto) || prev.insuranceValidUpto,
+        year: (String(af.registrationDate || "").match(/(19|20)\d{2}/) || [])[0] || prev.year,
+      }));
+      if (Object.values(af).some(Boolean)) showToast(L("Vehicle details auto-filled from RC. Please check once."), "success");
     } catch (error) {
       setRcVerify({
         status: "error",
@@ -4694,23 +4767,20 @@ const downloadTicketPdf = async () => {
               </button>
             )}
             {isOperatorAccount && (
-              <span className="relative">
-                <button
-                  onClick={() => setToolsOpen((v) => !v)}
-                  className="nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors"
-                >
-                  <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> {L("Tools ▾")}
-                </button>
-                {toolsOpen && (
-                  <span className="absolute left-0 top-full mt-2 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 z-50 flex flex-col text-left">
-                    {operatorTools.map(([label, action]) => (
-                      <button key={label} type="button" onClick={() => { setToolsOpen(false); action(); }} className="text-left px-3 py-2 rounded-lg hover:bg-[#EAF4FF] hover:text-[#008CFF] text-sm font-semibold text-slate-700">
-                        {label}
-                      </button>
-                    ))}
-                  </span>
-                )}
-              </span>
+              <button
+                onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("COLLECTION"); }}
+                className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "COLLECTION" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              >
+                <i className="fa-solid fa-indian-rupee-sign mr-1.5"></i> {L("Collection")}
+              </button>
+            )}
+            {isOperatorAccount && (
+              <button
+                onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("VEHICLES"); }}
+                className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "VEHICLES" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              >
+                <i className="fa-solid fa-van-shuttle mr-1.5"></i> {L("Add Vehicle")}
+              </button>
             )}
             <button
               onClick={() => setCurrentView("SOS")}
@@ -4904,16 +4974,12 @@ const downloadTicketPdf = async () => {
               <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("OPERATOR_DASH"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "OPERATOR_DASH" ? "text-[#008CFF]" : ""}`}>
                 <i className="fa-solid fa-gauge mr-1.5"></i> {L("Dashboard")}
               </button>
-              <div className="border-b border-slate-100">
-                <button type="button" onClick={() => setToolsOpen((v) => !v)} className="w-full text-left py-3 hover:text-[#008CFF]" aria-expanded={toolsOpen}>
-                  <i className="fa-solid fa-screwdriver-wrench mr-1.5"></i> {L("Tools")} {toolsOpen ? "▴" : "▾"}
-                </button>
-                {toolsOpen && operatorTools.map(([label, action]) => (
-                  <button key={label} type="button" onClick={() => { setToolsOpen(false); setMobileMenuOpen(false); action(); }} className="block w-full text-left py-2 pl-5 hover:text-[#008CFF]">
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("COLLECTION"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "COLLECTION" ? "text-[#008CFF]" : ""}`}>
+                <i className="fa-solid fa-indian-rupee-sign mr-1.5"></i> {L("Collection")}
+              </button>
+              <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("VEHICLES"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "VEHICLES" ? "text-[#008CFF]" : ""}`}>
+                <i className="fa-solid fa-van-shuttle mr-1.5"></i> {L("Add Vehicle")}
+              </button>
               <button onClick={() => { setCurrentView("SOS"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 font-bold ${currentView === "SOS" ? "text-rose-600" : "text-rose-500"}`}>
                 <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
               </button>
@@ -8395,7 +8461,7 @@ const downloadTicketPdf = async () => {
                 VIEW 6: DRIVER / OPERATOR DASHBOARD
             ========================================================================== */}
         {currentUser?.role === "OPERATOR" &&
-          (currentView === "OPERATOR_DASH" || currentRole === "OPERATOR") && (
+          (currentView === "OPERATOR_DASH" || (currentRole === "OPERATOR" && currentView !== "COLLECTION" && currentView !== "VEHICLES")) && (
             <div className="space-y-6">
               {/* Operator Activation — ₹49 recharge for 24h visibility */}
               {(() => {
@@ -8729,9 +8795,9 @@ const downloadTicketPdf = async () => {
                 </div>
               </div>
 
-              {/* Multiple-vehicle registration: each submission enters the admin review queue. */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer" onClick={(e) => { e.stopPropagation(); setVehiclesOpen((v) => !v); }}>
+              {/* My Vehicles row: opens the Add Vehicle page (14 Dec 2026). */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer" onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("VEHICLES"); }}>
                   <div>
                     <h3 className="text-lg font-bold text-brand-navy">
                       <i className="fa-solid fa-van-shuttle text-brand-teal mr-2"></i>
@@ -8743,535 +8809,21 @@ const downloadTicketPdf = async () => {
                   </div>
                   <button
                     type="button"
-                    onClick={(e) => { e.stopPropagation(); setVehiclesOpen((v) => !v); }}
+                    onClick={(e) => { e.stopPropagation(); setCurrentRole("OPERATOR"); setCurrentView("VEHICLES"); }}
                     className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm"
-                    aria-expanded={vehiclesOpen}
                   >
                     <i className="fa-solid fa-van-shuttle mr-1.5"></i>
-                    {L("My Vehicles")} {vehiclesOpen ? "▴" : "▾"}
+                    {L("Add Vehicle")} ▾
                   </button>
                 </div>
-                {vehiclesOpen && (<>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {vehicles
-                    .filter((v) => v.operatorId === currentUser?.id)
-                    .map((v) => (
-                      <div
-                        key={v.id}
-                        className="rounded-xl border border-slate-200 p-3"
-                      >
-                        <div className="font-bold text-sm text-slate-800">
-                          {v.regNo}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {v.model || v.category} ·{" "}
-                          {v.approvedCapacity || v.capacity} {L("seats")}
-                        </div>
-                        <span
-                          className={
-                            "inline-block mt-2 rounded-full px-2 py-1 text-xs font-bold " +
-                            (v.status === "APPROVED"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : v.status === "REJECTED"
-                                ? "bg-rose-100 text-rose-800"
-                                : "bg-amber-100 text-amber-800")
-                          }
-                        >
-                          {v.status || "PENDING"}
-                        </span>
-                        {(() => {
-                          const badge = rcVerificationBadge(v);
-                          return (
-                            <span
-                              className={
-                                "inline-block mt-2 ml-2 rounded-full px-2 py-1 text-xs font-bold " +
-                                badge.cls
-                              }
-                            >
-                              {badge.label}
-                            </span>
-                          );
-                        })()}
-                      </div>
-                    ))}
-                  {vehicles.filter((v) => v.operatorId === currentUser?.id)
-                    .length === 0 && (
-                    <p className="text-sm text-slate-500">
-                      {L("No vehicles are linked to this operator account yet.")}
-                    </p>
-                  )}
-                </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const regNo = formatReg(vehicleForm.regNo);
-                    const year = Number(vehicleForm.year),
-                      capacity = Number(vehicleForm.capacity);
-                    if (!isValidReg(vehicleForm.regNo)) {
-                      showToast(
-                        L("Enter a valid registration number, for example UP 32 CZ 8920."),
-                        "error",
-                      );
-                      return;
-                    }
-                    if (
-                      vehicles.some(
-                        (v) => normalizeReg(v.regNo) === normalizeReg(regNo),
-                      )
-                    ) {
-                      showToast(
-                        L("This registration number is already listed."),
-                        "error",
-                      );
-                      return;
-                    }
-                    if (
-                      !vehicleForm.model.trim() ||
-                      !vehicleForm.rcOwner.trim() ||
-                      !vehicleForm.permitNo.trim()
-                    ) {
-                      showToast(
-                        L("Complete the vehicle model, RC owner and permit number."),
-                        "error",
-                      );
-                      return;
-                    }
-                    if (
-                      !(year >= 2000 && year <= new Date().getFullYear() + 1) ||
-                      !(
-                        Number.isInteger(capacity) &&
-                        capacity >= 4 &&
-                        capacity <= 7
-                      )
-                    ) {
-                      showToast(
-                        L("Check the manufacture year and seating capacity."),
-                        "error",
-                      );
-                      return;
-                    }
-                    if (
-                      ![
-                        vehicleForm.permitValidUpto,
-                        vehicleForm.fitnessValidUpto,
-                        vehicleForm.insuranceValidUpto,
-                      ].every(isFutureDate)
-                    ) {
-                      showToast(
-                        L("Permit, fitness and insurance validity dates must be in the future."),
-                        "error",
-                      );
-                      return;
-                    }
-                    const item = {
-                      id: pendingVehId,
-                      operatorId: currentUser.id,
-                      operatorName:
-                        currentUser.businessName ||
-                        currentUser.operatorName ||
-                        currentUser.fullName,
-                      regNo,
-                      category: vehicleForm.category,
-                      model: vehicleForm.model.trim(),
-                      // Colour is optional — it shows on the passenger
-                      // driver & car card so they spot the right car.
-                      ...(vehicleForm.colour.trim()
-                        ? { colour: vehicleForm.colour.trim() }
-                        : {}),
-                      year,
-                      approvedCapacity: capacity,
-                      capacity,
-                      layoutType:
-                        (
-                          OP_VEHICLE_TYPES.find(
-                            (x) => x.label === vehicleForm.category,
-                          ) || {}
-                        ).layout || "car4",
-                      rcOwner: vehicleForm.rcOwner.trim(),
-                      permitNo: vehicleForm.permitNo.trim(),
-                      permitValidUpto: vehicleForm.permitValidUpto,
-                      fitnessValidUpto: vehicleForm.fitnessValidUpto,
-                      insuranceValidUpto: vehicleForm.insuranceValidUpto,
-                      documents: {
-                        rc: "PENDING_REVIEW",
-                        fitness: "PENDING_REVIEW",
-                        permit: "PENDING_REVIEW",
-                        insurance: "PENDING_REVIEW",
-                      },
-                      ...(vehicleForm.comfortTags.length
-                        ? { comfortTags: vehicleForm.comfortTags }
-                        : {}),
-                      status: "PENDING",
-                      rating: 0,
-                      submittedAt: new Date().toISOString(),
-                    };
-                    setVehicles((prev) => [...prev, item]);
-                    setAuditLogs((prev) => [
-                      {
-                        id: "LOG-" + Date.now(),
-                        time: new Date().toLocaleTimeString(),
-                        role: "OPERATOR",
-                        message:
-                          "Submitted additional vehicle " +
-                          regNo +
-                          " for admin review.",
-                      },
-                      ...prev,
-                    ]);
-                    setVehicleForm({
-                      regNo: "",
-                      category: "Sedan (4 seats)",
-                      model: "",
-                      colour: "",
-                      year: String(new Date().getFullYear()),
-                      capacity: "4",
-                      rcOwner: "",
-                      permitNo: "",
-                      permitValidUpto: "",
-                      fitnessValidUpto: "",
-                      insuranceValidUpto: "",
-                      comfortTags: [],
-                    });
-                    showToast(
-                      L("Vehicle submitted for admin review. It cannot publish trips until approved."),
-                      "success",
-                    );
-                    // If the RC was verified in this form, copy the cached
-                    // result onto the new vehicle document (the Worker
-                    // reuses its 7-day KV cache — no second API charge).
-                    // Unlike the old Cloud Function the Worker cannot write
-                    // to Firestore, so the app writes the verification onto
-                    // the document itself. The document is written by the
-                    // cloud sync effect just after this submit, so the call
-                    // is delayed slightly. Best-effort: a failure here only
-                    // means the admin list shows "Not verified" until
-                    // someone verifies again.
-                    if (
-                      rcVerify.status === "done" &&
-                      rcVerify.result &&
-                      normalizeReg(rcVerify.result.rcNumber) ===
-                        normalizeReg(regNo)
-                    ) {
-                      const verifiedVehId = pendingVehId;
-                      const verifiedRegNo = regNo;
-                      const verifiedResult = rcVerify.result;
-                      window.setTimeout(() => {
-                        verifyVehicleRc(verifiedVehId, verifiedRegNo)
-                          .then((fresh) => {
-                            const src = fresh || verifiedResult;
-                            return updateDoc(
-                              doc(db, "vehicles", verifiedVehId),
-                              {
-                                rcVerification: {
-                                  provider: src.provider,
-                                  isCommercial: src.isCommercial === true,
-                                  commercialConfidence: "inferred",
-                                  vehicleClass: String(src.vehicleClass || ""),
-                                  rcStatus: String(src.rcStatus || ""),
-                                  rcNumber: String(src.rcNumber || ""),
-                                  verifiedAt: String(src.verifiedAt || ""),
-                                },
-                              },
-                            );
-                          })
-                          .catch(() => {});
-                      }, 3000);
-                    }
-                    setPendingVehId(
-                      "VEH-" + Date.now().toString().slice(-8),
-                    );
-                    setRcVerify({ status: "idle", result: null, error: null });
-                  }}
-                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 border-t border-slate-100 pt-4"
-                >
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Registration number")}
-                    <input
-                      required
-                      value={vehicleForm.regNo}
-                      onChange={(e) => {
-                        setVehicleForm((p) => ({
-                          ...p,
-                          regNo: e.target.value.toUpperCase(),
-                        }));
-                        // A changed number invalidates the previous check.
-                        setRcVerify((prev) =>
-                          prev.status === "idle"
-                            ? prev
-                            : { status: "idle", result: null, error: null },
-                        );
-                      }}
-                      placeholder={L("UP 32 CZ 8920")}
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  {/* RC verification (optional): checks the number against
-                      VAHAN via the Cloudflare Worker — API Sathi first,
-                      Way2API as fallback. Never blocks submission. */}
-                  <div className="sm:col-span-2 lg:col-span-3">
-                    <button
-                      type="button"
-                      onClick={handleVerifyRc}
-                      disabled={rcVerify.status === "checking"}
-                      className="rounded-xl bg-white border border-brand-teal text-brand-teal hover:bg-teal-50 font-bold px-4 py-2 text-sm disabled:opacity-50"
-                    >
-                      <i className="fa-solid fa-shield-halved mr-2"></i>
-                      {rcVerify.status === "checking"
-                        ? t("rcVerify.checking")
-                        : t("rcVerify.title")}
-                    </button>
-                    {rcVerify.status === "done" && rcVerify.result && (
-                      <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={
-                              "inline-block rounded-full px-2 py-1 text-xs font-bold " +
-                              (rcVerify.result.isCommercial
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-amber-100 text-amber-800")
-                            }
-                          >
-                            {rcVerify.result.isCommercial
-                              ? t("rcVerify.commercial")
-                              : t("rcVerify.personal")}
-                          </span>
-                          <span>
-                            {t("rcVerify.vehicleClass")}:{" "}
-                            <strong>
-                              {rcVerify.result.vehicleClass || "—"}
-                            </strong>
-                          </span>
-                          <span>
-                            {t("rcVerify.rcStatus")}:{" "}
-                            <strong>{rcVerify.result.rcStatus || "—"}</strong>
-                          </span>
-                        </div>
-                        <div className="text-slate-500">
-                          {t("rcVerify.checkedBy")}:{" "}
-                          {rcVerify.result.provider === "apisathi"
-                            ? L("API Sathi")
-                            : L("Way2API")}
-                          {" · "}
-                          {t("rcVerify.verifiedOn")}:{" "}
-                          {rcVerify.result.verifiedAt
-                            ? new Date(
-                                rcVerify.result.verifiedAt,
-                              ).toLocaleString(language === "HI" ? "hi-IN" : "en-IN")
-                            : "—"}
-                        </div>
-                        <div className="text-slate-500">
-                          {t("rcVerify.inferredNote")}
-                        </div>
-                      </div>
-                    )}
-                    {rcVerify.status === "error" && (
-                      <p className="mt-2 text-xs text-slate-600">
-                        {rcVerify.error === "invalid"
-                          ? t("rcVerify.invalid")
-                          : rcVerify.error === "failed-precondition"
-                            ? t("rcVerify.notConfigured")
-                            : rcVerify.error === "not-found"
-                              ? t("rcVerify.notFound")
-                              : t("rcVerify.unavailable")}
-                      </p>
-                    )}
-                  </div>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Vehicle type")}
-                    <select
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                      value={vehicleForm.category}
-                      onChange={(e) => {
-                        const type = OP_VEHICLE_TYPES.find(
-                          (x) => x.label === e.target.value,
-                        );
-                        setVehicleForm((p) => ({
-                          ...p,
-                          category: e.target.value,
-                          capacity: type ? String(type.seats) : p.capacity,
-                        }));
-                      }}
-                    >
-                      {OP_VEHICLE_TYPES.map((v) => (
-                        <option key={v.label} value={v.label}>{L(v.label)}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="text-xs font-bold text-slate-600 sm:col-span-2 lg:col-span-3">
-                    {L("Comfort tags")}
-                    <div className="flex flex-wrap gap-2 mt-1.5">
-                      {["AC", "Boot space", "CNG", "Music", "No smoking"].map(
-                        (tag) => {
-                          const active = vehicleForm.comfortTags.includes(tag);
-                          return (
-                            <button
-                              key={tag}
-                              type="button"
-                              onClick={() =>
-                                setVehicleForm((p) => ({
-                                  ...p,
-                                  comfortTags: active
-                                    ? p.comfortTags.filter((x) => x !== tag)
-                                    : [...p.comfortTags, tag],
-                                }))
-                              }
-                              className={`px-3 py-1.5 rounded-full border text-xs font-bold ${active ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF]"}`}
-                            >
-                              {L(tag)}
-                            </button>
-                          );
-                        },
-                      )}
-                    </div>
-                  </div>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Make / model")}
-                    <input
-                      required
-                      value={vehicleForm.model}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({ ...p, model: e.target.value }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Colour (optional — shown on the passenger driver card)")}
-                    <input
-                      value={vehicleForm.colour}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({ ...p, colour: e.target.value }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                      placeholder={L("e.g. White")}
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Manufacture year")}
-                    <input
-                      required
-                      type="number"
-                      min="2000"
-                      max={new Date().getFullYear() + 1}
-                      value={vehicleForm.year}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({ ...p, year: e.target.value }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Seating capacity")}
-                    <input
-                      required
-                      type="number"
-                      min="4"
-                      max="7"
-                      value={vehicleForm.capacity}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          capacity: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Registered RC owner")}
-                    <input
-                      required
-                      value={vehicleForm.rcOwner}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          rcOwner: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Permit number")}
-                    <input
-                      required
-                      value={vehicleForm.permitNo}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          permitNo: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Permit valid until")}
-                    <input
-                      required
-                      type="date"
-                      value={vehicleForm.permitValidUpto}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          permitValidUpto: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Fitness valid until")}
-                    <input
-                      required
-                      type="date"
-                      value={vehicleForm.fitnessValidUpto}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          fitnessValidUpto: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Insurance valid until")}
-                    <input
-                      required
-                      type="date"
-                      value={vehicleForm.insuranceValidUpto}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          insuranceValidUpto: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <div className="sm:col-span-2 lg:col-span-3">
-                    <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3 mb-3">
-                      {L("Note: this form records vehicle details and dates, not the actual RC/permit/fitness/insurance files. Upload securely to private storage before production.")}
-                    </p>
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-bold px-5 py-3"
-                    >
-                      <i className="fa-solid fa-plus mr-2"></i>{L("Submit additional vehicle")}
-                    </button>
-                  </div>
-                </form>
-                </>)}
               </div>
 
-              {/* Publish a trip: only vehicles approved for this operator are selectable */}
               {(() => {
                 // Only drivers whose identity is approved may be selected
                 // here. The driver identity-approval flow is still to be
                 // built; until then this list stays empty and the field is
                 // optional so trip publishing is not blocked.
-                const approvedDrivers = operatorStaffList.filter((x) => x.identityApproved === true && /driver/i.test(x.role || ""));
+                const approvedDrivers = [...operatorStaffList.filter((x) => x.identityApproved === true && /driver/i.test(x.role || "")), ...driverApplications.filter((x) => x.operatorId === currentUser?.id && x.status === "APPROVED" && x.identityApproved === true)];
                 const approvedDriverKey = (d) => String(d.id || d.phone || d.name || "");
                 const selectedApprovedDriver = approvedDrivers.find(
                   (d) => approvedDriverKey(d) === tripForm.driverId,
@@ -9915,6 +9467,20 @@ const downloadTicketPdf = async () => {
                                                   {openTripPassengers === trip.id ? L("Hide passengers") : L("View passengers")}
                                                 </button>
                                               )}
+                                              {tripPassengers.length > 0 && ["COMPLETED", "CANCELLED", "EXPIRED", "AWAITING_COMPLETION"].includes(trip.status) && (
+                                                <button type="button" className="ml-2 font-bold text-[#008CFF] hover:underline" onClick={() => {
+                                                  const rows = [["Booking", "Passenger", "Phone", "Seats", "From", "To", "Status", "Total fare", "Advance", "Balance"]];
+                                                  tripPassengers.forEach((b) => rows.push([b.id, b.passengerName || "", b.passengerPhone || "", (b.seats || []).join(" "), b.originId || "", b.destinationId || "", b.status || "", b.totalFare ?? "", b.advancePaid ?? "", b.balanceDue ?? ""]));
+                                                  const csv = rows.map((r) => r.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\n");
+                                                  const a = document.createElement("a");
+                                                  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+                                                  a.download = "passengers-" + trip.id + ".csv";
+                                                  a.click();
+                                                  URL.revokeObjectURL(a.href);
+                                                }}>
+                                                  {L("Download list")}
+                                                </button>
+                                              )}
                                               {openTripPassengers === trip.id && (
                                                 <ul className="mt-1.5 space-y-1 bg-white border border-slate-200 rounded-lg p-2">
                                                   {tripPassengers.map((b) => (
@@ -10194,7 +9760,10 @@ const downloadTicketPdf = async () => {
                 // Booking list vs Checked-in list (14 Dec 2026): a booked
                 // passenger shows in the Booking list; once the operator
                 // scans their ticket, the name moves to Checked in.
-                const displayBookings = manifestBookings.filter((b) =>
+                // Past-trip passengers live with the trip in Past Trips
+                // above; repeating them in the manifest is pointless
+                // (Giri, 14 Dec 2026). Manifest = active + upcoming only.
+                const displayBookings = manifestBookings.filter((b) => tripRank(b) < 2).filter((b) =>
                   manifestFilter === "BOOKED"
                     ? (b.status === "CONFIRMED" && !b.checkedIn) || b.status === "PENDING_VERIFICATION"
                     : manifestFilter === "CHECKED_IN"
@@ -10344,8 +9913,7 @@ const downloadTicketPdf = async () => {
                 })()}
 
                 <div className="flex flex-wrap gap-2">
-                  {[["ALL", L("All passengers"), manifestBookings.filter((b) => b.status === "CONFIRMED").length],
-                    ["BOOKED", L("Booking list"), manifestBookings.filter((b) => (b.status === "CONFIRMED" && !b.checkedIn) || b.status === "PENDING_VERIFICATION").length],
+                  {[                    ["BOOKED", L("Booking list"), manifestBookings.filter((b) => (b.status === "CONFIRMED" && !b.checkedIn) || b.status === "PENDING_VERIFICATION").length],
                     ["CHECKED_IN", L("Checked in"), manifestBookings.filter((b) => b.status === "CONFIRMED" && b.checkedIn).length],
                   ].map(([key, label, count]) => (
                     <button
@@ -10573,7 +10141,7 @@ const downloadTicketPdf = async () => {
                           <tr className={`bg-brand-navy text-white ${past ? "cursor-pointer" : ""}`} onClick={past ? () => togglePastTrip(bkg) : undefined}>
                             <td colSpan={9} className="py-2.5 px-3 font-bold">
                               {h.statusLabel}: {h.tr ? `${h.tr.originId} → ${h.tr.destinationId} · ${h.tr.date} · ${h.tr.departureTime}${h.tr.regNo ? ` · ${h.tr.regNo}` : ""}` : bkg.tripId}
-                              <span className="font-semibold text-blue-200"> · {L("{0} passenger(s) on this trip", h.count)}</span>
+                              <span className="font-semibold text-blue-200"> · {L("{0} passenger(s) on this trip", h.count)}{past && !isPastTripOpen(bkg) ? L(" — click to view") : ""}{past ? (isPastTripOpen(bkg) ? " ▴" : " ▾") : ""}</span>
                             </td>
                           </tr>
                         ); })()}
@@ -10721,8 +10289,932 @@ const downloadTicketPdf = async () => {
               </div>
                 );
               })()}
+
             </div>
           )}
+
+        {/* Collection page: opened from the top toolbar, shows only
+            collection information (14 Dec 2026). */}
+        {currentUser?.role === "OPERATOR" && currentView === "COLLECTION" && (
+          <div className="space-y-6">
+              {/* Collection page (14 Dec 2026): money view for the
+                  operator — collected vs pending, cash/UPI/online split,
+                  trip-wise hisab, pending passengers, CSV download. */}
+              {(() => {
+                const myBookings = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CONFIRMED");
+                const days = collectionRange === "TODAY" ? 1 : collectionRange === "WEEK" ? 7 : collectionRange === "MONTH" ? 30 : 100000;
+                const inRange = myBookings.filter((b) => {
+                  const t = Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0;
+                  if (collectionFrom || collectionTo) {
+                    const day = String(b.bookingTime || "").slice(0, 10);
+                    return (!collectionFrom || day >= collectionFrom) && (!collectionTo || day <= collectionTo);
+                  }
+                  return Date.now() - t <= days * 86400000;
+                });
+                const expensesInRange = collectionExpenses.filter((x) => {
+                  if (collectionFrom || collectionTo) return (!collectionFrom || x.date >= collectionFrom) && (!collectionTo || x.date <= collectionTo);
+                  const t = Date.parse(x.date || "") || 0;
+                  return Date.now() - t <= days * 86400000;
+                });
+                const totalExpenses = expensesInRange.reduce((a, x) => a + (Number(x.amount) || 0), 0);
+                const refundList = bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CANCELLED" && (Number(b.refundAmount) || 0) > 0);
+                const groupSum = (keyFn) => {
+                  const map = {};
+                  inRange.forEach((b) => { const k = keyFn(b); map[k] = (map[k] || 0) + collectedOf(b); });
+                  return Object.entries(map).sort((a, b) => b[1] - a[1]);
+                };
+                const occupancyTrips = trips.filter((tr) => tr.operatorId === currentUser?.id && inRange.some((b) => b.tripId === tr.id));
+                const seatsBooked = inRange.reduce((a, b) => a + (b.seats || []).length, 0);
+                const seatsTotal = occupancyTrips.reduce((a, tr) => a + (vehicles.find((v) => v.id === tr.vehicleId)?.approvedCapacity || 0), 0);
+                const collectedOf = (b) => (b.paymentMode !== "CASH" || b.cashCollected || b.operatorReportedCollected ? Number(b.advancePaid) || 0 : 0) + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0);
+                const pendingOf = (b) => b.operatorReportedCollected ? 0 : b.paymentMode === "CASH" && !b.cashCollected ? (Number(b.totalFare) || 0) : Number(b.balanceDue) || 0;
+                const sumBy = (mode) => inRange.filter((b) => b.paymentMode === mode).reduce((a, b) => a + collectedOf(b), 0);
+                const totalCollected = inRange.reduce((a, b) => a + collectedOf(b), 0);
+                const totalPending = inRange.reduce((a, b) => a + pendingOf(b), 0);
+                const pendingList = inRange.filter((b) => pendingOf(b) > 0);
+                const tripIds = [...new Set(inRange.map((b) => b.tripId))];
+                return (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4 overflow-hidden">
+                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer" >
+                      <div>
+                        <h3 className="text-lg font-bold text-brand-navy">{L("Collection")}</h3>
+                        <p className="text-xs text-slate-500">{L("Collected, pending, cash / UPI / online — trip-wise collection with download.")}</p>
+                      </div>
+                      <button type="button" aria-expanded={collectionOpen} className="self-start sm:self-center bg-[#008CFF] hover:bg-[#0070D1] text-white text-sm font-bold px-4 py-2.5 rounded-full shadow-sm">
+                        {L("Collection")}
+                      </button>
+                    </div>
+                    {(
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap gap-2">
+                          {[["TODAY", L("Today")], ["WEEK", L("This week")], ["MONTH", L("This month")], ["ALL", L("All time")]].map(([key, label]) => (
+                            <button key={key} type="button" onClick={() => setCollectionRange(key)} className={`px-3.5 py-1.5 rounded-full text-xs font-bold border ${collectionRange === key ? "bg-brand-navy text-white border-brand-navy" : "bg-white text-slate-600 border-slate-300"}`}>{label}</button>
+                          ))}
+                          <span className="flex items-center gap-1 text-xs font-bold text-slate-600">
+                            <input type="date" value={collectionFrom} onChange={(e) => setCollectionFrom(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1" />
+                            {L("to")}
+                            <input type="date" value={collectionTo} onChange={(e) => setCollectionTo(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1" />
+                            {(collectionFrom || collectionTo) && <button type="button" className="text-[#008CFF] font-bold" onClick={() => { setCollectionFrom(""); setCollectionTo(""); }}>{L("Clear")}</button>}
+                          </span>
+                          <button type="button" className="ml-auto px-3.5 py-1.5 rounded-full text-xs font-bold border border-slate-300 bg-white text-slate-700" onClick={() => {
+                            const rows = [["Booking", "Passenger", "Phone", "Trip", "Mode", "Total fare", "Collected", "Pending"]];
+                            inRange.forEach((b) => rows.push([b.id, b.passengerName || "", b.passengerPhone || "", b.tripId, b.paymentMode || "", b.totalFare ?? "", collectedOf(b), pendingOf(b)]));
+                            const csv = rows.map((r) => r.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\n");
+                            const a = document.createElement("a");
+                            a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+                            a.download = "collection.csv"; a.click(); URL.revokeObjectURL(a.href);
+                          }}>{L("Download report")}</button>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-center">
+                          {[[L("Collected"), totalCollected], [L("Pending"), totalPending], [L("Cash collected"), sumBy("CASH")], [L("UPI collected"), sumBy("UPI_MANUAL")], [L("Online collected"), sumBy("RAZORPAY")], [L("Bookings"), inRange.length]].map(([label, val]) => (
+                            <div key={label} className="bg-slate-50 border border-slate-200 rounded-xl py-3">
+                              <div className="text-base font-extrabold text-brand-navy">{label === L("Bookings") ? val : "₹" + val}</div>
+                              <div className="text-[11px] font-bold text-slate-500">{label}</div>
+                            </div>
+                          ))}
+                        </div>
+                        <div>
+                          <div className="text-sm font-extrabold text-brand-navy mb-2">{L("Trip-wise collection")}</div>
+                          {tripIds.length === 0 ? <p className="text-xs text-slate-500">{L("No bookings in this period.")}</p> : (
+                            <div className="space-y-1.5">
+                              {tripIds.map((tid) => {
+                                const list = inRange.filter((b) => b.tripId === tid);
+                                const tr = trips.find((x) => x.id === tid);
+                                return (
+                                  <div key={tid} className="flex flex-wrap gap-x-3 gap-y-1 text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                                    <span className="font-bold text-slate-800">{tr ? `${tr.originId} → ${tr.destinationId} · ${tr.date}` : tid}</span>
+                                    <span>{L("Passengers: {0}", list.length)}</span>
+                                    <span>{L("Collected")} ₹{list.reduce((a, b) => a + collectedOf(b), 0)}</span>
+                                    <span className="font-bold text-amber-700">{L("Pending")} ₹{list.reduce((a, b) => a + pendingOf(b), 0)}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <div className="text-sm font-extrabold text-brand-navy mb-2">{L("Pending list")}</div>
+                          {pendingList.length === 0 ? <p className="text-xs text-slate-500">{L("Nothing pending. All accounts are clear.")}</p> : (
+                            <div className="space-y-1.5">
+                              {pendingList.map((b) => (
+                                <div key={b.id} className="flex flex-wrap gap-x-3 gap-y-1 text-xs bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                                  <span className="font-bold text-slate-800">{b.passengerName}</span>
+                                  <span>{b.passengerPhone}</span>
+                                  <span>{b.originId} → {b.destinationId}</span>
+                                  <span className="font-extrabold text-amber-800">{L("Pending")} ₹{pendingOf(b)}</span>
+                                  {b.passengerPhone && <a className="font-bold text-[#008CFF]" href={"tel:" + b.passengerPhone}>{L("Call")}</a>}
+                                  {b.passengerPhone && <a className="font-bold text-emerald-700" target="_blank" rel="noreferrer" href={"https://wa.me/91" + String(b.passengerPhone).replace(/\D/g, "").slice(-10)}>{L("WhatsApp")}</a>}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div className="grid sm:grid-cols-2 gap-4">
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Expenses & net earning")}</div>
+                            <div className="text-xs">{L("Collected")} ₹{totalCollected} · {L("Expenses")} ₹{totalExpenses} · <span className="font-extrabold text-emerald-700">{L("Net")} ₹{totalCollected - totalExpenses}</span></div>
+                            {expensesInRange.slice(0, 5).map((x, i) => <div key={i} className="text-xs text-slate-600">{x.date} · {x.label} · ₹{x.amount}</div>)}
+                            <div className="flex gap-2">
+                              <input value={expenseLabel} onChange={(e) => setExpenseLabel(e.target.value)} placeholder={L("Diesel / Toll")} className="flex-1 min-w-0 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
+                              <input value={expenseAmount} onChange={(e) => setExpenseAmount(e.target.value)} placeholder="₹" type="number" className="w-24 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
+                              <button type="button" className="bg-brand-navy text-white text-xs font-bold px-3 rounded-lg" onClick={async () => {
+                                const amount = Number(expenseAmount) || 0;
+                                if (!expenseLabel || !amount) return;
+                                try {
+                                  await addOperatorExpense(currentUser.id, { label: expenseLabel, amount, date: new Date().toISOString().slice(0, 10) });
+                                  setCollectionExpenses(await getOperatorExpenses(currentUser.id).catch(() => collectionExpenses));
+                                  setExpenseLabel(""); setExpenseAmount("");
+                                  showToast(L("Expense saved."), "success");
+                                } catch { showToast(L("Could not save expense."), "error"); }
+                              }}>{L("Add")}</button>
+                            </div>
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Last 7 days collection")}</div>
+                            <div className="flex items-end gap-2 h-24">
+                              {Array.from({ length: 7 }, (_, i) => {
+                                const day = new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10);
+                                const val = myBookings.filter((b) => String(b.bookingTime || "").slice(0, 10) === day).reduce((a, b) => a + collectedOf(b), 0);
+                                const max = Math.max(1, ...Array.from({ length: 7 }, (_, j) => myBookings.filter((b) => String(b.bookingTime || "").slice(0, 10) === new Date(Date.now() - (6 - j) * 86400000).toISOString().slice(0, 10)).reduce((a, b) => a + collectedOf(b), 0)));
+                                return (
+                                  <div key={day} className="flex-1 flex flex-col items-center gap-1">
+                                    <span className="text-[10px] font-bold text-slate-600">₹{val}</span>
+                                    <div className="w-full bg-[#008CFF] rounded-t" style={{ height: Math.max(4, (val / max) * 64) + "px" }}></div>
+                                    <span className="text-[10px] text-slate-500">{day.slice(5)}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="grid sm:grid-cols-3 gap-4">
+                          {[[L("Route-wise collection"), groupSum((b) => b.originId + " → " + b.destinationId)],
+                            [L("Vehicle-wise collection"), groupSum((b) => trips.find((x) => x.id === b.tripId)?.regNo || b.tripId)],
+                            [L("Driver-wise collection"), groupSum((b) => trips.find((x) => x.id === b.tripId)?.driverName || L("Not assigned"))]].map(([title, rows]) => (
+                            <div key={title} className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+                              <div className="text-sm font-extrabold text-brand-navy">{title}</div>
+                              {rows.length === 0 ? <p className="text-xs text-slate-500">{L("No data.")}</p> : rows.map(([k, v]) => (
+                                <div key={k} className="flex justify-between text-xs"><span className="font-semibold text-slate-700">{k}</span><span className="font-extrabold">₹{v}</span></div>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="grid sm:grid-cols-2 gap-4">
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Daily cash closing")}</div>
+                            {(() => {
+                              const today = new Date().toISOString().slice(0, 10);
+                              const key = "cs-closing-" + currentUser?.id + "-" + today;
+                              const closed = (() => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } })();
+                              const todayCollected = myBookings.filter((b) => String(b.bookingTime || "").slice(0, 10) === today).reduce((a, b) => a + collectedOf(b), 0);
+                              return closed ? (
+                                <div>{L("Closed for today:")} <span className="font-extrabold">₹{closed.amount}</span> · {closed.at}</div>
+                              ) : (
+                                <div className="flex items-center gap-2">
+                                  <span>{L("Today collected")} ₹{todayCollected}</span>
+                                  <button type="button" className="bg-brand-navy text-white font-bold px-3 py-1.5 rounded-lg" onClick={() => { localStorage.setItem(key, JSON.stringify({ amount: todayCollected, at: new Date().toLocaleTimeString() })); showToast(L("Today's collection closed."), "success"); setCollectionRange("TODAY"); }}>{L("Close today")}</button>
+                                </div>
+                              );
+                            })()}
+                            <div>{L("Advance collected")} ₹{inRange.reduce((a, b) => a + (b.paymentMode !== "CASH" || b.cashCollected || b.operatorReportedCollected ? Number(b.advancePaid) || 0 : 0), 0)} · {L("Balance collected")} ₹{inRange.reduce((a, b) => a + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0), 0)}</div>
+                            <div>{L("Cancelled booking loss")} ₹{bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CANCELLED").reduce((a, b) => a + (Number(b.totalFare) || 0), 0)}</div>
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Driver cash handover")}</div>
+                            {groupSum((b) => trips.find((x) => x.id === b.tripId)?.driverName || L("Not assigned")).map(([driver, amount]) => {
+                              const key = "cs-handover-" + currentUser?.id + "-" + driver;
+                              const given = Number(localStorage.getItem(key) || 0);
+                              return (
+                                <div key={driver} className="flex flex-wrap items-center gap-2">
+                                  <span className="font-bold">{driver}</span>
+                                  <span>{L("Collected")} ₹{amount}</span>
+                                  <span>{L("Given to operator")} ₹{given}</span>
+                                  <span className="font-extrabold text-amber-700">{L("With driver")} ₹{Math.max(0, amount - given)}</span>
+                                  <button type="button" className="text-[#008CFF] font-bold" onClick={() => { const v = Number(window.prompt(L("Amount given by driver (₹)")) || 0); if (v > 0) { localStorage.setItem(key, String(given + v)); setCollectionRange(collectionRange); showToast(L("Handover saved."), "success"); } }}>{L("Record handover")}</button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
+                          <div className="text-sm font-extrabold text-brand-navy">{L("UTR pending — confirm payment")}</div>
+                          {bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "PENDING_VERIFICATION").length === 0 ? (
+                            <p className="text-slate-500">{L("No UTR pending.")}</p>
+                          ) : bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "PENDING_VERIFICATION").map((b) => (
+                            <div key={b.id} className="flex flex-wrap items-center gap-2 bg-white border border-amber-200 rounded-lg px-3 py-2">
+                              <span className="font-bold">{b.passengerName}</span><span>{b.passengerPhone}</span>
+                              <span>UTR {b.utr}</span><span className="font-extrabold">₹{b.advancePaid}</span>
+                              <button type="button" className="bg-emerald-600 text-white font-bold px-3 py-1.5 rounded-lg" onClick={() => handleDecideUpiPayment(b.id, "CONFIRM")}>{L("Confirm")}</button>
+                              <button type="button" className="bg-rose-600 text-white font-bold px-3 py-1.5 rounded-lg" onClick={() => handleDecideUpiPayment(b.id, "REJECT")}>{L("Reject")}</button>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="grid sm:grid-cols-3 gap-4 text-xs">
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Best route & day")}</div>
+                            <div>{groupSum((b) => b.originId + " → " + b.destinationId)[0] ? groupSum((b) => b.originId + " → " + b.destinationId)[0][0] + " · ₹" + groupSum((b) => b.originId + " → " + b.destinationId)[0][1] : L("No data.")}</div>
+                            <div>{L("This week vs last week:")} {(() => {
+                              const sumDays = (from, to) => myBookings.filter((b) => { const t = Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0; return Date.now() - t >= from * 86400000 && Date.now() - t < to * 86400000; }).reduce((a, b) => a + collectedOf(b), 0);
+                              const cur = sumDays(0, 7); const prev = sumDays(7, 14);
+                              return "₹" + cur + " vs ₹" + prev + (prev ? " (" + Math.round(((cur - prev) / prev) * 100) + "%)" : "");
+                            })()}</div>
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Expense categories")}</div>
+                            {Object.entries(expensesInRange.reduce((map, x) => { map[x.label] = (map[x.label] || 0) + (Number(x.amount) || 0); return map; }, {})).map(([k, v]) => (
+                              <div key={k} className="flex justify-between"><span>{k}</span><span className="font-extrabold">₹{v}</span></div>
+                            ))}
+                            <button type="button" className="text-[#008CFF] font-bold" onClick={() => window.print()}>{L("Print collection")}</button>
+                          </div>
+                        </div>
+                        <div className="grid sm:grid-cols-3 gap-4 text-xs">
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                            <div className="text-sm font-extrabold text-brand-navy mb-1">{L("Seat occupancy")}</div>
+                            {seatsBooked} / {seatsTotal} {L("seats booked")}{seatsTotal ? " (" + Math.round((seatsBooked / seatsTotal) * 100) + "%)" : ""}
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                            <div className="text-sm font-extrabold text-brand-navy mb-1">{L("Activation")}</div>
+                            ₹49 / 24 {L("hours")}{currentUser?.activeUntil ? " · " + L("Active until") + " " + new Date(currentUser.activeUntil).toLocaleString() : ""}
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
+                            <div className="text-sm font-extrabold text-brand-navy">{L("Refunds")}</div>
+                            {refundList.length === 0 ? L("No refunds.") : refundList.map((b) => <div key={b.id}>{b.passengerName} · ₹{b.refundAmount}</div>)}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+          </div>
+        )}
+
+        {/* Add Vehicle page: opened from the top toolbar, shows all
+            vehicle fields (14 Dec 2026). */}
+        {currentUser?.role === "OPERATOR" && currentView === "VEHICLES" && (
+          <div className="space-y-6">
+              {/* Multiple-vehicle registration: each submission enters the admin review queue. */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer" >
+                  <div>
+                    <h3 className="text-lg font-bold text-brand-navy">
+                      <i className="fa-solid fa-van-shuttle text-brand-teal mr-2"></i>
+                      {L("My Vehicles")}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {L("Register more than one vehicle under this operator account. Newly added vehicles remain pending until admin review.")}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    
+                    className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm"
+                    aria-expanded={vehiclesOpen}
+                  >
+                    <i className="fa-solid fa-van-shuttle mr-1.5"></i>
+                    {L("Add Vehicle")}
+                  </button>
+                </div>
+                {<>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {vehicles
+                    .filter((v) => v.operatorId === currentUser?.id)
+                    .map((v) => (
+                      <div
+                        key={v.id}
+                        className="rounded-xl border border-slate-200 p-3"
+                      >
+                        <div className="font-bold text-sm text-slate-800">
+                          {v.regNo}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {v.model || v.category} ·{" "}
+                          {v.approvedCapacity || v.capacity} {L("seats")}
+                        </div>
+                        <span
+                          className={
+                            "inline-block mt-2 rounded-full px-2 py-1 text-xs font-bold " +
+                            (v.status === "APPROVED"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : v.status === "REJECTED"
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-amber-100 text-amber-800")
+                          }
+                        >
+                          {v.status || "PENDING"}
+                        </span>
+                        {(() => {
+                          const badge = rcVerificationBadge(v);
+                          return (
+                            <span
+                              className={
+                                "inline-block mt-2 ml-2 rounded-full px-2 py-1 text-xs font-bold " +
+                                badge.cls
+                              }
+                            >
+                              {badge.label}
+                            </span>
+                          );
+                        })()}
+                      </div>
+                    ))}
+                  {vehicles.filter((v) => v.operatorId === currentUser?.id)
+                    .length === 0 && (
+                    <p className="text-sm text-slate-500">
+                      {L("No vehicles are linked to this operator account yet.")}
+                    </p>
+                  )}
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const regNo = formatReg(vehicleForm.regNo);
+                    const year = Number(vehicleForm.year),
+                      capacity = Number(vehicleForm.capacity);
+                    if (!isValidReg(vehicleForm.regNo)) {
+                      showToast(
+                        L("Enter a valid registration number, for example UP 32 CZ 8920."),
+                        "error",
+                      );
+                      return;
+                    }
+                    if (
+                      vehicles.some(
+                        (v) => normalizeReg(v.regNo) === normalizeReg(regNo),
+                      )
+                    ) {
+                      showToast(
+                        L("This registration number is already listed."),
+                        "error",
+                      );
+                      return;
+                    }
+                    if (
+                      !vehicleForm.model.trim() ||
+                      !vehicleForm.rcOwner.trim() ||
+                      !vehicleForm.permitNo.trim()
+                    ) {
+                      showToast(
+                        L("Complete the vehicle model, RC owner and permit number."),
+                        "error",
+                      );
+                      return;
+                    }
+                    if (
+                      !(year >= 2000 && year <= new Date().getFullYear() + 1) ||
+                      !(
+                        Number.isInteger(capacity) &&
+                        capacity >= 4 &&
+                        capacity <= 7
+                      )
+                    ) {
+                      showToast(
+                        L("Check the manufacture year and seating capacity."),
+                        "error",
+                      );
+                      return;
+                    }
+                    if (
+                      ![
+                        vehicleForm.permitValidUpto,
+                        vehicleForm.fitnessValidUpto,
+                        vehicleForm.insuranceValidUpto,
+                      ].every(isFutureDate)
+                    ) {
+                      showToast(
+                        L("Permit, fitness and insurance validity dates must be in the future."),
+                        "error",
+                      );
+                      return;
+                    }
+                    if (!vehicleFiles.rc) {
+                      showToast(L("RC photo is required. Permit, fitness and insurance are optional."), "error");
+                      return;
+                    }
+                    let uploadedDocs = {};
+                    try {
+                      for (const key of ["rc", "permit", "fitness", "insurance"]) {
+                        if (vehicleFiles[key]) uploadedDocs[key] = (await uploadOperatorDoc(currentUser.id, key, vehicleFiles[key])).url;
+                      }
+                    } catch {
+                      showToast(L("Document upload failed. Please try again."), "error");
+                      return;
+                    }
+                    const item = {
+                      id: pendingVehId,
+                      operatorId: currentUser.id,
+                      operatorName:
+                        currentUser.businessName ||
+                        currentUser.operatorName ||
+                        currentUser.fullName,
+                      regNo,
+                      category: vehicleForm.category,
+                      model: vehicleForm.model.trim(),
+                      // Colour is optional — it shows on the passenger
+                      // driver & car card so they spot the right car.
+                      ...(vehicleForm.colour.trim()
+                        ? { colour: vehicleForm.colour.trim() }
+                        : {}),
+                      year,
+                      approvedCapacity: capacity,
+                      capacity,
+                      layoutType:
+                        (
+                          OP_VEHICLE_TYPES.find(
+                            (x) => x.label === vehicleForm.category,
+                          ) || {}
+                        ).layout || "car4",
+                      rcOwner: vehicleForm.rcOwner.trim(),
+                      permitNo: vehicleForm.permitNo.trim(),
+                      permitValidUpto: vehicleForm.permitValidUpto,
+                      fitnessValidUpto: vehicleForm.fitnessValidUpto,
+                      insuranceValidUpto: vehicleForm.insuranceValidUpto,
+                      documents: {
+                        rc: uploadedDocs.rc || "PENDING_REVIEW",
+                        fitness: uploadedDocs.fitness || "PENDING_REVIEW",
+                        permit: uploadedDocs.permit || "PENDING_REVIEW",
+                        insurance: uploadedDocs.insurance || "PENDING_REVIEW",
+                      },
+                      ...(vehicleForm.comfortTags.length
+                        ? { comfortTags: vehicleForm.comfortTags }
+                        : {}),
+                      status: "PENDING",
+                      rating: 0,
+                      submittedAt: new Date().toISOString(),
+                    };
+                    setVehicles((prev) => [...prev, item]);
+                    setAuditLogs((prev) => [
+                      {
+                        id: "LOG-" + Date.now(),
+                        time: new Date().toLocaleTimeString(),
+                        role: "OPERATOR",
+                        message:
+                          "Submitted additional vehicle " +
+                          regNo +
+                          " for admin review.",
+                      },
+                      ...prev,
+                    ]);
+                    setVehicleForm({
+                      regNo: "",
+                      category: "Sedan (4 seats)",
+                      model: "",
+                      colour: "",
+                      year: String(new Date().getFullYear()),
+                      capacity: "4",
+                      rcOwner: "",
+                      permitNo: "",
+                      permitValidUpto: "",
+                      fitnessValidUpto: "",
+                      insuranceValidUpto: "",
+                      comfortTags: [],
+                    });
+                    showToast(
+                      L("Vehicle submitted for admin review. It cannot publish trips until approved."),
+                      "success",
+                    );
+                    // If the RC was verified in this form, copy the cached
+                    // result onto the new vehicle document (the Worker
+                    // reuses its 7-day KV cache — no second API charge).
+                    // Unlike the old Cloud Function the Worker cannot write
+                    // to Firestore, so the app writes the verification onto
+                    // the document itself. The document is written by the
+                    // cloud sync effect just after this submit, so the call
+                    // is delayed slightly. Best-effort: a failure here only
+                    // means the admin list shows "Not verified" until
+                    // someone verifies again.
+                    if (
+                      rcVerify.status === "done" &&
+                      rcVerify.result &&
+                      normalizeReg(rcVerify.result.rcNumber) ===
+                        normalizeReg(regNo)
+                    ) {
+                      const verifiedVehId = pendingVehId;
+                      const verifiedRegNo = regNo;
+                      const verifiedResult = rcVerify.result;
+                      window.setTimeout(() => {
+                        verifyVehicleRc(verifiedVehId, verifiedRegNo)
+                          .then((fresh) => {
+                            const src = fresh || verifiedResult;
+                            return updateDoc(
+                              doc(db, "vehicles", verifiedVehId),
+                              {
+                                rcVerification: {
+                                  provider: src.provider,
+                                  isCommercial: src.isCommercial === true,
+                                  commercialConfidence: "inferred",
+                                  vehicleClass: String(src.vehicleClass || ""),
+                                  rcStatus: String(src.rcStatus || ""),
+                                  rcNumber: String(src.rcNumber || ""),
+                                  verifiedAt: String(src.verifiedAt || ""),
+                                },
+                              },
+                            );
+                          })
+                          .catch(() => {});
+                      }, 3000);
+                    }
+                    setPendingVehId(
+                      "VEH-" + Date.now().toString().slice(-8),
+                    );
+                    setRcVerify({ status: "idle", result: null, error: null });
+                  }}
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 border-t border-slate-100 pt-4"
+                >
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Registration number")}
+                    <input
+                      required
+                      value={vehicleForm.regNo}
+                      onChange={(e) => {
+                        setVehicleForm((p) => ({
+                          ...p,
+                          regNo: e.target.value.toUpperCase(),
+                        }));
+                        // A changed number invalidates the previous check.
+                        setRcVerify((prev) =>
+                          prev.status === "idle"
+                            ? prev
+                            : { status: "idle", result: null, error: null },
+                        );
+                      }}
+                      placeholder={L("UP 32 CZ 8920")}
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  {/* RC verification (optional): checks the number against
+                      VAHAN via the Cloudflare Worker — API Sathi first,
+                      Way2API as fallback. Never blocks submission. */}
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <button
+                      type="button"
+                      onClick={handleVerifyRc}
+                      disabled={rcVerify.status === "checking"}
+                      className="rounded-xl bg-white border border-brand-teal text-brand-teal hover:bg-teal-50 font-bold px-4 py-2 text-sm disabled:opacity-50"
+                    >
+                      <i className="fa-solid fa-shield-halved mr-2"></i>
+                      {rcVerify.status === "checking"
+                        ? t("rcVerify.checking")
+                        : t("rcVerify.title")}
+                    </button>
+                    {rcVerify.status === "done" && rcVerify.result && (
+                      <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={
+                              "inline-block rounded-full px-2 py-1 text-xs font-bold " +
+                              (rcVerify.result.isCommercial
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-800")
+                            }
+                          >
+                            {rcVerify.result.isCommercial
+                              ? t("rcVerify.commercial")
+                              : t("rcVerify.personal")}
+                          </span>
+                          <span>
+                            {t("rcVerify.vehicleClass")}:{" "}
+                            <strong>
+                              {rcVerify.result.vehicleClass || "—"}
+                            </strong>
+                          </span>
+                          <span>
+                            {t("rcVerify.rcStatus")}:{" "}
+                            <strong>{rcVerify.result.rcStatus || "—"}</strong>
+                          </span>
+                        </div>
+                        <div className="text-slate-500">
+                          {t("rcVerify.checkedBy")}:{" "}
+                          {rcVerify.result.provider === "apisathi"
+                            ? L("API Sathi")
+                            : L("Way2API")}
+                          {" · "}
+                          {t("rcVerify.verifiedOn")}:{" "}
+                          {rcVerify.result.verifiedAt
+                            ? new Date(
+                                rcVerify.result.verifiedAt,
+                              ).toLocaleString(language === "HI" ? "hi-IN" : "en-IN")
+                            : "—"}
+                        </div>
+                        <div className="text-slate-500">
+                          {t("rcVerify.inferredNote")}
+                        </div>
+                      </div>
+                    )}
+                    {rcVerify.status === "error" && (
+                      <p className="mt-2 text-xs text-slate-600">
+                        {rcVerify.error === "invalid"
+                          ? t("rcVerify.invalid")
+                          : rcVerify.error === "failed-precondition"
+                            ? t("rcVerify.notConfigured")
+                            : rcVerify.error === "not-found"
+                              ? t("rcVerify.notFound")
+                              : t("rcVerify.unavailable")}
+                      </p>
+                    )}
+                  </div>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Vehicle type")}
+                    <select
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                      value={vehicleForm.category}
+                      onChange={(e) => {
+                        const type = OP_VEHICLE_TYPES.find(
+                          (x) => x.label === e.target.value,
+                        );
+                        setVehicleForm((p) => ({
+                          ...p,
+                          category: e.target.value,
+                          capacity: type ? String(type.seats) : p.capacity,
+                        }));
+                      }}
+                    >
+                      {OP_VEHICLE_TYPES.map((v) => (
+                        <option key={v.label} value={v.label}>{L(v.label)}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="text-xs font-bold text-slate-600 sm:col-span-2 lg:col-span-3">
+                    {L("Comfort tags")}
+                    <div className="flex flex-wrap gap-2 mt-1.5">
+                      {["AC", "Boot space", "CNG", "Music", "No smoking"].map(
+                        (tag) => {
+                          const active = vehicleForm.comfortTags.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() =>
+                                setVehicleForm((p) => ({
+                                  ...p,
+                                  comfortTags: active
+                                    ? p.comfortTags.filter((x) => x !== tag)
+                                    : [...p.comfortTags, tag],
+                                }))
+                              }
+                              className={`px-3 py-1.5 rounded-full border text-xs font-bold ${active ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF]"}`}
+                            >
+                              {L(tag)}
+                            </button>
+                          );
+                        },
+                      )}
+                    </div>
+                  </div>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Make / model")}
+                    <input
+                      required
+                      value={vehicleForm.model}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({ ...p, model: e.target.value }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Colour (optional — shown on the passenger driver card)")}
+                    <input
+                      value={vehicleForm.colour}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({ ...p, colour: e.target.value }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                      placeholder={L("e.g. White")}
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Manufacture year")}
+                    <input
+                      required
+                      type="number"
+                      min="2000"
+                      max={new Date().getFullYear() + 1}
+                      value={vehicleForm.year}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({ ...p, year: e.target.value }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Seating capacity")}
+                    <input
+                      required
+                      type="number"
+                      min="4"
+                      max="7"
+                      value={vehicleForm.capacity}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          capacity: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Registered RC owner")}
+                    <input
+                      required
+                      value={vehicleForm.rcOwner}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          rcOwner: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Permit number")}
+                    <input
+                      required
+                      value={vehicleForm.permitNo}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          permitNo: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Permit valid until")}
+                    <input
+                      required
+                      type="date"
+                      value={vehicleForm.permitValidUpto}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          permitValidUpto: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Fitness valid until")}
+                    <input
+                      required
+                      type="date"
+                      value={vehicleForm.fitnessValidUpto}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          fitnessValidUpto: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Insurance valid until")}
+                    <input
+                      required
+                      type="date"
+                      value={vehicleForm.insuranceValidUpto}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          insuranceValidUpto: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  {[["rc", L("RC photo (required) — scan or upload")], ["permit", L("Permit photo (optional)")], ["fitness", L("Fitness photo (optional)")], ["insurance", L("Insurance photo (optional)")]].map(([key, label]) => (
+                    <label key={key} className="text-xs font-bold text-slate-600">{label}
+                      <input type="file" accept="image/*,application/pdf" onChange={(e) => setVehicleFiles({ ...vehicleFiles, [key]: e.target.files?.[0] || null })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
+                      {vehicleFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{vehicleFiles[key].name}</span>}
+                    </label>
+                  ))}
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3 mb-3">
+{L("RC photo is required. Permit, fitness and insurance photos are optional.")}
+                    </p>
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-bold px-5 py-3"
+                    >
+                      <i className="fa-solid fa-plus mr-2"></i>{L("Submit additional vehicle")}
+                    </button>
+                  </div>
+                </form>
+                </>}
+              </div>
+
+              {/* Publish a trip: only vehicles approved for this operator are selectable */}
+            {/* Add Driver fields on the Add Vehicle page (14 Dec 2026). */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+              <div>
+                <h3 className="text-lg font-bold text-brand-navy">
+                  <i className="fa-solid fa-id-card text-brand-teal mr-2"></i>
+                  {L("Add Driver")}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">{L("Add your driver here. After identity approval, the driver will appear in the Approved driver list while adding a trip.")}</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <label className="text-xs font-bold text-slate-600">{L("Driver name")}
+                  <input value={driverForm.name} onChange={(e) => setDriverForm({ ...driverForm, name: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder={L("Full name")} />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Driver phone")}
+                  <input value={driverForm.phone} onChange={(e) => setDriverForm({ ...driverForm, phone: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="9876543210" />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Licence number")}
+                  <input value={driverForm.licenceNo} onChange={(e) => setDriverForm({ ...driverForm, licenceNo: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="UP32 20240001234" />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Experience (years)")}
+                  <input value={driverForm.experience} onChange={(e) => setDriverForm({ ...driverForm, experience: e.target.value })} type="number" className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="5" />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Date of birth")}
+                  <input value={driverForm.dob} onChange={(e) => setDriverForm({ ...driverForm, dob: e.target.value })} type="date" className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Name on driving licence")}
+                  <input value={driverForm.dlName} onChange={(e) => setDriverForm({ ...driverForm, dlName: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder={L("As printed on the licence")} />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Issuing RTO")}
+                  <input value={driverForm.dlRto} onChange={(e) => setDriverForm({ ...driverForm, dlRto: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="RTO Lucknow" />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Licence class")}
+                  <select value={driverForm.dlType} onChange={(e) => setDriverForm({ ...driverForm, dlType: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white">
+                    <option value="LMV-TR">LMV Transport (commercial car)</option>
+                    <option value="LMV">LMV</option>
+                  </select>
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Licence valid until")}
+                  <input value={driverForm.dlValidUpto} onChange={(e) => setDriverForm({ ...driverForm, dlValidUpto: e.target.value })} type="date" className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("PSV badge number")}
+                  <input value={driverForm.psvBadge} onChange={(e) => setDriverForm({ ...driverForm, psvBadge: e.target.value.toUpperCase() })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder={L("Public service vehicle badge")} />
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {[["dlFront", L("Licence front photo — scan or upload")], ["dlBack", L("Licence back photo — scan or upload")], ["photo", L("Driver photo — take or upload")]].map(([key, label]) => (
+                  <label key={key} className="text-xs font-bold text-slate-600">{label}
+                    <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront") handleLicenceOcr(f); }} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
+                    {driverFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{driverFiles[key].name}</span>}
+                  </label>
+                ))}
+              </div>
+              {driverOcrStatus === "reading" && <p className="text-xs font-bold text-[#008CFF]">{L("Reading licence photo…")}</p>}
+              {driverOcrStatus === "done" && <p className="text-xs font-bold text-emerald-700">{L("Licence photo read. Fields auto-filled — please check once.")}</p>}
+              <button
+                type="button"
+                className="bg-[#008CFF] hover:bg-[#0070D1] text-white text-sm font-bold px-5 py-2.5 rounded-full shadow-sm"
+                onClick={async () => {
+                  if (!driverForm.name.trim() || !driverForm.phone.trim()) { showToast(L("Driver name and phone are required."), "error"); return; }
+                  if (driverForm.dlValidUpto && driverForm.dlValidUpto < new Date().toISOString().slice(0, 10)) { showToast(L("Driving licence has expired."), "error"); return; }
+                  if (!driverFiles.dlFront || !driverFiles.dlBack || !driverFiles.photo) { showToast(L("Upload licence front photo, licence back photo and driver photo."), "error"); return; }
+                  try {
+                    const [dlFront, dlBack, driverPhoto] = await Promise.all([
+                      uploadOperatorDoc(currentUser.id, "dl-front", driverFiles.dlFront),
+                      uploadOperatorDoc(currentUser.id, "dl-back", driverFiles.dlBack),
+                      uploadOperatorDoc(currentUser.id, "driver-photo", driverFiles.photo),
+                    ]);
+                    const applicationId = "DRV-" + Date.now();
+                    await setDoc(doc(db, "driverApplications", applicationId), {
+                      operatorId: currentUser.id,
+                      operatorName: currentUser.businessName || currentUser.fullName || "",
+                      name: driverForm.name.trim(), phone: driverForm.phone.trim(), role: "Driver",
+                      licenceNo: driverForm.licenceNo.trim().toUpperCase(), dlName: driverForm.dlName.trim(),
+                      dlRto: driverForm.dlRto.trim(), dlType: driverForm.dlType, dlValidUpto: driverForm.dlValidUpto,
+                      psvBadge: driverForm.psvBadge.trim(), dob: driverForm.dob, experience: driverForm.experience,
+                      dlFrontUrl: dlFront.url, dlBackUrl: dlBack.url, photo: driverPhoto.url,
+                      status: "PENDING", identityApproved: false, submittedAt: new Date().toISOString(),
+                    });
+                    await addOperatorStaff(currentUser.id, { applicationId, dlFrontUrl: dlFront.url, dlBackUrl: dlBack.url, photo: driverPhoto.url, name: driverForm.name.trim(), phone: driverForm.phone.trim(), role: "Driver", licenceNo: driverForm.licenceNo.trim().toUpperCase(), experience: driverForm.experience, dob: driverForm.dob, dlName: driverForm.dlName.trim(), dlRto: driverForm.dlRto.trim(), dlType: driverForm.dlType, dlValidUpto: driverForm.dlValidUpto, psvBadge: driverForm.psvBadge.trim(), });
+                    setOperatorStaffList(await getOperatorStaff(currentUser.id).catch(() => operatorStaffList));
+                    setDriverForm({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", experience: "" });
+                    setDriverFiles({ dlFront: null, dlBack: null, photo: null });
+                    showToast(L("Driver added. Identity approval is pending."), "success");
+                  } catch { showToast(L("Could not save driver."), "error"); }
+                }}
+              >
+                {L("Add Driver")}
+              </button>
+              {operatorStaffList.filter((x) => /driver/i.test(x.role || "")).length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {operatorStaffList.filter((x) => /driver/i.test(x.role || "")).map((d, i) => (
+                    <div key={d.id || i} className="rounded-xl border border-slate-200 p-3">
+                      {d.photo && <img src={d.photo} alt={d.name} className="w-12 h-12 rounded-full object-cover mb-2" />}
+                      <div className="font-bold text-sm text-slate-800">{d.name}</div>
+                      <div className="text-xs text-slate-500">{d.phone}{d.licenceNo ? " · " + d.licenceNo : ""}</div>
+                      {(() => { const app = driverApplications.find((x) => x.id === d.applicationId); const approved = d.identityApproved || app?.status === "APPROVED"; const rejected = app?.status === "REJECTED"; return (
+                      <span className={`inline-block mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${approved ? "bg-emerald-100 text-emerald-800" : rejected ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>
+                        {approved ? L("Identity approved") : rejected ? L("Identity rejected") : L("Identity approval pending")}
+                      </span> ); })()}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* =========================================================================
                 VIEW 7: ADMINISTRATOR CONTROL DASHBOARD
@@ -10761,6 +11253,37 @@ const downloadTicketPdf = async () => {
                     }
                   </p>
                 </div>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <h3 className="text-lg font-extrabold text-brand-navy">{L("Driver approval")}</h3>
+                <p className="text-xs text-slate-500 mt-1 mb-4">{L("Check licence front, licence back and driver photo, then approve or reject.")}</p>
+                {driverApplications.filter((d) => d.status === "PENDING").length === 0 ? (
+                  <p className="text-sm text-slate-500">{L("No pending driver applications.")}</p>
+                ) : (
+                  <div className="space-y-4">
+                    {driverApplications.filter((d) => d.status === "PENDING").map((d) => (
+                      <div key={d.id} className="border border-slate-200 rounded-xl p-4 space-y-3">
+                        <div className="flex flex-wrap items-center gap-3">
+                          {d.photo && <img src={d.photo} alt={d.name} className="w-14 h-14 rounded-full object-cover" />}
+                          <div>
+                            <div className="font-extrabold text-slate-800">{d.name}</div>
+                            <div className="text-xs text-slate-500">{d.phone} · {L("Operator")}: {d.operatorName}</div>
+                            <div className="text-xs text-slate-500">{L("Licence")} {d.licenceNo} · {d.dlType} · {L("Valid until")} {d.dlValidUpto} · {d.dlRto}</div>
+                            <div className="text-xs text-slate-500">{L("Name on licence")}: {d.dlName} · DOB {d.dob} · PSV {d.psvBadge || "—"}</div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {d.dlFrontUrl && <a href={d.dlFrontUrl} target="_blank" rel="noreferrer"><img src={d.dlFrontUrl} alt={L("Licence front")} className="w-full rounded-xl border border-slate-200" /><span className="text-xs font-bold text-[#008CFF]">{L("Licence front")}</span></a>}
+                          {d.dlBackUrl && <a href={d.dlBackUrl} target="_blank" rel="noreferrer"><img src={d.dlBackUrl} alt={L("Licence back")} className="w-full rounded-xl border border-slate-200" /><span className="text-xs font-bold text-[#008CFF]">{L("Licence back")}</span></a>}
+                        </div>
+                        <div className="flex gap-2">
+                          <button type="button" className="bg-emerald-600 text-white text-sm font-bold px-4 py-2 rounded-full" onClick={async () => { await updateDoc(doc(db, "driverApplications", d.id), { status: "APPROVED", identityApproved: true }); showToast(L("Driver identity approved."), "success"); }}>{L("Approve")}</button>
+                          <button type="button" className="bg-rose-600 text-white text-sm font-bold px-4 py-2 rounded-full" onClick={async () => { await updateDoc(doc(db, "driverApplications", d.id), { status: "REJECTED", identityApproved: false }); showToast(L("Driver identity rejected."), "error"); }}>{L("Reject")}</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <h3 className="text-lg font-extrabold text-brand-navy">

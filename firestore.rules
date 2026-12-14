@@ -928,6 +928,19 @@ service cloud.firestore {
     // version): the app writes bookingUpdates/productAnnouncements and the
     // legacy import writes arbitrary legacy settings keys, both outside the
     // repo .test whitelist.
+    // Driver identity applications (14 Dec 2026): operator submits,
+    // admin approves/rejects after checking licence photos.
+    match /driverApplications/{applicationId} {
+      allow get, list: if isAdmin() || (signedIn() && resource.data.operatorId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.operatorId == request.auth.uid
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.identityApproved == false;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'identityApproved'])
+        && request.resource.data.status in ['APPROVED', 'REJECTED'];
+    }
+
     match /userSettings/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
       allow delete: if signedIn() && request.auth.uid == uid;

@@ -17,6 +17,7 @@ Object.assign(exports, require("./payments"));
 // (free) and WhatsApp (Meta Cloud API, only when its secrets are set).
 // Same deploy note as payments: nothing runs until functions deploy.
 Object.assign(exports, require("./notifications"));
+Object.assign(exports, require("./rc"));
 
 const REGION = "asia-south1";
 const TIME_ZONE = "Asia/Kolkata";
