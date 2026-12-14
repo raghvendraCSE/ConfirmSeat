@@ -454,7 +454,7 @@ function shortStopName(name) {
 // the popular enabled cities; typing searches ALL 75 UP districts
 // plus enabled cities' boarding points (English or Hindi). Enabled
 // cities are bookable as before. A non-enabled district is visible
-// in results, marked "cars do not run from here yet", and picking
+// in results, marked "buses & cars do not run from here yet", and picking
 // it selects the NEAREST enabled city with approximate distance —
 // it never becomes a bookable From/To itself. Coordinates are
 // baked in from OpenStreetMap — no live geocoding, no Google API.
@@ -568,7 +568,7 @@ function CitySearchField({ stopId, onSelect, L, language, ariaLabel }) {
                     <span className="text-slate-400 font-normal"> · {place.district}</span>
                   )}
                   {" — "}
-                  {L("cars do not run from here yet")}
+                  {L("buses & cars do not run from here yet")}
                 </span>
                 <span className="block text-xs text-slate-500">
                   {L("Nearest point")}: {L(nearest.point)} · {cityName(nearest.city)} (
@@ -818,8 +818,8 @@ function App() {
     document.documentElement.lang = language === "HI" ? "hi" : "en";
     document.title =
       language === "HI"
-        ? "ConfirmSeats — लखनऊ से गाज़ीपुर गाड़ी बुकिंग | पूर्वांचल एक्सप्रेसवे"
-        : "ConfirmSeats — Lucknow to Ghazipur Car Booking | Purvanchal Expressway";
+        ? "ConfirmSeats — लखनऊ से गाज़ीपुर बस और कार बुकिंग | पूर्वांचल एक्सप्रेसवे"
+        : "ConfirmSeats — Lucknow to Ghazipur Bus & Car Booking | Purvanchal Expressway";
   }, [language]);
   // Trip-result filters (MMT style).
   const [resultSort, setResultSort] = useState("RECOMMENDED");
@@ -5430,7 +5430,7 @@ const downloadTicketPdf = async () => {
                     {L("Your Journey. Your Seat. Confirmed.")}
                   </p>
                   <p className="text-slate-600 text-sm mt-1.5 leading-relaxed">
-                    {L("Reserve legitimate seats in Purvanchal Express cars.")}
+                    {L("Reserve legitimate seats in Purvanchal Express buses & cars.")}
                   </p>
                 </div>
                 <div className="relative z-10 space-y-3 text-sm">

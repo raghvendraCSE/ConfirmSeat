@@ -337,17 +337,22 @@ test("manifest empty state: everyone-checked-in only when true", () => {
   );
 });
 
-test("operator Hindi labels and car wording are present", () => {
+test("operator Hindi labels and Buses & Cars wording are present", () => {
   assert.equal(HI_TEXT["Collection"], "कलेक्शन");
   assert.equal(HI_TEXT["Add Vehicle"], "वाहन जोड़ें");
   assert.ok(HI_TEXT["Your activation is not active. Until you activate, no passenger will be able to book your trips. Please recharge activation."]);
-  assert.equal(STRINGS.en["track.title"], "Track Your Car — Live");
+  assert.equal(STRINGS.en["track.title"], "Track Your Bus or Car — Live");
+  assert.equal(STRINGS.en["hero.titleC"], "Buses & Cars");
+  assert.equal(STRINGS.hi["hero.titleB"], "बसों और कारों");
   assert.ok(STRINGS.hi["activation.checking"]);
   const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
-  assert.ok(app.includes("Lucknow to Ghazipur Car Booking"));
+  assert.ok(app.includes("Lucknow to Ghazipur Bus & Car Booking"));
+  assert.ok(app.includes("Purvanchal Express buses & cars"));
   assert.ok(!app.includes("Lucknow to Ghazipur Bus Booking"));
   assert.ok(!app.includes("buses & vans"));
   const manifest = readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8");
-  assert.ok(manifest.includes("car booking"));
-  assert.ok(!manifest.includes("bus booking"));
+  assert.ok(manifest.includes("bus & car booking"));
+  const index = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.ok(index.includes("Lucknow to Ghazipur Bus &amp; Car Booking"));
+  assert.ok(!manifest.includes("bus booking. Search buses,"));
 });
