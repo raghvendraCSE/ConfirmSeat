@@ -4713,6 +4713,14 @@ const downloadTicketPdf = async () => {
                 <i className="fa-solid fa-indian-rupee-sign mr-1.5"></i> {L("Collection")}
               </button>
             )}
+            {isOperatorAccount && (
+              <button
+                onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("VEHICLES"); }}
+                className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "VEHICLES" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              >
+                <i className="fa-solid fa-van-shuttle mr-1.5"></i> {L("Add Vehicle")}
+              </button>
+            )}
             <button
               onClick={() => setCurrentView("SOS")}
               className={`whitespace-nowrap px-2.5 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
@@ -4907,6 +4915,9 @@ const downloadTicketPdf = async () => {
               </button>
               <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("COLLECTION"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "COLLECTION" ? "text-[#008CFF]" : ""}`}>
                 <i className="fa-solid fa-indian-rupee-sign mr-1.5"></i> {L("Collection")}
+              </button>
+              <button onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("VEHICLES"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 hover:text-[#008CFF] ${currentView === "VEHICLES" ? "text-[#008CFF]" : ""}`}>
+                <i className="fa-solid fa-van-shuttle mr-1.5"></i> {L("Add Vehicle")}
               </button>
               <button onClick={() => { setCurrentView("SOS"); setMobileMenuOpen(false); }} className={`text-left py-3 border-b border-slate-100 font-bold ${currentView === "SOS" ? "text-rose-600" : "text-rose-500"}`}>
                 <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
@@ -8389,7 +8400,7 @@ const downloadTicketPdf = async () => {
                 VIEW 6: DRIVER / OPERATOR DASHBOARD
             ========================================================================== */}
         {currentUser?.role === "OPERATOR" &&
-          (currentView === "OPERATOR_DASH" || (currentRole === "OPERATOR" && currentView !== "COLLECTION")) && (
+          (currentView === "OPERATOR_DASH" || (currentRole === "OPERATOR" && currentView !== "COLLECTION" && currentView !== "VEHICLES")) && (
             <div className="space-y-6">
               {/* Operator Activation — ₹49 recharge for 24h visibility */}
               {(() => {
@@ -8723,543 +8734,6 @@ const downloadTicketPdf = async () => {
                 </div>
               </div>
 
-              {/* Multiple-vehicle registration: each submission enters the admin review queue. */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer" onClick={(e) => { e.stopPropagation(); setVehiclesOpen((v) => !v); }}>
-                  <div>
-                    <h3 className="text-lg font-bold text-brand-navy">
-                      <i className="fa-solid fa-van-shuttle text-brand-teal mr-2"></i>
-                      {L("My Vehicles")}
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-1">
-                      {L("Register more than one vehicle under this operator account. Newly added vehicles remain pending until admin review.")}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); setVehiclesOpen((v) => !v); }}
-                    className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm"
-                    aria-expanded={vehiclesOpen}
-                  >
-                    <i className="fa-solid fa-van-shuttle mr-1.5"></i>
-                    {L("My Vehicles")} {vehiclesOpen ? "▴" : "▾"}
-                  </button>
-                </div>
-                {vehiclesOpen && (<>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {vehicles
-                    .filter((v) => v.operatorId === currentUser?.id)
-                    .map((v) => (
-                      <div
-                        key={v.id}
-                        className="rounded-xl border border-slate-200 p-3"
-                      >
-                        <div className="font-bold text-sm text-slate-800">
-                          {v.regNo}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {v.model || v.category} ·{" "}
-                          {v.approvedCapacity || v.capacity} {L("seats")}
-                        </div>
-                        <span
-                          className={
-                            "inline-block mt-2 rounded-full px-2 py-1 text-xs font-bold " +
-                            (v.status === "APPROVED"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : v.status === "REJECTED"
-                                ? "bg-rose-100 text-rose-800"
-                                : "bg-amber-100 text-amber-800")
-                          }
-                        >
-                          {v.status || "PENDING"}
-                        </span>
-                        {(() => {
-                          const badge = rcVerificationBadge(v);
-                          return (
-                            <span
-                              className={
-                                "inline-block mt-2 ml-2 rounded-full px-2 py-1 text-xs font-bold " +
-                                badge.cls
-                              }
-                            >
-                              {badge.label}
-                            </span>
-                          );
-                        })()}
-                      </div>
-                    ))}
-                  {vehicles.filter((v) => v.operatorId === currentUser?.id)
-                    .length === 0 && (
-                    <p className="text-sm text-slate-500">
-                      {L("No vehicles are linked to this operator account yet.")}
-                    </p>
-                  )}
-                </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const regNo = formatReg(vehicleForm.regNo);
-                    const year = Number(vehicleForm.year),
-                      capacity = Number(vehicleForm.capacity);
-                    if (!isValidReg(vehicleForm.regNo)) {
-                      showToast(
-                        L("Enter a valid registration number, for example UP 32 CZ 8920."),
-                        "error",
-                      );
-                      return;
-                    }
-                    if (
-                      vehicles.some(
-                        (v) => normalizeReg(v.regNo) === normalizeReg(regNo),
-                      )
-                    ) {
-                      showToast(
-                        L("This registration number is already listed."),
-                        "error",
-                      );
-                      return;
-                    }
-                    if (
-                      !vehicleForm.model.trim() ||
-                      !vehicleForm.rcOwner.trim() ||
-                      !vehicleForm.permitNo.trim()
-                    ) {
-                      showToast(
-                        L("Complete the vehicle model, RC owner and permit number."),
-                        "error",
-                      );
-                      return;
-                    }
-                    if (
-                      !(year >= 2000 && year <= new Date().getFullYear() + 1) ||
-                      !(
-                        Number.isInteger(capacity) &&
-                        capacity >= 4 &&
-                        capacity <= 7
-                      )
-                    ) {
-                      showToast(
-                        L("Check the manufacture year and seating capacity."),
-                        "error",
-                      );
-                      return;
-                    }
-                    if (
-                      ![
-                        vehicleForm.permitValidUpto,
-                        vehicleForm.fitnessValidUpto,
-                        vehicleForm.insuranceValidUpto,
-                      ].every(isFutureDate)
-                    ) {
-                      showToast(
-                        L("Permit, fitness and insurance validity dates must be in the future."),
-                        "error",
-                      );
-                      return;
-                    }
-                    const item = {
-                      id: pendingVehId,
-                      operatorId: currentUser.id,
-                      operatorName:
-                        currentUser.businessName ||
-                        currentUser.operatorName ||
-                        currentUser.fullName,
-                      regNo,
-                      category: vehicleForm.category,
-                      model: vehicleForm.model.trim(),
-                      // Colour is optional — it shows on the passenger
-                      // driver & car card so they spot the right car.
-                      ...(vehicleForm.colour.trim()
-                        ? { colour: vehicleForm.colour.trim() }
-                        : {}),
-                      year,
-                      approvedCapacity: capacity,
-                      capacity,
-                      layoutType:
-                        (
-                          OP_VEHICLE_TYPES.find(
-                            (x) => x.label === vehicleForm.category,
-                          ) || {}
-                        ).layout || "car4",
-                      rcOwner: vehicleForm.rcOwner.trim(),
-                      permitNo: vehicleForm.permitNo.trim(),
-                      permitValidUpto: vehicleForm.permitValidUpto,
-                      fitnessValidUpto: vehicleForm.fitnessValidUpto,
-                      insuranceValidUpto: vehicleForm.insuranceValidUpto,
-                      documents: {
-                        rc: "PENDING_REVIEW",
-                        fitness: "PENDING_REVIEW",
-                        permit: "PENDING_REVIEW",
-                        insurance: "PENDING_REVIEW",
-                      },
-                      ...(vehicleForm.comfortTags.length
-                        ? { comfortTags: vehicleForm.comfortTags }
-                        : {}),
-                      status: "PENDING",
-                      rating: 0,
-                      submittedAt: new Date().toISOString(),
-                    };
-                    setVehicles((prev) => [...prev, item]);
-                    setAuditLogs((prev) => [
-                      {
-                        id: "LOG-" + Date.now(),
-                        time: new Date().toLocaleTimeString(),
-                        role: "OPERATOR",
-                        message:
-                          "Submitted additional vehicle " +
-                          regNo +
-                          " for admin review.",
-                      },
-                      ...prev,
-                    ]);
-                    setVehicleForm({
-                      regNo: "",
-                      category: "Sedan (4 seats)",
-                      model: "",
-                      colour: "",
-                      year: String(new Date().getFullYear()),
-                      capacity: "4",
-                      rcOwner: "",
-                      permitNo: "",
-                      permitValidUpto: "",
-                      fitnessValidUpto: "",
-                      insuranceValidUpto: "",
-                      comfortTags: [],
-                    });
-                    showToast(
-                      L("Vehicle submitted for admin review. It cannot publish trips until approved."),
-                      "success",
-                    );
-                    // If the RC was verified in this form, copy the cached
-                    // result onto the new vehicle document (the Worker
-                    // reuses its 7-day KV cache — no second API charge).
-                    // Unlike the old Cloud Function the Worker cannot write
-                    // to Firestore, so the app writes the verification onto
-                    // the document itself. The document is written by the
-                    // cloud sync effect just after this submit, so the call
-                    // is delayed slightly. Best-effort: a failure here only
-                    // means the admin list shows "Not verified" until
-                    // someone verifies again.
-                    if (
-                      rcVerify.status === "done" &&
-                      rcVerify.result &&
-                      normalizeReg(rcVerify.result.rcNumber) ===
-                        normalizeReg(regNo)
-                    ) {
-                      const verifiedVehId = pendingVehId;
-                      const verifiedRegNo = regNo;
-                      const verifiedResult = rcVerify.result;
-                      window.setTimeout(() => {
-                        verifyVehicleRc(verifiedVehId, verifiedRegNo)
-                          .then((fresh) => {
-                            const src = fresh || verifiedResult;
-                            return updateDoc(
-                              doc(db, "vehicles", verifiedVehId),
-                              {
-                                rcVerification: {
-                                  provider: src.provider,
-                                  isCommercial: src.isCommercial === true,
-                                  commercialConfidence: "inferred",
-                                  vehicleClass: String(src.vehicleClass || ""),
-                                  rcStatus: String(src.rcStatus || ""),
-                                  rcNumber: String(src.rcNumber || ""),
-                                  verifiedAt: String(src.verifiedAt || ""),
-                                },
-                              },
-                            );
-                          })
-                          .catch(() => {});
-                      }, 3000);
-                    }
-                    setPendingVehId(
-                      "VEH-" + Date.now().toString().slice(-8),
-                    );
-                    setRcVerify({ status: "idle", result: null, error: null });
-                  }}
-                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 border-t border-slate-100 pt-4"
-                >
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Registration number")}
-                    <input
-                      required
-                      value={vehicleForm.regNo}
-                      onChange={(e) => {
-                        setVehicleForm((p) => ({
-                          ...p,
-                          regNo: e.target.value.toUpperCase(),
-                        }));
-                        // A changed number invalidates the previous check.
-                        setRcVerify((prev) =>
-                          prev.status === "idle"
-                            ? prev
-                            : { status: "idle", result: null, error: null },
-                        );
-                      }}
-                      placeholder={L("UP 32 CZ 8920")}
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  {/* RC verification (optional): checks the number against
-                      VAHAN via the Cloudflare Worker — API Sathi first,
-                      Way2API as fallback. Never blocks submission. */}
-                  <div className="sm:col-span-2 lg:col-span-3">
-                    <button
-                      type="button"
-                      onClick={handleVerifyRc}
-                      disabled={rcVerify.status === "checking"}
-                      className="rounded-xl bg-white border border-brand-teal text-brand-teal hover:bg-teal-50 font-bold px-4 py-2 text-sm disabled:opacity-50"
-                    >
-                      <i className="fa-solid fa-shield-halved mr-2"></i>
-                      {rcVerify.status === "checking"
-                        ? t("rcVerify.checking")
-                        : t("rcVerify.title")}
-                    </button>
-                    {rcVerify.status === "done" && rcVerify.result && (
-                      <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={
-                              "inline-block rounded-full px-2 py-1 text-xs font-bold " +
-                              (rcVerify.result.isCommercial
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-amber-100 text-amber-800")
-                            }
-                          >
-                            {rcVerify.result.isCommercial
-                              ? t("rcVerify.commercial")
-                              : t("rcVerify.personal")}
-                          </span>
-                          <span>
-                            {t("rcVerify.vehicleClass")}:{" "}
-                            <strong>
-                              {rcVerify.result.vehicleClass || "—"}
-                            </strong>
-                          </span>
-                          <span>
-                            {t("rcVerify.rcStatus")}:{" "}
-                            <strong>{rcVerify.result.rcStatus || "—"}</strong>
-                          </span>
-                        </div>
-                        <div className="text-slate-500">
-                          {t("rcVerify.checkedBy")}:{" "}
-                          {rcVerify.result.provider === "apisathi"
-                            ? L("API Sathi")
-                            : L("Way2API")}
-                          {" · "}
-                          {t("rcVerify.verifiedOn")}:{" "}
-                          {rcVerify.result.verifiedAt
-                            ? new Date(
-                                rcVerify.result.verifiedAt,
-                              ).toLocaleString(language === "HI" ? "hi-IN" : "en-IN")
-                            : "—"}
-                        </div>
-                        <div className="text-slate-500">
-                          {t("rcVerify.inferredNote")}
-                        </div>
-                      </div>
-                    )}
-                    {rcVerify.status === "error" && (
-                      <p className="mt-2 text-xs text-slate-600">
-                        {rcVerify.error === "invalid"
-                          ? t("rcVerify.invalid")
-                          : rcVerify.error === "failed-precondition"
-                            ? t("rcVerify.notConfigured")
-                            : rcVerify.error === "not-found"
-                              ? t("rcVerify.notFound")
-                              : t("rcVerify.unavailable")}
-                      </p>
-                    )}
-                  </div>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Vehicle type")}
-                    <select
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                      value={vehicleForm.category}
-                      onChange={(e) => {
-                        const type = OP_VEHICLE_TYPES.find(
-                          (x) => x.label === e.target.value,
-                        );
-                        setVehicleForm((p) => ({
-                          ...p,
-                          category: e.target.value,
-                          capacity: type ? String(type.seats) : p.capacity,
-                        }));
-                      }}
-                    >
-                      {OP_VEHICLE_TYPES.map((v) => (
-                        <option key={v.label} value={v.label}>{L(v.label)}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="text-xs font-bold text-slate-600 sm:col-span-2 lg:col-span-3">
-                    {L("Comfort tags")}
-                    <div className="flex flex-wrap gap-2 mt-1.5">
-                      {["AC", "Boot space", "CNG", "Music", "No smoking"].map(
-                        (tag) => {
-                          const active = vehicleForm.comfortTags.includes(tag);
-                          return (
-                            <button
-                              key={tag}
-                              type="button"
-                              onClick={() =>
-                                setVehicleForm((p) => ({
-                                  ...p,
-                                  comfortTags: active
-                                    ? p.comfortTags.filter((x) => x !== tag)
-                                    : [...p.comfortTags, tag],
-                                }))
-                              }
-                              className={`px-3 py-1.5 rounded-full border text-xs font-bold ${active ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF]"}`}
-                            >
-                              {L(tag)}
-                            </button>
-                          );
-                        },
-                      )}
-                    </div>
-                  </div>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Make / model")}
-                    <input
-                      required
-                      value={vehicleForm.model}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({ ...p, model: e.target.value }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Colour (optional — shown on the passenger driver card)")}
-                    <input
-                      value={vehicleForm.colour}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({ ...p, colour: e.target.value }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                      placeholder={L("e.g. White")}
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Manufacture year")}
-                    <input
-                      required
-                      type="number"
-                      min="2000"
-                      max={new Date().getFullYear() + 1}
-                      value={vehicleForm.year}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({ ...p, year: e.target.value }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Seating capacity")}
-                    <input
-                      required
-                      type="number"
-                      min="4"
-                      max="7"
-                      value={vehicleForm.capacity}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          capacity: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Registered RC owner")}
-                    <input
-                      required
-                      value={vehicleForm.rcOwner}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          rcOwner: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Permit number")}
-                    <input
-                      required
-                      value={vehicleForm.permitNo}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          permitNo: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Permit valid until")}
-                    <input
-                      required
-                      type="date"
-                      value={vehicleForm.permitValidUpto}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          permitValidUpto: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Fitness valid until")}
-                    <input
-                      required
-                      type="date"
-                      value={vehicleForm.fitnessValidUpto}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          fitnessValidUpto: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-600">
-                    {L("Insurance valid until")}
-                    <input
-                      required
-                      type="date"
-                      value={vehicleForm.insuranceValidUpto}
-                      onChange={(e) =>
-                        setVehicleForm((p) => ({
-                          ...p,
-                          insuranceValidUpto: e.target.value,
-                        }))
-                      }
-                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <div className="sm:col-span-2 lg:col-span-3">
-                    <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3 mb-3">
-                      {L("Note: this form records vehicle details and dates, not the actual RC/permit/fitness/insurance files. Upload securely to private storage before production.")}
-                    </p>
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-bold px-5 py-3"
-                    >
-                      <i className="fa-solid fa-plus mr-2"></i>{L("Submit additional vehicle")}
-                    </button>
-                  </div>
-                </form>
-                </>)}
-              </div>
-
-              {/* Publish a trip: only vehicles approved for this operator are selectable */}
               {(() => {
                 // Only drivers whose identity is approved may be selected
                 // here. The driver identity-approval flow is still to be
@@ -10988,6 +10462,550 @@ const downloadTicketPdf = async () => {
                   </div>
                 );
               })()}
+          </div>
+        )}
+
+        {/* Add Vehicle page: opened from the top toolbar, shows all
+            vehicle fields (14 Dec 2026). */}
+        {currentUser?.role === "OPERATOR" && currentView === "VEHICLES" && (
+          <div className="space-y-6">
+              {/* Multiple-vehicle registration: each submission enters the admin review queue. */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer" >
+                  <div>
+                    <h3 className="text-lg font-bold text-brand-navy">
+                      <i className="fa-solid fa-van-shuttle text-brand-teal mr-2"></i>
+                      {L("My Vehicles")}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {L("Register more than one vehicle under this operator account. Newly added vehicles remain pending until admin review.")}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    
+                    className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm"
+                    aria-expanded={vehiclesOpen}
+                  >
+                    <i className="fa-solid fa-van-shuttle mr-1.5"></i>
+                    {L("Add Vehicle")}
+                  </button>
+                </div>
+                {true && (<>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {vehicles
+                    .filter((v) => v.operatorId === currentUser?.id)
+                    .map((v) => (
+                      <div
+                        key={v.id}
+                        className="rounded-xl border border-slate-200 p-3"
+                      >
+                        <div className="font-bold text-sm text-slate-800">
+                          {v.regNo}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {v.model || v.category} ·{" "}
+                          {v.approvedCapacity || v.capacity} {L("seats")}
+                        </div>
+                        <span
+                          className={
+                            "inline-block mt-2 rounded-full px-2 py-1 text-xs font-bold " +
+                            (v.status === "APPROVED"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : v.status === "REJECTED"
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-amber-100 text-amber-800")
+                          }
+                        >
+                          {v.status || "PENDING"}
+                        </span>
+                        {(() => {
+                          const badge = rcVerificationBadge(v);
+                          return (
+                            <span
+                              className={
+                                "inline-block mt-2 ml-2 rounded-full px-2 py-1 text-xs font-bold " +
+                                badge.cls
+                              }
+                            >
+                              {badge.label}
+                            </span>
+                          );
+                        })()}
+                      </div>
+                    ))}
+                  {vehicles.filter((v) => v.operatorId === currentUser?.id)
+                    .length === 0 && (
+                    <p className="text-sm text-slate-500">
+                      {L("No vehicles are linked to this operator account yet.")}
+                    </p>
+                  )}
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const regNo = formatReg(vehicleForm.regNo);
+                    const year = Number(vehicleForm.year),
+                      capacity = Number(vehicleForm.capacity);
+                    if (!isValidReg(vehicleForm.regNo)) {
+                      showToast(
+                        L("Enter a valid registration number, for example UP 32 CZ 8920."),
+                        "error",
+                      );
+                      return;
+                    }
+                    if (
+                      vehicles.some(
+                        (v) => normalizeReg(v.regNo) === normalizeReg(regNo),
+                      )
+                    ) {
+                      showToast(
+                        L("This registration number is already listed."),
+                        "error",
+                      );
+                      return;
+                    }
+                    if (
+                      !vehicleForm.model.trim() ||
+                      !vehicleForm.rcOwner.trim() ||
+                      !vehicleForm.permitNo.trim()
+                    ) {
+                      showToast(
+                        L("Complete the vehicle model, RC owner and permit number."),
+                        "error",
+                      );
+                      return;
+                    }
+                    if (
+                      !(year >= 2000 && year <= new Date().getFullYear() + 1) ||
+                      !(
+                        Number.isInteger(capacity) &&
+                        capacity >= 4 &&
+                        capacity <= 7
+                      )
+                    ) {
+                      showToast(
+                        L("Check the manufacture year and seating capacity."),
+                        "error",
+                      );
+                      return;
+                    }
+                    if (
+                      ![
+                        vehicleForm.permitValidUpto,
+                        vehicleForm.fitnessValidUpto,
+                        vehicleForm.insuranceValidUpto,
+                      ].every(isFutureDate)
+                    ) {
+                      showToast(
+                        L("Permit, fitness and insurance validity dates must be in the future."),
+                        "error",
+                      );
+                      return;
+                    }
+                    const item = {
+                      id: pendingVehId,
+                      operatorId: currentUser.id,
+                      operatorName:
+                        currentUser.businessName ||
+                        currentUser.operatorName ||
+                        currentUser.fullName,
+                      regNo,
+                      category: vehicleForm.category,
+                      model: vehicleForm.model.trim(),
+                      // Colour is optional — it shows on the passenger
+                      // driver & car card so they spot the right car.
+                      ...(vehicleForm.colour.trim()
+                        ? { colour: vehicleForm.colour.trim() }
+                        : {}),
+                      year,
+                      approvedCapacity: capacity,
+                      capacity,
+                      layoutType:
+                        (
+                          OP_VEHICLE_TYPES.find(
+                            (x) => x.label === vehicleForm.category,
+                          ) || {}
+                        ).layout || "car4",
+                      rcOwner: vehicleForm.rcOwner.trim(),
+                      permitNo: vehicleForm.permitNo.trim(),
+                      permitValidUpto: vehicleForm.permitValidUpto,
+                      fitnessValidUpto: vehicleForm.fitnessValidUpto,
+                      insuranceValidUpto: vehicleForm.insuranceValidUpto,
+                      documents: {
+                        rc: "PENDING_REVIEW",
+                        fitness: "PENDING_REVIEW",
+                        permit: "PENDING_REVIEW",
+                        insurance: "PENDING_REVIEW",
+                      },
+                      ...(vehicleForm.comfortTags.length
+                        ? { comfortTags: vehicleForm.comfortTags }
+                        : {}),
+                      status: "PENDING",
+                      rating: 0,
+                      submittedAt: new Date().toISOString(),
+                    };
+                    setVehicles((prev) => [...prev, item]);
+                    setAuditLogs((prev) => [
+                      {
+                        id: "LOG-" + Date.now(),
+                        time: new Date().toLocaleTimeString(),
+                        role: "OPERATOR",
+                        message:
+                          "Submitted additional vehicle " +
+                          regNo +
+                          " for admin review.",
+                      },
+                      ...prev,
+                    ]);
+                    setVehicleForm({
+                      regNo: "",
+                      category: "Sedan (4 seats)",
+                      model: "",
+                      colour: "",
+                      year: String(new Date().getFullYear()),
+                      capacity: "4",
+                      rcOwner: "",
+                      permitNo: "",
+                      permitValidUpto: "",
+                      fitnessValidUpto: "",
+                      insuranceValidUpto: "",
+                      comfortTags: [],
+                    });
+                    showToast(
+                      L("Vehicle submitted for admin review. It cannot publish trips until approved."),
+                      "success",
+                    );
+                    // If the RC was verified in this form, copy the cached
+                    // result onto the new vehicle document (the Worker
+                    // reuses its 7-day KV cache — no second API charge).
+                    // Unlike the old Cloud Function the Worker cannot write
+                    // to Firestore, so the app writes the verification onto
+                    // the document itself. The document is written by the
+                    // cloud sync effect just after this submit, so the call
+                    // is delayed slightly. Best-effort: a failure here only
+                    // means the admin list shows "Not verified" until
+                    // someone verifies again.
+                    if (
+                      rcVerify.status === "done" &&
+                      rcVerify.result &&
+                      normalizeReg(rcVerify.result.rcNumber) ===
+                        normalizeReg(regNo)
+                    ) {
+                      const verifiedVehId = pendingVehId;
+                      const verifiedRegNo = regNo;
+                      const verifiedResult = rcVerify.result;
+                      window.setTimeout(() => {
+                        verifyVehicleRc(verifiedVehId, verifiedRegNo)
+                          .then((fresh) => {
+                            const src = fresh || verifiedResult;
+                            return updateDoc(
+                              doc(db, "vehicles", verifiedVehId),
+                              {
+                                rcVerification: {
+                                  provider: src.provider,
+                                  isCommercial: src.isCommercial === true,
+                                  commercialConfidence: "inferred",
+                                  vehicleClass: String(src.vehicleClass || ""),
+                                  rcStatus: String(src.rcStatus || ""),
+                                  rcNumber: String(src.rcNumber || ""),
+                                  verifiedAt: String(src.verifiedAt || ""),
+                                },
+                              },
+                            );
+                          })
+                          .catch(() => {});
+                      }, 3000);
+                    }
+                    setPendingVehId(
+                      "VEH-" + Date.now().toString().slice(-8),
+                    );
+                    setRcVerify({ status: "idle", result: null, error: null });
+                  }}
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 border-t border-slate-100 pt-4"
+                >
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Registration number")}
+                    <input
+                      required
+                      value={vehicleForm.regNo}
+                      onChange={(e) => {
+                        setVehicleForm((p) => ({
+                          ...p,
+                          regNo: e.target.value.toUpperCase(),
+                        }));
+                        // A changed number invalidates the previous check.
+                        setRcVerify((prev) =>
+                          prev.status === "idle"
+                            ? prev
+                            : { status: "idle", result: null, error: null },
+                        );
+                      }}
+                      placeholder={L("UP 32 CZ 8920")}
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  {/* RC verification (optional): checks the number against
+                      VAHAN via the Cloudflare Worker — API Sathi first,
+                      Way2API as fallback. Never blocks submission. */}
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <button
+                      type="button"
+                      onClick={handleVerifyRc}
+                      disabled={rcVerify.status === "checking"}
+                      className="rounded-xl bg-white border border-brand-teal text-brand-teal hover:bg-teal-50 font-bold px-4 py-2 text-sm disabled:opacity-50"
+                    >
+                      <i className="fa-solid fa-shield-halved mr-2"></i>
+                      {rcVerify.status === "checking"
+                        ? t("rcVerify.checking")
+                        : t("rcVerify.title")}
+                    </button>
+                    {rcVerify.status === "done" && rcVerify.result && (
+                      <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={
+                              "inline-block rounded-full px-2 py-1 text-xs font-bold " +
+                              (rcVerify.result.isCommercial
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-800")
+                            }
+                          >
+                            {rcVerify.result.isCommercial
+                              ? t("rcVerify.commercial")
+                              : t("rcVerify.personal")}
+                          </span>
+                          <span>
+                            {t("rcVerify.vehicleClass")}:{" "}
+                            <strong>
+                              {rcVerify.result.vehicleClass || "—"}
+                            </strong>
+                          </span>
+                          <span>
+                            {t("rcVerify.rcStatus")}:{" "}
+                            <strong>{rcVerify.result.rcStatus || "—"}</strong>
+                          </span>
+                        </div>
+                        <div className="text-slate-500">
+                          {t("rcVerify.checkedBy")}:{" "}
+                          {rcVerify.result.provider === "apisathi"
+                            ? L("API Sathi")
+                            : L("Way2API")}
+                          {" · "}
+                          {t("rcVerify.verifiedOn")}:{" "}
+                          {rcVerify.result.verifiedAt
+                            ? new Date(
+                                rcVerify.result.verifiedAt,
+                              ).toLocaleString(language === "HI" ? "hi-IN" : "en-IN")
+                            : "—"}
+                        </div>
+                        <div className="text-slate-500">
+                          {t("rcVerify.inferredNote")}
+                        </div>
+                      </div>
+                    )}
+                    {rcVerify.status === "error" && (
+                      <p className="mt-2 text-xs text-slate-600">
+                        {rcVerify.error === "invalid"
+                          ? t("rcVerify.invalid")
+                          : rcVerify.error === "failed-precondition"
+                            ? t("rcVerify.notConfigured")
+                            : rcVerify.error === "not-found"
+                              ? t("rcVerify.notFound")
+                              : t("rcVerify.unavailable")}
+                      </p>
+                    )}
+                  </div>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Vehicle type")}
+                    <select
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                      value={vehicleForm.category}
+                      onChange={(e) => {
+                        const type = OP_VEHICLE_TYPES.find(
+                          (x) => x.label === e.target.value,
+                        );
+                        setVehicleForm((p) => ({
+                          ...p,
+                          category: e.target.value,
+                          capacity: type ? String(type.seats) : p.capacity,
+                        }));
+                      }}
+                    >
+                      {OP_VEHICLE_TYPES.map((v) => (
+                        <option key={v.label} value={v.label}>{L(v.label)}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="text-xs font-bold text-slate-600 sm:col-span-2 lg:col-span-3">
+                    {L("Comfort tags")}
+                    <div className="flex flex-wrap gap-2 mt-1.5">
+                      {["AC", "Boot space", "CNG", "Music", "No smoking"].map(
+                        (tag) => {
+                          const active = vehicleForm.comfortTags.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() =>
+                                setVehicleForm((p) => ({
+                                  ...p,
+                                  comfortTags: active
+                                    ? p.comfortTags.filter((x) => x !== tag)
+                                    : [...p.comfortTags, tag],
+                                }))
+                              }
+                              className={`px-3 py-1.5 rounded-full border text-xs font-bold ${active ? "bg-[#008CFF] text-white border-[#008CFF]" : "bg-white text-slate-600 border-slate-300 hover:border-[#008CFF]"}`}
+                            >
+                              {L(tag)}
+                            </button>
+                          );
+                        },
+                      )}
+                    </div>
+                  </div>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Make / model")}
+                    <input
+                      required
+                      value={vehicleForm.model}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({ ...p, model: e.target.value }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Colour (optional — shown on the passenger driver card)")}
+                    <input
+                      value={vehicleForm.colour}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({ ...p, colour: e.target.value }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                      placeholder={L("e.g. White")}
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Manufacture year")}
+                    <input
+                      required
+                      type="number"
+                      min="2000"
+                      max={new Date().getFullYear() + 1}
+                      value={vehicleForm.year}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({ ...p, year: e.target.value }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Seating capacity")}
+                    <input
+                      required
+                      type="number"
+                      min="4"
+                      max="7"
+                      value={vehicleForm.capacity}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          capacity: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Registered RC owner")}
+                    <input
+                      required
+                      value={vehicleForm.rcOwner}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          rcOwner: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Permit number")}
+                    <input
+                      required
+                      value={vehicleForm.permitNo}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          permitNo: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Permit valid until")}
+                    <input
+                      required
+                      type="date"
+                      value={vehicleForm.permitValidUpto}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          permitValidUpto: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Fitness valid until")}
+                    <input
+                      required
+                      type="date"
+                      value={vehicleForm.fitnessValidUpto}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          fitnessValidUpto: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-600">
+                    {L("Insurance valid until")}
+                    <input
+                      required
+                      type="date"
+                      value={vehicleForm.insuranceValidUpto}
+                      onChange={(e) =>
+                        setVehicleForm((p) => ({
+                          ...p,
+                          insuranceValidUpto: e.target.value,
+                        }))
+                      }
+                      className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3 mb-3">
+                      {L("Note: this form records vehicle details and dates, not the actual RC/permit/fitness/insurance files. Upload securely to private storage before production.")}
+                    </p>
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-bold px-5 py-3"
+                    >
+                      <i className="fa-solid fa-plus mr-2"></i>{L("Submit additional vehicle")}
+                    </button>
+                  </div>
+                </form>
+                </>)}
+              </div>
+
+              {/* Publish a trip: only vehicles approved for this operator are selectable */}
           </div>
         )}
 
