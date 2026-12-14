@@ -4452,9 +4452,25 @@ const downloadTicketPdf = async () => {
           return;
         }
         if (res.data?.text) {
-          // Plain-text engine result: fall through to the same parsing
-          // below by seeding it via a synthetic recognizer result.
-          window.__csOcrText = res.data.text;
+          const text = res.data.text;
+          const compact = text.toUpperCase().replace(/[^A-Z0-9]/g, "");
+          const dl = compact.match(/[A-Z]{2}\d{2}(19|20)\d{2}\d{7}/)?.[0] || "";
+          const dates = [...text.matchAll(/(\d{2})[-/.](\d{2})[-/.](\d{4})/g)]
+            .map((m) => `${m[3]}-${m[2]}-${m[1]}`);
+          const today = new Date().toISOString().slice(0, 10);
+          const name = text.match(/Name[:\s]+([A-Za-z][A-Za-z .]{2,40})/i)?.[1]?.trim() || "";
+          setDriverForm((prev) => ({
+            ...prev,
+            licenceNo: dl || prev.licenceNo,
+            dlName: name ? name.toUpperCase() : prev.dlName,
+            name: prev.name || name,
+            dob: dates.filter((d) => Number(d.slice(0, 4)) < new Date().getFullYear() - 16).sort()[0] || prev.dob,
+            dlValidUpto: dates.filter((d) => d > today).sort().pop() || prev.dlValidUpto,
+            dlRto: dl ? dl.slice(0, 4) : prev.dlRto,
+          }));
+          setDriverOcrStatus("done");
+          showToast(L("Driver details auto-filled from licence photo. Please check once."), "success");
+          return;
         }
       } catch { /* keys not set / function not deployed: Tesseract fallback */ }
       // Preprocess: upscale + grayscale + contrast so OCR reads small

@@ -95,11 +95,12 @@ exports.readLicenceOcr = onCall(
       if (!key) continue;
       try {
         const result = await run(key, base64);
+        console.log("OCR engine", result.engine, "textLen", (result.text || "").length);
         if (!result.fields && result.text && GROQ_API_KEY.value()) {
           try { result.fields = await groqFields(GROQ_API_KEY.value(), result.text); } catch { /* keep text */ }
         }
         return result;
-      } catch { /* next engine */ }
+      } catch (e) { console.log("OCR engine failed", e.message); }
     }
     throw new HttpsError("failed-precondition", "OCR keys are not set yet.");
   },
