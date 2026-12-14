@@ -4659,7 +4659,6 @@ const downloadTicketPdf = async () => {
             className="hidden lg:flex items-center gap-2 bg-slate-700 rounded-full p-1.5 shrink-0 text-white"
           >
             <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "light" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-sun"></i></span>
-            <span className="text-xs font-bold px-0.5">A</span>
             <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "dark" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-moon"></i></span>
           </button>
 
@@ -4829,8 +4828,7 @@ const downloadTicketPdf = async () => {
                   className="flex items-center gap-2 bg-slate-700 rounded-full p-1.5 text-white"
                 >
                   <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "light" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-sun"></i></span>
-                  <span className="text-xs font-bold px-0.5">A</span>
-                  <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "dark" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-moon"></i></span>
+                        <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "dark" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-moon"></i></span>
                 </button>
                 <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1">
                   <button
