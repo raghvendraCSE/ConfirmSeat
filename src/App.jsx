@@ -853,7 +853,7 @@ function App() {
   const [collectionTo, setCollectionTo] = useState("");
   const [collectionExpenses, setCollectionExpenses] = useState([]);
   const [expenseLabel, setExpenseLabel] = useState("");
-  const [driverForm, setDriverForm] = useState({ name: "", phone: "", licenceNo: "", experience: "" });
+  const [driverForm, setDriverForm] = useState({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", aadhaarLast4: "", experience: "" });
   const [expenseAmount, setExpenseAmount] = useState("");
   useEffect(() => {
     if ((currentView === "COLLECTION" || currentView === "VEHICLES") && currentUser?.id) {
@@ -11053,16 +11053,42 @@ const downloadTicketPdf = async () => {
                 <label className="text-xs font-bold text-slate-600">{L("Experience (years)")}
                   <input value={driverForm.experience} onChange={(e) => setDriverForm({ ...driverForm, experience: e.target.value })} type="number" className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="5" />
                 </label>
+                <label className="text-xs font-bold text-slate-600">{L("Date of birth")}
+                  <input value={driverForm.dob} onChange={(e) => setDriverForm({ ...driverForm, dob: e.target.value })} type="date" className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Name on driving licence")}
+                  <input value={driverForm.dlName} onChange={(e) => setDriverForm({ ...driverForm, dlName: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder={L("As printed on the licence")} />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Issuing RTO")}
+                  <input value={driverForm.dlRto} onChange={(e) => setDriverForm({ ...driverForm, dlRto: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="RTO Lucknow" />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Licence class")}
+                  <select value={driverForm.dlType} onChange={(e) => setDriverForm({ ...driverForm, dlType: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white">
+                    <option value="LMV-TR">LMV Transport (commercial car)</option>
+                    <option value="LMV">LMV</option>
+                  </select>
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Licence valid until")}
+                  <input value={driverForm.dlValidUpto} onChange={(e) => setDriverForm({ ...driverForm, dlValidUpto: e.target.value })} type="date" className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("PSV badge number")}
+                  <input value={driverForm.psvBadge} onChange={(e) => setDriverForm({ ...driverForm, psvBadge: e.target.value.toUpperCase() })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder={L("Public service vehicle badge")} />
+                </label>
+                <label className="text-xs font-bold text-slate-600">{L("Aadhaar last 4 digits")}
+                  <input value={driverForm.aadhaarLast4} onChange={(e) => setDriverForm({ ...driverForm, aadhaarLast4: e.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" maxLength={4} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="1234" />
+                </label>
               </div>
+              <p className="text-xs text-slate-500">{L("Only the last 4 digits of Aadhaar are saved. Identity is checked by the admin during approval.")}</p>
               <button
                 type="button"
                 className="bg-[#008CFF] hover:bg-[#0070D1] text-white text-sm font-bold px-5 py-2.5 rounded-full shadow-sm"
                 onClick={async () => {
                   if (!driverForm.name.trim() || !driverForm.phone.trim()) { showToast(L("Driver name and phone are required."), "error"); return; }
+                  if (driverForm.dlValidUpto && driverForm.dlValidUpto < new Date().toISOString().slice(0, 10)) { showToast(L("Driving licence has expired."), "error"); return; }
                   try {
-                    await addOperatorStaff(currentUser.id, { name: driverForm.name.trim(), phone: driverForm.phone.trim(), role: "Driver", licenceNo: driverForm.licenceNo.trim(), experience: driverForm.experience });
+                    await addOperatorStaff(currentUser.id, { name: driverForm.name.trim(), phone: driverForm.phone.trim(), role: "Driver", licenceNo: driverForm.licenceNo.trim().toUpperCase(), experience: driverForm.experience, dob: driverForm.dob, dlName: driverForm.dlName.trim(), dlRto: driverForm.dlRto.trim(), dlType: driverForm.dlType, dlValidUpto: driverForm.dlValidUpto, psvBadge: driverForm.psvBadge.trim(), aadhaarLast4: driverForm.aadhaarLast4 });
                     setOperatorStaffList(await getOperatorStaff(currentUser.id).catch(() => operatorStaffList));
-                    setDriverForm({ name: "", phone: "", licenceNo: "", experience: "" });
+                    setDriverForm({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", aadhaarLast4: "", experience: "" });
                     showToast(L("Driver added. Identity approval is pending."), "success");
                   } catch { showToast(L("Could not save driver."), "error"); }
                 }}
