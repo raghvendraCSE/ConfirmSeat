@@ -201,8 +201,11 @@ export async function createRemoteSeatLock({
       if (holder === userId) return false; // our own earlier hold is replaced
       const l = holdToLocal(tripId, hold);
       if (!l || l.expiresAt <= now) return false;
+      // Normalise direction: return trips have originSeq > destSeq, and
+      // without this a live hold on the reverse leg never clashed (P0 fix).
       const overlaps =
-        Math.max(originSeq, l.originSeq) < Math.min(destSeq, l.destSeq);
+        Math.max(Math.min(originSeq, destSeq), Math.min(l.originSeq, l.destSeq)) <
+        Math.min(Math.max(originSeq, destSeq), Math.max(l.originSeq, l.destSeq));
       return overlaps && l.seats.some((s) => seats.includes(s));
     });
     if (clash) {

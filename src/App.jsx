@@ -794,6 +794,16 @@ function App() {
   const t = (key) => STRINGS[language.toLowerCase()]?.[key] ?? STRINGS.en[key] ?? key;
   // L("English text", ...vars) — Hindi mode looks the text up in HI_TEXT.
   const L = (text, ...vars) => translateText(language, text, vars);
+  // A booking is "mine" by passengerId (the account that booked it).
+  // Email/phone match stays only as a fallback for legacy bookings made
+  // before passengerId was stored — matching on email/phone alone hid
+  // bookings made for a relative with different contact details (P0 fix).
+  const isMyBooking = (b) =>
+    !!currentUser &&
+    (b.passengerId === currentUser.id ||
+      (!b.passengerId &&
+        (b.passengerEmail?.toLowerCase() === currentUser.email ||
+          (!!currentUser.phone && b.passengerPhone === currentUser.phone))));
   useEffect(() => {
     try {
       localStorage.setItem("confirmseat_language", language);
@@ -1162,8 +1172,12 @@ function App() {
     const hash = JSON.stringify(sosIncidents);
     if (cloudHashesRef.current.sosIncidents === hash) return;
     cloudHashesRef.current.sosIncidents = hash;
-    saveCloudRecords("sosIncidents", sosIncidents, currentUser).catch((error) => {
-      console.error("SOS cloud sync failed:", error);
+    // saveCloudRecords never throws for a single record — it reports
+    // { saved, failed, skipped }. Check failed, or a lost SOS report
+    // still looks "saved" to the passenger (P0 fix, 15 Dec 2026).
+    saveCloudRecords("sosIncidents", sosIncidents, currentUser).then((result) => {
+      if (!result || result.failed === 0) return;
+      console.error("SOS cloud sync failed:", result);
       // The submit toast fires on the local add, before this write — if the
       // cloud save fails the user must know, or the report is silently lost.
       showToast(
@@ -4781,11 +4795,7 @@ const downloadTicketPdf = async () => {
             >
               <i className="fa-solid fa-ticket mr-1.5"></i> {t("nav.myBookings")} (
               {currentUser
-                ? bookings.filter(
-                    (b) =>
-                      b.passengerEmail?.toLowerCase() === currentUser.email ||
-                      b.passengerPhone === currentUser.phone,
-                  ).length
+                ? bookings.filter(isMyBooking).length
                 : 0}
               )
             </button>
@@ -5043,12 +5053,7 @@ const downloadTicketPdf = async () => {
                 <i className="fa-solid fa-ticket mr-1.5"></i>{" "}
                 {t("nav.myBookings")} (
                 {currentUser
-                  ? bookings.filter(
-                      (b) =>
-                        b.passengerEmail?.toLowerCase() ===
-                          currentUser.email ||
-                        b.passengerPhone === currentUser.phone,
-                    ).length
+                  ? bookings.filter(isMyBooking).length
                   : 0}
                 )
               </button>
@@ -7388,7 +7393,7 @@ const downloadTicketPdf = async () => {
                   {L("Report a safety incident")}
                 </h2>
                 <p className="text-sm text-slate-500 mt-1">
-                  {L("Your report will be saved in this prototype and shown in the admin dashboard on this same browser.")}
+                  {L("Your report is saved securely and shown to the ConfirmSeats admin team.")}
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -8040,11 +8045,7 @@ const downloadTicketPdf = async () => {
               </button>
             </div>
 
-            {bookings.filter(
-              (b) =>
-                b.passengerEmail?.toLowerCase() === currentUser.email ||
-                b.passengerPhone === currentUser.phone,
-            ).length === 0 ? (
+            {bookings.filter(isMyBooking).length === 0 ? (
               <div className="bg-white rounded-2xl p-8 text-center border border-slate-200">
                 <p className="text-slate-500 text-sm">
                   {t("bookings.none")} {currentUser.email}.
@@ -8053,11 +8054,7 @@ const downloadTicketPdf = async () => {
             ) : (
               <div className="space-y-4">
                 {bookings
-                  .filter(
-                    (b) =>
-                      b.passengerEmail?.toLowerCase() === currentUser.email ||
-                      b.passengerPhone === currentUser.phone,
-                  )
+                  .filter(isMyBooking)
                   .map((bkg) => {
                     const orig = AUTHORIZED_STOPS.find(
                       (s) => s.id === bkg.originId,
@@ -8074,6 +8071,14 @@ const downloadTicketPdf = async () => {
                     // reconciliation (function or client effect) lands —
                     // the card shows the trip's truth, not the stale row.
                     const tripCancelled = trip?.status === "CANCELLED";
+                    // No Cancel/Reschedule once the trip has started,
+                    // finished, or its departure time has passed (P0 fix).
+                    const tripDeparted =
+                      trip?.status === "IN_PROGRESS" ||
+                      trip?.status === "COMPLETED" ||
+                      (!!trip?.date &&
+                        !!trip?.departureTime &&
+                        new Date(`${trip.date}T${trip.departureTime}`) <= new Date());
                     const displayStatus =
                       tripCancelled && bkg.status === "CONFIRMED"
                         ? "TRIP_CANCELLED"
@@ -8354,6 +8359,7 @@ const downloadTicketPdf = async () => {
                             Not offered when the operator already cancelled
                             the trip — the banner above owns that state. */}
                         {!tripCancelled &&
+                          !tripDeparted &&
                           (bkg.status === "CONFIRMED" ||
                             bkg.status === "PENDING_VERIFICATION") && (
                           <div className="pt-2 border-t border-slate-100 flex justify-end gap-4">
@@ -8429,6 +8435,8 @@ const downloadTicketPdf = async () => {
                               booking={bkg}
                               currentUser={currentUser}
                               trips={trips}
+                              bookings={bookings}
+                              seatLocks={effectiveSeatLocks}
                               onDone={(result) => {
                                 setRescheduleDone(true);
                                 setBookings((prev) => {
@@ -12275,8 +12283,7 @@ const downloadTicketPdf = async () => {
           const myActiveBooking = bookings.find(
             (b) =>
               b.status === "CONFIRMED" &&
-              (b.passengerEmail || "").toLowerCase() ===
-                (currentUser.email || "").toLowerCase() &&
+              isMyBooking(b) &&
               activeTrips.some((t) => t.id === b.tripId),
           );
           activeTrip = myActiveBooking

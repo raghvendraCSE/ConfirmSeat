@@ -51,7 +51,10 @@ import {
   cancelBookingWithSeats,
   createBookingWithSeats,
 } from "../lib/cloudData.js";
-import { calculateFare } from "../features/booking/bookingLogic.js";
+import {
+  calculateFare,
+  getOccupiedSeatsForSegment,
+} from "../features/booking/bookingLogic.js";
 
 function newBookingId() {
   return "CS-" + Math.floor(100000 + Math.random() * 900000);
@@ -74,6 +77,8 @@ export default function RescheduleFlow({
   trips = [],
   availableSeats,
   takenSeats = [],
+  bookings = [],
+  seatLocks = [],
   onDone,
   onCancel,
   onCheckout,
@@ -111,13 +116,28 @@ export default function RescheduleFlow({
     candidates.find((t) => t.id === selectedTripId) || null;
 
   const seatOptions = useMemo(() => {
+    // Real seat map: parent prop wins, else the picked car's capacity
+    // (a 4-seat car must not show 16 seats — P0 fix, 15 Dec 2026).
+    const capacity = Number(selectedTrip?.totalCapacity) || 0;
     const base =
       Array.isArray(availableSeats) && availableSeats.length > 0
         ? availableSeats
-        : Array.from({ length: 16 }, (_, i) => i + 1);
+        : capacity > 0
+          ? Array.from({ length: capacity }, (_, i) => i + 1)
+          : Array.from({ length: 16 }, (_, i) => i + 1);
     const taken = new Set(takenSeats || []);
+    if (selectedTrip && (bookings.length > 0 || seatLocks.length > 0)) {
+      getOccupiedSeatsForSegment(
+        selectedTrip.id,
+        booking.originSeq,
+        booking.destSeq,
+        bookings,
+        seatLocks,
+        selectedTrip.blockedSeats || [],
+      ).forEach((s) => taken.add(s));
+    }
     return base.map((seat) => ({ seat, taken: taken.has(seat) }));
-  }, [availableSeats, takenSeats]);
+  }, [availableSeats, takenSeats, selectedTrip, bookings, seatLocks, booking]);
 
   const newTotalFare = selectedTrip
     ? calculateFare(selectedTrip, booking.originId, booking.destinationId) *
@@ -158,12 +178,11 @@ export default function RescheduleFlow({
 
     setBusy(true);
     try {
-      // Step 1 — cancel the old booking (releases its seats).
-      await cancelBookingWithSeats(booking, refundAmount, currentUser);
-
-      // Step 2a — RAZORPAY: hand off to the existing checkout. A new online
-      // payment must be collected there; this component invents no payment id.
+      // RAZORPAY: hand off to the existing checkout (old booking cancelled
+      // first, as before — a new online payment must be collected there;
+      // this component invents no payment id).
       if (needsCheckout) {
+        await cancelBookingWithSeats(booking, refundAmount, currentUser);
         const result = {
           oldBookingId: booking.id,
           newBooking: null,
@@ -182,7 +201,9 @@ export default function RescheduleFlow({
         return;
       }
 
-      // Step 2b — CASH / UPI_MANUAL: create the new booking directly.
+      // CASH / UPI_MANUAL: create the new booking FIRST, cancel the old
+      // one only after it succeeds — cancelling first lost the passenger's
+      // seat whenever creation failed (P0 fix, 15 Dec 2026).
       const newBooking = {
         id: newBookingId(),
         passengerId: currentUser.id,
@@ -213,8 +234,18 @@ export default function RescheduleFlow({
         utr: needsUtr ? utr.trim().toUpperCase() : "",
         cashCollected: false,
         rescheduledFrom: booking.id,
+        // Required create fields carried over from the old booking —
+        // without these createBookingWithSeats threw BOOKING_FIELDS_MISSING
+        // and every reschedule failed (P0 fix, 15 Dec 2026).
+        passengerGender: booking.passengerGender || "",
+        luggage: booking.luggage || "SMALL_BAG",
+        pickupLat: booking.pickupLat ?? null,
+        pickupLng: booking.pickupLng ?? null,
       };
       await createBookingWithSeats(newBooking, currentUser);
+
+      // New booking is safe — now cancel the old one.
+      await cancelBookingWithSeats(booking, refundAmount, currentUser);
 
       // Best-effort link on the old booking. Needs the rules allowlist
       // update (PHASE4-INTEGRATION.md); if it fails, ignore it — the
@@ -242,11 +273,11 @@ export default function RescheduleFlow({
       setError(
         err?.message === "SEAT_ALREADY_BOOKED" ||
           err?.message === "SEAT_LOCK_COLLISION"
-          ? L("Those seats were just taken on the new trip. Your old booking is cancelled — please pick different seats and book again.")
+          ? L("Those seats were just taken on the new trip. Your old booking is still active — please pick different seats.")
           : err?.message === "UTR_ALREADY_USED"
             ? L("This UTR was already used for another booking.")
             : L(
-                "Reschedule could not be completed. Your old booking is cancelled and its refund is recorded — please contact support with booking {0}.",
+                "Reschedule could not be completed. Your old booking is still active — please try again or contact support with booking {0}.",
                 booking.id,
               ),
       );
