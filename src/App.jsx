@@ -622,6 +622,11 @@ function App() {
   const [language, setLanguage] = useState(
     () => localStorage.getItem("confirmseat_language") || "EN",
   );
+  const [theme, setTheme] = useState(() => localStorage.getItem("confirmseat_theme") || "light");
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    try { localStorage.setItem("confirmseat_theme", theme); } catch { /* ignore */ }
+  }, [theme]);
   const t = (key) => STRINGS[language.toLowerCase()]?.[key] ?? STRINGS.en[key] ?? key;
   // L("English text", ...vars) — Hindi mode looks the text up in HI_TEXT.
   const L = (text, ...vars) => translateText(language, text, vars);
@@ -4645,6 +4650,18 @@ const downloadTicketPdf = async () => {
             )}
           </div>
           )}
+
+          {/* Theme toggle (light / dark) */}
+          <button
+            type="button"
+            aria-label={L("Toggle dark mode")}
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            className="hidden lg:flex items-center gap-2 bg-slate-700 rounded-full p-1.5 shrink-0 text-white"
+          >
+            <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "light" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-sun"></i></span>
+            <span className="text-xs font-bold px-0.5">A</span>
+            <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "dark" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-moon"></i></span>
+          </button>
 
           {/* Language toggle (EN / हिंदी) — passenger screens */}
           <div className="hidden lg:flex items-center bg-slate-100 border border-slate-200 rounded-full p-1 shrink-0">
