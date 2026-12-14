@@ -9915,6 +9915,20 @@ const downloadTicketPdf = async () => {
                                                   {openTripPassengers === trip.id ? L("Hide passengers") : L("View passengers")}
                                                 </button>
                                               )}
+                                              {tripPassengers.length > 0 && ["COMPLETED", "CANCELLED", "EXPIRED", "AWAITING_COMPLETION"].includes(trip.status) && (
+                                                <button type="button" className="ml-2 font-bold text-[#008CFF] hover:underline" onClick={() => {
+                                                  const rows = [["Booking", "Passenger", "Phone", "Seats", "From", "To", "Status", "Total fare", "Advance", "Balance"]];
+                                                  tripPassengers.forEach((b) => rows.push([b.id, b.passengerName || "", b.passengerPhone || "", (b.seats || []).join(" "), b.originId || "", b.destinationId || "", b.status || "", b.totalFare ?? "", b.advancePaid ?? "", b.balanceDue ?? ""]));
+                                                  const csv = rows.map((r) => r.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\n");
+                                                  const a = document.createElement("a");
+                                                  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+                                                  a.download = "passengers-" + trip.id + ".csv";
+                                                  a.click();
+                                                  URL.revokeObjectURL(a.href);
+                                                }}>
+                                                  {L("Download list")}
+                                                </button>
+                                              )}
                                               {openTripPassengers === trip.id && (
                                                 <ul className="mt-1.5 space-y-1 bg-white border border-slate-200 rounded-lg p-2">
                                                   {tripPassengers.map((b) => (
@@ -10194,7 +10208,10 @@ const downloadTicketPdf = async () => {
                 // Booking list vs Checked-in list (14 Dec 2026): a booked
                 // passenger shows in the Booking list; once the operator
                 // scans their ticket, the name moves to Checked in.
-                const displayBookings = manifestBookings.filter((b) =>
+                // Past-trip passengers live with the trip in Past Trips
+                // above; repeating them in the manifest is pointless
+                // (Giri, 14 Dec 2026). Manifest = active + upcoming only.
+                const displayBookings = manifestBookings.filter((b) => tripRank(b) < 2).filter((b) =>
                   manifestFilter === "BOOKED"
                     ? (b.status === "CONFIRMED" && !b.checkedIn) || b.status === "PENDING_VERIFICATION"
                     : manifestFilter === "CHECKED_IN"
