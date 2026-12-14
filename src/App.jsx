@@ -847,6 +847,7 @@ function App() {
   const [scanTarget, setScanTarget] = useState(null);
   const scanVideoRef = useRef(null);
   const scanStreamRef = useRef(null);
+  const [driverSubmitting, setDriverSubmitting] = useState(false);
   const [driverOcrDetail, setDriverOcrDetail] = useState("");
   const [driverOcrStatus, setDriverOcrStatus] = useState("");
   const [driverApplications, setDriverApplications] = useState([]);
@@ -11283,11 +11284,14 @@ const downloadTicketPdf = async () => {
               )}
               <button
                 type="button"
-                className="bg-[#008CFF] hover:bg-[#0070D1] text-white text-sm font-bold px-5 py-2.5 rounded-full shadow-sm"
+                disabled={driverSubmitting}
+                className="bg-[#008CFF] hover:bg-[#0070D1] disabled:opacity-60 text-white text-sm font-bold px-5 py-2.5 rounded-full shadow-sm"
                 onClick={async () => {
+                  if (driverSubmitting) return;
                   if (!driverForm.name.trim() || !driverForm.phone.trim()) { showToast(L("Driver name and phone are required."), "error"); return; }
                   if (driverForm.dlValidUpto && driverForm.dlValidUpto < new Date().toISOString().slice(0, 10)) { showToast(L("Driving licence has expired."), "error"); return; }
                   if (!driverFiles.dlFront || !driverFiles.dlBack || !driverFiles.photo) { showToast(L("Upload licence front photo, licence back photo and driver photo."), "error"); return; }
+                  setDriverSubmitting(true);
                   try {
                     const [dlFront, dlBack, driverPhoto] = await Promise.all([
                       uploadOperatorDoc(currentUser.id, "dl-front", driverFiles.dlFront),
@@ -11310,10 +11314,10 @@ const downloadTicketPdf = async () => {
                     setDriverForm({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", experience: "" });
                     setDriverFiles({ dlFront: null, dlBack: null, photo: null });
                     showToast(L("Driver added. Identity approval is pending."), "success");
-                  } catch { showToast(L("Could not save driver."), "error"); }
+                  } catch { showToast(L("Could not save driver."), "error"); } finally { setDriverSubmitting(false); }
                 }}
               >
-                {L("Add Driver")}
+                {driverSubmitting ? L("Adding…") : L("Add Driver")}
               </button>
               {operatorStaffList.filter((x) => /driver/i.test(x.role || "")).length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
