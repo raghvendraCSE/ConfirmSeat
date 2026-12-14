@@ -11415,33 +11415,11 @@ const downloadTicketPdf = async () => {
           <span>{L("Trip")}</span>
         </button>
         <button
-          onClick={() => {
-            if (!currentUser) openAuth("login");
-            else setCurrentView("MY_BOOKINGS");
-          }}
-          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "MY_BOOKINGS" ? "text-[#008CFF]" : "text-slate-500"}`}
+          onClick={() => setCurrentView("SUPPORT")}
+          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SUPPORT" ? "text-[#008CFF]" : "text-slate-500"}`}
         >
-          <i className="fa-solid fa-ticket text-base mb-0.5"></i>
-          <span>{L("My Bookings")}</span>
-        </button>
-        <button
-          onClick={() => setCurrentView("SOS")}
-          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "SOS" ? "text-rose-600" : "text-rose-500"}`}
-          aria-label={L("SOS emergency help")}
-        >
-          <span className="-mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-rose-600 text-white shadow-lg shadow-rose-900/30 ring-4 ring-white">
-            <i className="fa-solid fa-triangle-exclamation text-xl"></i>
-          </span>
-          <span className="mt-0.5">{t("nav.sos")}</span>
-        </button>
-        {/* Track lives here for one-tap access during a trip; Help &
-            Support stays in the menu. */}
-        <button
-          onClick={() => setCurrentView("TRACK")}
-          className={`flex flex-1 flex-col items-center justify-center text-[11px] font-bold py-1 ${currentView === "TRACK" ? "text-[#008CFF]" : "text-slate-500"}`}
-        >
-          <i className="fa-solid fa-location-dot text-base mb-0.5"></i>
-          <span>{t("nav.trackBus")}</span>
+          <i className="fa-solid fa-headset text-base mb-0.5"></i>
+          <span>{L("Help & Support")}</span>
         </button>
         <button
           onClick={() => {
