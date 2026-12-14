@@ -203,3 +203,5 @@
 .dark .bg-\[linear-gradient\(180deg\,\#050B1F_0\%\,\#0A1F44_340px\,\#DCEBFF_720px\,\#EAF4FF_100\%\)\] { background: linear-gradient(180deg,#050B1F 0%,#0A1F44 340px,#0f172a 720px,#0f172a 100%) !important; }
 .dark .hover\:bg-white:hover, .dark .focus-within\:bg-white:focus-within, .dark .focus\:bg-white:focus { background-color: #334155 !important; }
 .dark .bg-slate-100\/80, .dark .bg-white\/80 { background-color: #1e293b !important; }
+.dark .hover\:bg-slate-50:hover, .dark .hover\:bg-slate-100:hover { background-color: #334155 !important; }
+.dark .bg-slate-50\/60 { background-color: #1e293b !important; }
