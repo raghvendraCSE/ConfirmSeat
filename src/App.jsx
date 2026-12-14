@@ -4409,7 +4409,7 @@ const downloadTicketPdf = async () => {
       if (!blob) return;
       const file = new File([blob], scanTarget + "-scan.jpg", { type: "image/jpeg" });
       setDriverFiles((prev) => ({ ...prev, [scanTarget]: file }));
-      if (scanTarget === "dlFront") handleLicenceOcr(file);
+      if (scanTarget === "dlFront" || scanTarget === "dlBack") handleLicenceOcr(file);
       closeCameraScan();
     }, "image/jpeg", 0.9);
   };
@@ -11260,7 +11260,7 @@ const downloadTicketPdf = async () => {
                       </button>
                       <label className="flex-1 text-center cursor-pointer bg-white border border-slate-300 text-slate-700 font-bold px-3 py-2.5 rounded-xl">
                         <i className="fa-solid fa-upload mr-1.5"></i>{L("Upload")}
-                        <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront") handleLicenceOcr(f); }} />
+                        <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront" || key === "dlBack") handleLicenceOcr(f); }} />
                       </label>
                     </div>
                     {driverFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{driverFiles[key].name}</span>}
