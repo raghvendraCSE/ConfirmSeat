@@ -9772,9 +9772,22 @@ const downloadTicketPdf = async () => {
                 );
                 const tripHeaderInfo = (bkg) => {
                   const tr = tripById[bkg.tripId];
-                  const count = displayBookings.filter((x) => x.tripId === bkg.tripId && x.status === "CONFIRMED").length;
+                  const tripBookings = manifestBookings.filter((x) => x.tripId === bkg.tripId);
+                  const tripConfirmed = tripBookings.filter((x) => x.status === "CONFIRMED");
+                  const count = tripConfirmed.length;
+                  const cancelled = tripBookings.filter((x) => x.status === "CANCELLED").length;
+                  const cashPending = tripConfirmed.filter((b) => b.paymentMode === "CASH" && !b.cashCollected && !b.operatorReportedCollected)
+                    .reduce((a, b) => a + (Number(b.totalFare) || (Number(b.advancePaid) || 0) + (Number(b.balanceDue) || 0)), 0);
+                  const stops = {};
+                  tripConfirmed.forEach((b) => {
+                    stops[b.originId] = stops[b.originId] || { board: 0, drop: 0 };
+                    stops[b.destinationId] = stops[b.destinationId] || { board: 0, drop: 0 };
+                    stops[b.originId].board += (b.seats || []).length || 1;
+                    stops[b.destinationId].drop += (b.seats || []).length || 1;
+                  });
+                  const stopWise = Object.entries(stops).map(([stop, v]) => `${stop}: ${v.board} ${L("boarding ·")} ${v.drop} ${L("dropping")}`).join(" · ");
                   const statusLabel = !tr ? "" : tr.status === "IN_PROGRESS" ? L("Active trip") : tr.status === "SCHEDULED" ? L("Upcoming trip") : tr.status === "CANCELLED" ? L("Cancelled trip") : L("Past trip");
-                  return { tr, count, statusLabel };
+                  return { tr, count, cancelled, cashPending, stopWise, statusLabel };
                 };
                 const isFirstOfTrip = (idx) => idx === 0 || displayBookings[idx - 1].tripId !== displayBookings[idx].tripId;
                 // Past/cancelled trip passengers stay hidden until the
@@ -9855,32 +9868,8 @@ const downloadTicketPdf = async () => {
                     byStop[b.originId].board += (b.seats || []).length || 1;
                     byStop[b.destinationId].drop += (b.seats || []).length || 1;
                   });
-                  const now = new Date();
-                  const sum = (days) => confirmed.filter((b) => {
-                    const t = Date.parse(String(b.bookingTime || "").replace(" ", "T")) || 0;
-                    return now - t <= days * 86400000;
-                  }).reduce((acc, b) => acc
-                    + (b.paymentMode !== "CASH" || b.cashCollected || b.operatorReportedCollected ? Number(b.advancePaid) || 0 : 0)
-                    + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0), 0);
-                  // Cash booking: nothing is paid yet, so the operator's
-                  // pending amount is the TOTAL fare until cash is marked
-                  // collected at boarding (14 Dec 2026).
-                  const pendingAmount = (b) => b.operatorReportedCollected
-                    ? 0
-                    : b.paymentMode === "CASH" && !b.cashCollected
-                      ? Number(b.totalFare) || (Number(b.advancePaid) || 0) + (Number(b.balanceDue) || 0)
-                      : Number(b.balanceDue) || 0;
-                  const pending = confirmed.reduce((a, b) => a + pendingAmount(b), 0);
                   return (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                        {[[L("Today"), sum(1)], [L("This week"), sum(7)], [L("This month"), sum(30)], [L("Balance pending"), pending]].map(([label, val]) => (
-                          <div key={label} className="bg-slate-50 border border-slate-200 rounded-xl py-3">
-                            <div className="text-base font-extrabold text-brand-navy">₹{val}</div>
-                            <div className="text-[11px] font-bold text-slate-500">{label}</div>
-                          </div>
-                        ))}
-                      </div>
                       <div className="flex flex-wrap gap-2 text-xs">
                         <span className="bg-slate-100 text-slate-700 font-semibold px-2.5 py-1 rounded-full">
                           {L("Bookings:")} {confirmed.length} {L("confirmed ·")} {manifestBookings.filter((b) => b.status === "CANCELLED").length} {L("cancelled")}
@@ -9948,6 +9937,8 @@ const downloadTicketPdf = async () => {
                         onClick={past ? () => togglePastTrip(bkg) : undefined}
                       >
                         {h.statusLabel}: {h.tr ? `${h.tr.originId} → ${h.tr.destinationId} · ${h.tr.date} · ${h.tr.departureTime}${h.tr.regNo ? ` · ${h.tr.regNo}` : ""}` : bkg.tripId}
+                        <span className="block font-semibold text-blue-200">{L("Bookings:")} {h.count} {L("confirmed ·")} {h.cancelled} {L("cancelled")} · {L("Cash pending: ₹")}{h.cashPending}</span>
+                        {h.stopWise && <span className="block font-semibold text-blue-200">{L("Stop-wise:")} {h.stopWise}</span>}
                         <span className="block font-semibold text-blue-200">{L("{0} passenger(s) on this trip", h.count)}{past && !isPastTripOpen(bkg) ? L(" — tap to view") : ""}{past ? (isPastTripOpen(bkg) ? " ▴" : " ▾") : ""}</span>
                       </div>
                     ); })()}
@@ -10141,6 +10132,7 @@ const downloadTicketPdf = async () => {
                           <tr className={`bg-brand-navy text-white ${past ? "cursor-pointer" : ""}`} onClick={past ? () => togglePastTrip(bkg) : undefined}>
                             <td colSpan={9} className="py-2.5 px-3 font-bold">
                               {h.statusLabel}: {h.tr ? `${h.tr.originId} → ${h.tr.destinationId} · ${h.tr.date} · ${h.tr.departureTime}${h.tr.regNo ? ` · ${h.tr.regNo}` : ""}` : bkg.tripId}
+                              <span className="block font-semibold text-blue-200">{L("Bookings:")} {h.count} {L("confirmed ·")} {h.cancelled} {L("cancelled")} · {L("Cash pending: ₹")}{h.cashPending}{h.stopWise ? ` · ${L("Stop-wise:")} ${h.stopWise}` : ""}</span>
                               <span className="font-semibold text-blue-200"> · {L("{0} passenger(s) on this trip", h.count)}{past && !isPastTripOpen(bkg) ? L(" — click to view") : ""}{past ? (isPastTripOpen(bkg) ? " ▴" : " ▾") : ""}</span>
                             </td>
                           </tr>
