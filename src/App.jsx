@@ -843,7 +843,7 @@ function App() {
   const [collectionTo, setCollectionTo] = useState("");
   const [collectionExpenses, setCollectionExpenses] = useState([]);
   const [expenseLabel, setExpenseLabel] = useState("");
-  const [vehicleFiles, setVehicleFiles] = useState({ rc: null, permit: null, fitness: null, insurance: null });
+  const [vehicleFiles, setVehicleFiles] = useState({ rc: null, permit: null, fitness: null, insurance: null, vehiclePhoto: null });
   const [scanTarget, setScanTarget] = useState(null);
   const scanVideoRef = useRef(null);
   const scanStreamRef = useRef(null);
@@ -10794,8 +10794,8 @@ const downloadTicketPdf = async () => {
                     }
                     let uploadedDocs = {};
                     try {
-                      for (const key of ["rc", "permit", "fitness", "insurance"]) {
-                        if (vehicleFiles[key]) uploadedDocs[key] = (await uploadOperatorDoc(currentUser.id, key, vehicleFiles[key])).url;
+                      for (const key of ["rc", "permit", "fitness", "insurance", "vehiclePhoto"]) {
+                        if (vehicleFiles[key]) uploadedDocs[key] = (await uploadOperatorDoc(currentUser.id, key === "vehiclePhoto" ? "vehicle-photo" : key, vehicleFiles[key])).url;
                       }
                     } catch {
                       showToast(L("Document upload failed. Please try again."), "error");
@@ -10830,6 +10830,7 @@ const downloadTicketPdf = async () => {
                       permitValidUpto: vehicleForm.permitValidUpto,
                       fitnessValidUpto: vehicleForm.fitnessValidUpto,
                       insuranceValidUpto: vehicleForm.insuranceValidUpto,
+                      ...(uploadedDocs.vehiclePhoto ? { vehiclePhotoUrl: uploadedDocs.vehiclePhoto } : {}),
                       documents: {
                         rc: uploadedDocs.rc || "PENDING_REVIEW",
                         fitness: uploadedDocs.fitness || "PENDING_REVIEW",
@@ -11188,7 +11189,7 @@ const downloadTicketPdf = async () => {
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
                     />
                   </label>
-                  {[["rc", L("RC photo (required) — scan or upload")], ["permit", L("Permit photo (optional)")], ["fitness", L("Fitness photo (optional)")], ["insurance", L("Insurance photo (optional)")]].map(([key, label]) => (
+                  {[["vehiclePhoto", L("Vehicle photo (optional)")], ["rc", L("RC photo (required) — scan or upload")], ["permit", L("Permit photo (optional)")], ["fitness", L("Fitness photo (optional)")], ["insurance", L("Insurance photo (optional)")]].map(([key, label]) => (
                     <label key={key} className="text-xs font-bold text-slate-600">{label}
                       <input type="file" accept="image/*,application/pdf" onChange={(e) => setVehicleFiles({ ...vehicleFiles, [key]: e.target.files?.[0] || null })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
                       {vehicleFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{vehicleFiles[key].name}</span>}
