@@ -11226,7 +11226,7 @@ const downloadTicketPdf = async () => {
                 <label className="text-xs font-bold text-slate-600">{L("Licence number")}
                   <input value={driverForm.licenceNo} onChange={(e) => setDriverForm({ ...driverForm, licenceNo: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="UP32 20240001234" />
                 </label>
-                <label className="text-xs font-bold text-slate-600">{L("Experience (years)")}
+                <label className="text-xs font-bold text-slate-600">{L("Experience (years) (optional)")}
                   <input value={driverForm.experience} onChange={(e) => setDriverForm({ ...driverForm, experience: e.target.value })} type="number" className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="5" />
                 </label>
                 <label className="text-xs font-bold text-slate-600">{L("Date of birth")}
