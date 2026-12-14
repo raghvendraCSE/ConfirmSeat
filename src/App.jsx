@@ -854,6 +854,7 @@ function App() {
   const [collectionTo, setCollectionTo] = useState("");
   const [collectionExpenses, setCollectionExpenses] = useState([]);
   const [expenseLabel, setExpenseLabel] = useState("");
+  const [vehicleFiles, setVehicleFiles] = useState({ rc: null, permit: null, fitness: null, insurance: null });
   const [driverFiles, setDriverFiles] = useState({ dlFront: null, dlBack: null, photo: null });
   const [driverForm, setDriverForm] = useState({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", experience: "" });
   const [expenseAmount, setExpenseAmount] = useState("");
@@ -10569,7 +10570,7 @@ const downloadTicketPdf = async () => {
                   )}
                 </div>
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
                     const regNo = formatReg(vehicleForm.regNo);
                     const year = Number(vehicleForm.year),
@@ -10630,6 +10631,19 @@ const downloadTicketPdf = async () => {
                       );
                       return;
                     }
+                    if (!vehicleFiles.rc) {
+                      showToast(L("RC photo is required. Permit, fitness and insurance are optional."), "error");
+                      return;
+                    }
+                    let uploadedDocs = {};
+                    try {
+                      for (const key of ["rc", "permit", "fitness", "insurance"]) {
+                        if (vehicleFiles[key]) uploadedDocs[key] = (await uploadOperatorDoc(currentUser.id, key, vehicleFiles[key])).url;
+                      }
+                    } catch {
+                      showToast(L("Document upload failed. Please try again."), "error");
+                      return;
+                    }
                     const item = {
                       id: pendingVehId,
                       operatorId: currentUser.id,
@@ -10660,10 +10674,10 @@ const downloadTicketPdf = async () => {
                       fitnessValidUpto: vehicleForm.fitnessValidUpto,
                       insuranceValidUpto: vehicleForm.insuranceValidUpto,
                       documents: {
-                        rc: "PENDING_REVIEW",
-                        fitness: "PENDING_REVIEW",
-                        permit: "PENDING_REVIEW",
-                        insurance: "PENDING_REVIEW",
+                        rc: uploadedDocs.rc || "PENDING_REVIEW",
+                        fitness: uploadedDocs.fitness || "PENDING_REVIEW",
+                        permit: uploadedDocs.permit || "PENDING_REVIEW",
+                        insurance: uploadedDocs.insurance || "PENDING_REVIEW",
                       },
                       ...(vehicleForm.comfortTags.length
                         ? { comfortTags: vehicleForm.comfortTags }
@@ -11019,7 +11033,7 @@ const downloadTicketPdf = async () => {
                   </label>
                   <div className="sm:col-span-2 lg:col-span-3">
                     <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3 mb-3">
-                      {L("Note: this form records vehicle details and dates, not the actual RC/permit/fitness/insurance files. Upload securely to private storage before production.")}
+{L("RC photo is required. Permit, fitness and insurance photos are optional.")}
                     </p>
                     <button
                       type="submit"
