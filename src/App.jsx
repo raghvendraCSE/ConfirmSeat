@@ -84,7 +84,10 @@ import {
   boardingPointsFor,
   defaultBoardingPoint,
   CITY_MASTER_LIST,
-  distanceKm,
+  POPULAR_CITY_IDS,
+  searchMasterList,
+  nearestEnabledPoint,
+  districtPointsFor,
 } from "./data/index.js";
 
 import AppFooter from "./components/AppFooter.jsx";
@@ -442,28 +445,34 @@ function shortStopName(name) {
 }
 
 
-// From/To type-ahead (14 Dec 2026): type a city or boarding point
-// (English or Hindi) and pick from enabled cities + their boarding
-// points. Typing a place that is not an enabled city (a disabled
-// district / kasba in the 75-district master list) shows the NEAREST
-// enabled city with approximate distance, so the passenger can still
-// start from the closest point where cars actually run. Coordinates
-// are baked in from OpenStreetMap — no live geocoding, no Google API.
-function CitySearchField({ stopId, onSelect, L, ariaLabel }) {
+// From/To type-ahead (14 Dec 2026): opening the field shows only
+// the popular enabled cities; typing searches ALL 75 UP districts
+// plus enabled cities' boarding points (English or Hindi). Enabled
+// cities are bookable as before. A non-enabled district is visible
+// in results, marked "cars do not run from here yet", and picking
+// it selects the NEAREST enabled city with approximate distance —
+// it never becomes a bookable From/To itself. Coordinates are
+// baked in from OpenStreetMap — no live geocoding, no Google API.
+function CitySearchField({ stopId, onSelect, L, language, ariaLabel }) {
   const selected = AUTHORIZED_STOPS.find((st) => st.id === stopId);
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const displayText = open ? text : L(shortStopName(selected?.name || ""));
   const query = text.trim().toLowerCase();
   const enabled = CITY_MASTER_LIST.filter((c) => c.enabledInFromTo);
-  const cityMatches = query
-    ? enabled.filter(
-        (c) =>
-          c.name.toLowerCase().includes(query) ||
-          c.district.toLowerCase().includes(query) ||
-          c.nameHi.includes(text.trim()),
-      )
-    : enabled;
+  const cityName = (c) => (language === "HI" ? c.nameHi : c.name);
+  // Empty field: only the popular enabled cities (user, 14 Dec:
+  // "search krne pr dikhe otherwise 5-6 hi dikhe").
+  const popularCities = POPULAR_CITY_IDS.map((id) =>
+    enabled.find((c) => c.id === id),
+  ).filter(Boolean);
+  // Typing: search every district; enabled first, then the rest.
+  const districtMatches = query ? searchMasterList(text) : [];
+  const enabledMatches = districtMatches.filter((c) => c.enabledInFromTo);
+  const disabledMatches = districtMatches
+    .filter((c) => !c.enabledInFromTo)
+    .map((place) => ({ place, nearest: nearestEnabledPoint(place) }))
+    .filter((row) => row.nearest);
   const pointMatches = query
     ? enabled.flatMap((c) =>
         boardingPointsFor(c.id)
@@ -475,32 +484,25 @@ function CitySearchField({ stopId, onSelect, L, ariaLabel }) {
           .map((point) => ({ city: c, point })),
       )
     : [];
-  // Nearest enabled city for a typed non-enabled place.
-  const nearestSuggestions =
-    query.length >= 2 && cityMatches.length === 0
-      ? CITY_MASTER_LIST.filter(
-          (c) =>
-            !c.enabledInFromTo &&
-            (c.name.toLowerCase().includes(query) ||
-              c.district.toLowerCase().includes(query) ||
-              c.nameHi.includes(text.trim())),
-        )
-          .slice(0, 3)
-          .map((place) => {
-            let best = null;
-            enabled.forEach((c) => {
-              const km = distanceKm([place.lat, place.lng], [c.lat, c.lng]);
-              if (km !== null && (!best || km < best.km)) best = { city: c, km };
-            });
-            return best ? { place, ...best } : null;
-          })
-          .filter(Boolean)
-      : [];
   const pick = (cityId) => {
     onSelect(cityId);
     setText("");
     setOpen(false);
   };
+  const enabledRow = (c) => (
+    <button
+      key={c.id}
+      type="button"
+      onMouseDown={(e) => {
+        e.preventDefault();
+        pick(c.id);
+      }}
+      className="w-full px-4 py-2.5 hover:bg-slate-50 flex items-center gap-2 text-left"
+    >
+      <i className="fa-solid fa-location-dot text-[#008CFF] text-xs"></i>
+      <span className="font-bold text-brand-navy">{cityName(c)}</span>
+    </button>
+  );
   return (
     <div className="relative">
       <input
@@ -519,20 +521,13 @@ function CitySearchField({ stopId, onSelect, L, ariaLabel }) {
       <i className="fa-solid fa-chevron-down text-xs text-slate-400 absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none"></i>
       {open && (
         <div className="absolute left-0 right-0 top-full mt-2 z-30 bg-white rounded-2xl border border-slate-200 shadow-2xl shadow-slate-900/15 max-h-72 overflow-y-auto py-1.5 text-left">
-          {cityMatches.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                pick(c.id);
-              }}
-              className="w-full px-4 py-2.5 hover:bg-slate-50 flex items-center gap-2 text-left"
-            >
-              <i className="fa-solid fa-location-dot text-[#008CFF] text-xs"></i>
-              <span className="font-bold text-brand-navy">{L(c.name)}</span>
-            </button>
-          ))}
+          {!query && popularCities.map(enabledRow)}
+          {!query && (
+            <div className="px-4 py-2 text-xs text-slate-400 border-t border-slate-100">
+              {L("Type to search all 75 districts")}
+            </div>
+          )}
+          {query && enabledMatches.map(enabledRow)}
           {pointMatches.map(({ city, point }) => (
             <button
               key={city.id + point}
@@ -546,35 +541,46 @@ function CitySearchField({ stopId, onSelect, L, ariaLabel }) {
               <i className="fa-solid fa-map-pin text-emerald-500 text-xs"></i>
               <span className="font-semibold text-slate-700">
                 {L(point)}
-                <span className="text-slate-400 font-normal"> · {L(city.name)}</span>
+                <span className="text-slate-400 font-normal"> · {cityName(city)}</span>
               </span>
             </button>
           ))}
-          {nearestSuggestions.map(({ place, city, km }) => (
+          {disabledMatches.map(({ place, nearest }) => (
             <button
               key={place.id}
               type="button"
               onMouseDown={(e) => {
                 e.preventDefault();
-                pick(city.id);
+                pick(nearest.city.id);
               }}
               className="w-full px-4 py-2.5 hover:bg-amber-50 flex items-start gap-2 text-left"
             >
               <i className="fa-solid fa-route text-amber-500 text-xs mt-1"></i>
               <span>
-                <span className="block font-bold text-brand-navy">
-                  {L("Nearest")}: {L(city.name)} ({L("approx")} {Math.round(km)} {L("km")})
+                <span className="block font-bold text-slate-500">
+                  {cityName(place)}
+                  {language !== "HI" && place.district !== place.name && (
+                    <span className="text-slate-400 font-normal"> · {place.district}</span>
+                  )}
+                  {" — "}
+                  {L("cars do not run from here yet")}
                 </span>
                 <span className="block text-xs text-slate-500">
-                  {L(place.name)} — {L("cars do not run from here yet")}
+                  {L("Nearest point")}: {L(nearest.point)} · {cityName(nearest.city)} (
+                  {L("approx")} {Math.round(nearest.km)} {L("km")})
+                </span>
+                <span className="block text-xs text-slate-400">
+                  {districtPointsFor(place.id)
+                    .map((pt) => (language === "HI" ? pt.nameHi : pt.name))
+                    .join(" · ")}
                 </span>
               </span>
             </button>
           ))}
           {query.length >= 2 &&
-            cityMatches.length === 0 &&
+            enabledMatches.length === 0 &&
             pointMatches.length === 0 &&
-            nearestSuggestions.length === 0 && (
+            disabledMatches.length === 0 && (
               <div className="px-4 py-3 text-sm text-slate-500">
                 {L("No match. Try your district name.")}
               </div>
@@ -5691,6 +5697,7 @@ const downloadTicketPdf = async () => {
                     stopId={searchQuery.fromStopId}
                     onSelect={(cityId) => setSearchQuery((prev) => ({ ...prev, fromStopId: cityId }))}
                     L={L}
+                    language={language}
                     ariaLabel={t("search.from")}
                   />
                 </div>
@@ -5708,6 +5715,7 @@ const downloadTicketPdf = async () => {
                     stopId={searchQuery.toStopId}
                     onSelect={(cityId) => setSearchQuery((prev) => ({ ...prev, toStopId: cityId }))}
                     L={L}
+                    language={language}
                     ariaLabel={t("search.to")}
                   />
                 </div>

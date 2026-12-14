@@ -99,13 +99,13 @@ export function tripHasCrossedStop(trip, stopId) {
 // shown as entered, like other operator data.
 export const BOARDING_POINTS = {
   LKO: ["Charbagh", "Alambagh", "Gomti Nagar", "Polytechnic Chauraha", "Awadh Chauraha"],
-  AYD: ["Ayodhya Bus Stand", "Naya Ghat"],
-  AZM: ["Azamgarh Bus Stand", "Azamgarh Railway Station"],
-  MAU: ["Mau Bus Stand", "Mau Railway Station"],
-  GZP: ["Ghazipur Bus Stand", "Ghazipur Railway Station"],
-  BUI: ["Ballia Bus Stand", "Ballia Railway Station"],
-  GKP: ["Gorakhpur Railway Station", "Kachahari Bus Stand", "Medical College Gate"],
-  VNS: ["Varanasi Cantt Railway Station", "Varanasi Cantt Bus Stand", "Lanka Chauraha"],
+  AYD: ["Ayodhya Bus Stand", "Naya Ghat", "Ayodhya Dham Railway Station", "Ayodhya Main Chauraha"],
+  AZM: ["Azamgarh Bus Stand", "Azamgarh Railway Station", "Azamgarh Main Chauraha", "Azamgarh Highway Point"],
+  MAU: ["Mau Bus Stand", "Mau Railway Station", "Mau Main Chauraha", "Mau Highway Point"],
+  GZP: ["Ghazipur Bus Stand", "Ghazipur Railway Station", "Ghazipur Main Chauraha", "Ghazipur Highway Point"],
+  BUI: ["Ballia Bus Stand", "Ballia Railway Station", "Ballia Main Chauraha", "Ballia Highway Point"],
+  GKP: ["Gorakhpur Railway Station", "Kachahari Bus Stand", "Medical College Gate", "Gorakhpur Main Chauraha"],
+  VNS: ["Varanasi Cantt Railway Station", "Varanasi Cantt Bus Stand", "Lanka Chauraha", "BHU Gate"],
 };
 
 export function boardingPointsFor(cityId) {
@@ -121,13 +121,13 @@ export function defaultBoardingPoint(cityId) {
 // close enough for nearest-point distance, labelled approximate in UI.
 export const BOARDING_POINT_COORDS = {
   LKO: { "Charbagh": [26.8335, 80.9264], "Alambagh": [26.814, 80.9025], "Gomti Nagar": [26.8612, 81.0039], "Polytechnic Chauraha": [26.8734, 80.996], "Awadh Chauraha": [26.8381, 80.9346] },
-  AYD: { "Ayodhya Bus Stand": [26.7991, 82.2052], "Naya Ghat": [26.8112, 82.2076] },
-  AZM: { "Azamgarh Bus Stand": [26.0654, 83.1844], "Azamgarh Railway Station": [26.039, 83.1617] },
-  MAU: { "Mau Bus Stand": [25.9365, 83.568], "Mau Railway Station": [25.9381, 83.5634] },
-  GZP: { "Ghazipur Bus Stand": [25.5874, 83.5904], "Ghazipur Railway Station": [25.5835, 83.5679] },
-  BUI: { "Ballia Bus Stand": [25.7557, 84.1503], "Ballia Railway Station": [25.7594, 84.1489] },
-  GKP: { "Gorakhpur Railway Station": [26.7593, 83.3793], "Kachahari Bus Stand": [26.76, 83.3668], "Medical College Gate": [26.76, 83.3668] },
-  VNS: { "Varanasi Cantt Railway Station": [25.3276, 82.9862], "Varanasi Cantt Bus Stand": [25.3356, 83.0076], "Lanka Chauraha": [25.3356, 83.0076] },
+  AYD: { "Ayodhya Bus Stand": [26.7991, 82.2052], "Naya Ghat": [26.8112, 82.2076], "Ayodhya Dham Railway Station": [26.7991, 82.2052], "Ayodhya Main Chauraha": [26.7991, 82.2052] },
+  AZM: { "Azamgarh Bus Stand": [26.0654, 83.1844], "Azamgarh Railway Station": [26.039, 83.1617], "Azamgarh Main Chauraha": [26.0654, 83.1844], "Azamgarh Highway Point": [26.0654, 83.1844] },
+  MAU: { "Mau Bus Stand": [25.9365, 83.568], "Mau Railway Station": [25.9381, 83.5634], "Mau Main Chauraha": [25.9381, 83.5634], "Mau Highway Point": [25.9381, 83.5634] },
+  GZP: { "Ghazipur Bus Stand": [25.5874, 83.5904], "Ghazipur Railway Station": [25.5835, 83.5679], "Ghazipur Main Chauraha": [25.5874, 83.5904], "Ghazipur Highway Point": [25.5874, 83.5904] },
+  BUI: { "Ballia Bus Stand": [25.7557, 84.1503], "Ballia Railway Station": [25.7594, 84.1489], "Ballia Main Chauraha": [25.7557, 84.1503], "Ballia Highway Point": [25.7557, 84.1503] },
+  GKP: { "Gorakhpur Railway Station": [26.7593, 83.3793], "Kachahari Bus Stand": [26.76, 83.3668], "Medical College Gate": [26.76, 83.3668], "Gorakhpur Main Chauraha": [26.76, 83.3668] },
+  VNS: { "Varanasi Cantt Railway Station": [25.3276, 82.9862], "Varanasi Cantt Bus Stand": [25.3356, 83.0076], "Lanka Chauraha": [25.3356, 83.0076], "BHU Gate": [25.2677, 82.9913] },
 };
 
 // Straight-line distance in km (haversine) — for 'nearest point'
