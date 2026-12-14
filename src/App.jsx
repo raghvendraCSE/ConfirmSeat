@@ -843,10 +843,12 @@ function App() {
   const [collectionTo, setCollectionTo] = useState("");
   const [collectionExpenses, setCollectionExpenses] = useState([]);
   const [expenseLabel, setExpenseLabel] = useState("");
-  const [vehicleFiles, setVehicleFiles] = useState({ rc: null, permit: null, fitness: null, insurance: null });
+  const [vehicleFiles, setVehicleFiles] = useState({ rc: null, permit: null, fitness: null, insurance: null, vehiclePhoto: null });
   const [scanTarget, setScanTarget] = useState(null);
   const scanVideoRef = useRef(null);
   const scanStreamRef = useRef(null);
+  const [driverSubmitting, setDriverSubmitting] = useState(false);
+  const [driverOcrDetail, setDriverOcrDetail] = useState("");
   const [driverOcrStatus, setDriverOcrStatus] = useState("");
   const [driverApplications, setDriverApplications] = useState([]);
   const [driverFiles, setDriverFiles] = useState({ dlFront: null, dlBack: null, photo: null });
@@ -4407,12 +4409,46 @@ const downloadTicketPdf = async () => {
     canvas.toBlob((blob) => {
       if (!blob) return;
       const file = new File([blob], scanTarget + "-scan.jpg", { type: "image/jpeg" });
-      setDriverFiles((prev) => ({ ...prev, [scanTarget]: file }));
-      if (scanTarget === "dlFront") handleLicenceOcr(file);
+      if (["vehiclePhoto", "rc", "permit", "fitness", "insurance"].includes(scanTarget)) {
+        setVehicleFiles((prev) => ({ ...prev, [scanTarget]: file }));
+        if (scanTarget === "rc") handleRcOcr(file);
+      } else {
+        setDriverFiles((prev) => ({ ...prev, [scanTarget]: file }));
+      }
+      if (scanTarget === "dlFront" || scanTarget === "dlBack") handleLicenceOcr(file);
       closeCameraScan();
     }, "image/jpeg", 0.9);
   };
 
+
+  const handleRcOcr = async (file) => {
+    if (!file || file.type === "application/pdf") return;
+    try {
+      const { httpsCallable } = await import("firebase/functions");
+      const { functions } = await import("./lib/firebase.js");
+      const buf = await file.arrayBuffer();
+      let binary = "";
+      new Uint8Array(buf).forEach((b) => { binary += String.fromCharCode(b); });
+      const res = await httpsCallable(functions, "readLicenceOcr")({ imageBase64: btoa(binary), kind: "rc" });
+      const f = res.data?.fields || {};
+      const text = res.data?.text || "";
+      const toInput = (v) => { const m = String(v || "").match(/(\d{2})[-/.](\d{2})[-/.](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
+      const reg = String(f.reg_number || text.match(/[A-Z]{2}\s?\d{1,2}\s?[A-Z]{1,3}\s?\d{4}/i)?.[0] || "").replace(/\s/g, "").toUpperCase();
+      setVehicleForm((prev) => ({
+        ...prev,
+        regNo: reg || prev.regNo,
+        model: f.model || prev.model,
+        colour: f.colour || prev.colour,
+        year: String(f.year || prev.year),
+        capacity: String(f.capacity || prev.capacity),
+        rcOwner: f.owner_name || prev.rcOwner,
+        permitNo: f.permit_number || prev.permitNo,
+        fitnessValidUpto: toInput(f.fitness_valid_until) || prev.fitnessValidUpto,
+        insuranceValidUpto: toInput(f.insurance_valid_until) || prev.insuranceValidUpto,
+      }));
+      showToast(L("Vehicle details auto-filled from RC photo. Please check once."), "success");
+    } catch { /* RC OCR is best-effort */ }
+  };
   const handleLicenceOcr = async (file) => {
     if (!file) return;
     setDriverOcrStatus("reading");
@@ -4426,14 +4462,104 @@ const downloadTicketPdf = async () => {
           document.head.appendChild(script);
         });
       }
-      const { data } = await window.Tesseract.recognize(file, "eng");
+      // BookBridge OCR chain via Cloud Function (OCR.space -> Gemini ->
+      // Google Vision); browser Tesseract below is the fallback.
+      try {
+        const { httpsCallable } = await import("firebase/functions");
+        const { functions } = await import("./lib/firebase.js");
+        const buf = await file.arrayBuffer();
+        let binary = "";
+        new Uint8Array(buf).forEach((b) => { binary += String.fromCharCode(b); });
+        const res = await httpsCallable(functions, "readLicenceOcr")({ imageBase64: btoa(binary) });
+        const f = res.data?.fields;
+        setDriverOcrDetail("Extracted by: " + (res.data?.engine || "cloud OCR") + (res.data?.attempts?.length ? " | Failed: " + res.data.attempts.join(", ") : ""));
+        if (f && (f.licence_number || f.name)) {
+          const toInput = (v) => { const m = String(v || "").match(/(\d{2})[-/.](\d{2})[-/.](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
+          setDriverForm((prev) => ({
+            ...prev,
+            licenceNo: String(f.licence_number || prev.licenceNo).replace(/\s/g, "").toUpperCase(),
+            dlName: (f.name || prev.dlName).toUpperCase(),
+            name: prev.name || f.name || prev.name,
+            dob: toInput(f.date_of_birth) || prev.dob,
+            dlValidUpto: toInput(f.valid_until) || prev.dlValidUpto,
+            dlRto: f.rto || prev.dlRto,
+            phone: prev.phone || String(f.emergency_contact || "").replace(/\D/g, "").slice(-10),
+          }));
+          setDriverOcrStatus("done");
+          showToast(L("Driver details auto-filled from licence photo. Please check once."), "success");
+          return;
+        }
+        if (res.data?.text) {
+          const text = res.data.text;
+          const compact = text.toUpperCase().replace(/[^A-Z0-9]/g, "");
+          const dl = compact.match(/[A-Z]{2}\d{2}(19|20)\d{2}\d{7}/)?.[0] || "";
+          const dates = [...text.matchAll(/(\d{2})[-/.](\d{2})[-/.](\d{4})/g)]
+            .map((m) => `${m[3]}-${m[2]}-${m[1]}`);
+          const today = new Date().toISOString().slice(0, 10);
+          const name = text.match(/Name[:\s]+([A-Za-z][A-Za-z .]{2,40})/i)?.[1]?.trim() || "";
+          setDriverForm((prev) => ({
+            ...prev,
+            licenceNo: dl || prev.licenceNo,
+            dlName: name ? name.toUpperCase() : prev.dlName,
+            name: prev.name || name,
+            dob: dates.filter((d) => Number(d.slice(0, 4)) < new Date().getFullYear() - 16).sort()[0] || prev.dob,
+            dlValidUpto: dates.filter((d) => d > today).sort().pop() || prev.dlValidUpto,
+            dlRto: dl ? dl.slice(0, 4) : prev.dlRto,
+            phone: prev.phone || (text.match(/(?:\+91[\s-]?)?([6-9]\d{9})/)?.[1] || ""),
+          }));
+          setDriverOcrStatus("done");
+          showToast(L("Driver details auto-filled from licence photo. Please check once."), "success");
+          return;
+        }
+      } catch (e) { setDriverOcrDetail("Cloud OCR failed: " + (e?.message || "unknown") + " | Trying browser OCR"); }
+      // Preprocess: upscale + grayscale + contrast so OCR reads small
+      // licence print better (15 Dec 2026).
+      const bitmap = await createImageBitmap(file).catch(() => null);
+      let ocrInput = file;
+      if (bitmap) {
+        const scale = Math.min(3, Math.max(1, 2000 / bitmap.width));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(bitmap.width * scale);
+        canvas.height = Math.round(bitmap.height * scale);
+        const ctx = canvas.getContext("2d");
+        ctx.filter = "grayscale(1) contrast(1.4) brightness(1.05)";
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        ocrInput = canvas;
+      }
+      const worker = await window.Tesseract.createWorker("eng");
+      await worker.setParameters({ tessedit_pageseg_mode: "6" });
+      const { data } = await worker.recognize(ocrInput);
+      await worker.terminate();
       const text = String(data?.text || "");
       const upper = text.toUpperCase().replace(/[^A-Z0-9/\-\s]/g, " ");
-      const dlMatch = upper.replace(/\s/g, "").match(/[A-Z]{2}\d{2}(19|20)\d{2}\d{7}/);
-      const dates = [...text.matchAll(/(\d{2})[-/](\d{2})[-/](\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`);
-      const dob = dates.find((d) => Number(d.slice(0, 4)) < new Date().getFullYear() - 16) || "";
-      const validUpto = dates.filter((d) => d > new Date().toISOString().slice(0, 10)).sort().pop() || "";
-      const nameMatch = text.match(/Name[:\s]+([A-Za-z ]{3,40})/i);
+      const compact = upper.replace(/\s/g, "").replace(/O/g, "0");
+      const dlMatch = compact.match(/[A-Z]{2}\d{2}(19|20)\d{2}\d{7}/)
+        || upper.replace(/\s/g, "").match(/[A-Z]{2}\d{2}(19|20)\d{2}\d{7}/)
+        || compact.match(/[A-Z]{2}\d{13}/);
+      const cleanDate = (raw) => {
+        const m = String(raw || "").match(/(\d{2})[-/.](\d{2})[-/.](\d{4})/);
+        if (!m) return "";
+        const [, dd, mm, yyyy] = m;
+        if (Number(dd) > 31 || Number(mm) > 12) return "";
+        return `${yyyy}-${mm}-${dd}`;
+      };
+      const labelled = (labels) => {
+        for (const label of labels) {
+          const m = text.match(new RegExp(label + "[^0-9]{0,20}(\\d{2}[-\\/.]\\d{2}[-\\/.]\\d{4})", "i"));
+          const d = cleanDate(m?.[1]);
+          if (d) return d;
+        }
+        return "";
+      };
+      const dates = [...text.matchAll(/(\d{2})[-/.](\d{2})[-/.](\d{4})/g)]
+        .map((m) => cleanDate(m[0])).filter(Boolean);
+      const today = new Date().toISOString().slice(0, 10);
+      const dob = labelled(["DOB", "Date of Birth", "Birth"])
+        || dates.filter((d) => Number(d.slice(0, 4)) < new Date().getFullYear() - 16).sort()[0] || "";
+      const validUpto = labelled(["Valid Till", "Valid Until", "Validity", "Valid upto", "NT", "TR"])
+        || dates.filter((d) => d > today).sort().pop() || "";
+      const nameMatch = text.match(/Name[:\s]+([A-Za-z][A-Za-z .]{2,40})/i)
+        || text.match(/([A-Z][A-Z ]{5,40})\n[^\n]*(?:S\/O|D\/O|W\/O)/);
       setDriverForm((prev) => ({
         ...prev,
         licenceNo: dlMatch ? dlMatch[0] : prev.licenceNo,
@@ -10721,8 +10847,8 @@ const downloadTicketPdf = async () => {
                     }
                     let uploadedDocs = {};
                     try {
-                      for (const key of ["rc", "permit", "fitness", "insurance"]) {
-                        if (vehicleFiles[key]) uploadedDocs[key] = (await uploadOperatorDoc(currentUser.id, key, vehicleFiles[key])).url;
+                      for (const key of ["rc", "permit", "fitness", "insurance", "vehiclePhoto"]) {
+                        if (vehicleFiles[key]) uploadedDocs[key] = (await uploadOperatorDoc(currentUser.id, key === "vehiclePhoto" ? "vehicle-photo" : key, vehicleFiles[key])).url;
                       }
                     } catch {
                       showToast(L("Document upload failed. Please try again."), "error");
@@ -10757,6 +10883,7 @@ const downloadTicketPdf = async () => {
                       permitValidUpto: vehicleForm.permitValidUpto,
                       fitnessValidUpto: vehicleForm.fitnessValidUpto,
                       insuranceValidUpto: vehicleForm.insuranceValidUpto,
+                      ...(uploadedDocs.vehiclePhoto ? { vehiclePhotoUrl: uploadedDocs.vehiclePhoto } : {}),
                       documents: {
                         rc: uploadedDocs.rc || "PENDING_REVIEW",
                         fitness: uploadedDocs.fitness || "PENDING_REVIEW",
@@ -11115,12 +11242,29 @@ const downloadTicketPdf = async () => {
                       className="w-full mt-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
                     />
                   </label>
-                  {[["rc", L("RC photo (required) — scan or upload")], ["permit", L("Permit photo (optional)")], ["fitness", L("Fitness photo (optional)")], ["insurance", L("Insurance photo (optional)")]].map(([key, label]) => (
-                    <label key={key} className="text-xs font-bold text-slate-600">{label}
-                      <input type="file" accept="image/*,application/pdf" onChange={(e) => setVehicleFiles({ ...vehicleFiles, [key]: e.target.files?.[0] || null })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white" />
+                  {[["vehiclePhoto", L("Vehicle photo (optional)")], ["rc", L("RC photo (required)")], ["permit", L("Permit photo (optional)")], ["fitness", L("Fitness photo (optional)")], ["insurance", L("Insurance photo (optional)")]].map(([key, label]) => (
+                    <div key={key} className="text-xs font-bold text-slate-600">{label}
+                      <div className="mt-1 flex gap-2">
+                        <button type="button" onClick={() => openCameraScan(key)} className="flex-1 text-center bg-brand-navy text-white font-bold px-3 py-2.5 rounded-xl">
+                          <i className="fa-solid fa-camera mr-1.5"></i>{L("Scan")}
+                        </button>
+                        <label className="flex-1 text-center cursor-pointer bg-white border border-slate-300 text-slate-700 font-bold px-3 py-2.5 rounded-xl">
+                          <i className="fa-solid fa-upload mr-1.5"></i>{L("Upload")}
+                          <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0] || null; setVehicleFiles({ ...vehicleFiles, [key]: f }); if (key === "rc") handleRcOcr(f); }} />
+                        </label>
+                      </div>
                       {vehicleFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{vehicleFiles[key].name}</span>}
-                    </label>
+                    </div>
                   ))}
+                  {scanTarget && ["vehiclePhoto", "rc", "permit", "fitness", "insurance"].includes(scanTarget) && (
+                    <div className="fixed inset-0 z-50 bg-black/80 flex flex-col items-center justify-center p-4 gap-4">
+                      <video ref={scanVideoRef} autoPlay playsInline className="max-w-full max-h-[70vh] rounded-2xl bg-black" />
+                      <div className="flex gap-3">
+                        <button type="button" onClick={captureCameraScan} className="bg-[#008CFF] text-white font-bold px-6 py-3 rounded-full"><i className="fa-solid fa-camera mr-2"></i>{L("Capture photo")}</button>
+                        <button type="button" onClick={closeCameraScan} className="bg-white text-slate-800 font-bold px-6 py-3 rounded-full">{L("Cancel")}</button>
+                      </div>
+                    </div>
+                  )}
                   <div className="sm:col-span-2 lg:col-span-3">
                     <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3 mb-3">
 {L("RC photo is required. Permit, fitness and insurance photos are optional.")}
@@ -11156,7 +11300,7 @@ const downloadTicketPdf = async () => {
                 <label className="text-xs font-bold text-slate-600">{L("Licence number")}
                   <input value={driverForm.licenceNo} onChange={(e) => setDriverForm({ ...driverForm, licenceNo: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="UP32 20240001234" />
                 </label>
-                <label className="text-xs font-bold text-slate-600">{L("Experience (years)")}
+                <label className="text-xs font-bold text-slate-600">{L("Experience (years) (optional)")}
                   <input value={driverForm.experience} onChange={(e) => setDriverForm({ ...driverForm, experience: e.target.value })} type="number" className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" placeholder="5" />
                 </label>
                 <label className="text-xs font-bold text-slate-600">{L("Date of birth")}
@@ -11190,7 +11334,7 @@ const downloadTicketPdf = async () => {
                       </button>
                       <label className="flex-1 text-center cursor-pointer bg-white border border-slate-300 text-slate-700 font-bold px-3 py-2.5 rounded-xl">
                         <i className="fa-solid fa-upload mr-1.5"></i>{L("Upload")}
-                        <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront") handleLicenceOcr(f); }} />
+                        <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0] || null; setDriverFiles({ ...driverFiles, [key]: f }); if (key === "dlFront" || key === "dlBack") handleLicenceOcr(f); }} />
                       </label>
                     </div>
                     {driverFiles[key] && <span className="block mt-1 text-emerald-700 font-semibold">{driverFiles[key].name}</span>}
@@ -11199,6 +11343,7 @@ const downloadTicketPdf = async () => {
               </div>
               {driverOcrStatus === "reading" && <p className="text-xs font-bold text-[#008CFF]">{L("Reading licence photo…")}</p>}
               {driverOcrStatus === "done" && <p className="text-xs font-bold text-emerald-700">{L("Licence photo read. Fields auto-filled — please check once.")}</p>}
+              {driverOcrDetail && <p className="text-xs font-semibold text-slate-500">{driverOcrDetail}</p>}
               {scanTarget && (
                 <div className="fixed inset-0 z-50 bg-black/80 flex flex-col items-center justify-center p-4 gap-4">
                   <video ref={scanVideoRef} autoPlay playsInline className="max-w-full max-h-[70vh] rounded-2xl bg-black" />
@@ -11210,11 +11355,14 @@ const downloadTicketPdf = async () => {
               )}
               <button
                 type="button"
-                className="bg-[#008CFF] hover:bg-[#0070D1] text-white text-sm font-bold px-5 py-2.5 rounded-full shadow-sm"
+                disabled={driverSubmitting}
+                className="bg-[#008CFF] hover:bg-[#0070D1] disabled:opacity-60 text-white text-sm font-bold px-5 py-2.5 rounded-full shadow-sm"
                 onClick={async () => {
+                  if (driverSubmitting) return;
                   if (!driverForm.name.trim() || !driverForm.phone.trim()) { showToast(L("Driver name and phone are required."), "error"); return; }
                   if (driverForm.dlValidUpto && driverForm.dlValidUpto < new Date().toISOString().slice(0, 10)) { showToast(L("Driving licence has expired."), "error"); return; }
                   if (!driverFiles.dlFront || !driverFiles.dlBack || !driverFiles.photo) { showToast(L("Upload licence front photo, licence back photo and driver photo."), "error"); return; }
+                  setDriverSubmitting(true);
                   try {
                     const [dlFront, dlBack, driverPhoto] = await Promise.all([
                       uploadOperatorDoc(currentUser.id, "dl-front", driverFiles.dlFront),
@@ -11237,10 +11385,10 @@ const downloadTicketPdf = async () => {
                     setDriverForm({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", experience: "" });
                     setDriverFiles({ dlFront: null, dlBack: null, photo: null });
                     showToast(L("Driver added. Identity approval is pending."), "success");
-                  } catch { showToast(L("Could not save driver."), "error"); }
+                  } catch { showToast(L("Could not save driver."), "error"); } finally { setDriverSubmitting(false); }
                 }}
               >
-                {L("Add Driver")}
+                {driverSubmitting ? L("Adding…") : L("Add Driver")}
               </button>
               {operatorStaffList.filter((x) => /driver/i.test(x.role || "")).length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
