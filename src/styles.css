@@ -205,3 +205,68 @@
 .dark .bg-slate-100\/80, .dark .bg-white\/80 { background-color: #1e293b !important; }
 .dark .hover\:bg-slate-50:hover, .dark .hover\:bg-slate-100:hover { background-color: #334155 !important; }
 .dark .bg-slate-50\/60 { background-color: #1e293b !important; }
+
+/* Segmented switches (15 Dec 2026): role (Passenger/Operator/Admin) and
+   language (EN/हिंदी) share one pill family — same height, radius and
+   padding on desktop header and in the mobile menu. */
+.cs-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9999px;
+  background: #eef2f7;
+  border: 1px solid #e2e8f0;
+  box-shadow: inset 0 1px 2px rgb(15 23 42 / 0.06);
+}
+.cs-switch-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.25s ease, color 0.25s ease,
+    box-shadow 0.25s ease, transform 0.15s ease;
+}
+.cs-switch-btn:hover { color: #0f172a; background: rgb(255 255 255 / 0.75); }
+.cs-switch-btn:active { transform: scale(0.97); }
+.cs-switch-btn:focus-visible {
+  outline: 2px solid #008cff;
+  outline-offset: 2px;
+}
+.cs-switch-btn.is-active {
+  background: linear-gradient(135deg, #00a6ff, #008cff 55%, #0066cc);
+  color: #fff;
+  box-shadow: 0 4px 12px -4px rgb(0 140 255 / 0.65),
+    inset 0 1px 0 rgb(255 255 255 / 0.35);
+}
+.cs-switch-btn.is-active:hover { color: #fff; }
+.cs-switch-btn.is-active-admin {
+  background: linear-gradient(135deg, #f59e0b, #f97316 60%, #ea580c);
+  color: #fff;
+  box-shadow: 0 4px 12px -4px rgb(249 115 22 / 0.65),
+    inset 0 1px 0 rgb(255 255 255 / 0.35);
+}
+.cs-switch-btn.is-active-admin:hover { color: #fff; }
+.cs-switch-btn.is-active-operator {
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  color: #fff;
+  box-shadow: 0 4px 12px -4px rgb(22 163 74 / 0.6),
+    inset 0 1px 0 rgb(255 255 255 / 0.35);
+}
+.cs-switch-btn.is-active-operator:hover { color: #fff; }
+.cs-switch-btn-lang { min-width: 54px; padding: 0 12px; }
+.dark .cs-switch { background: #0b1220; border-color: #334155; }
+.dark .cs-switch-btn { color: #94a3b8; }
+.dark .cs-switch-btn:hover { color: #f1f5f9; background: rgb(51 65 85 / 0.8); }
+.dark .cs-switch-btn.is-active,
+.dark .cs-switch-btn.is-active-admin,
+.dark .cs-switch-btn.is-active-operator { color: #fff; }

@@ -5018,7 +5018,7 @@ const downloadTicketPdf = async () => {
 
           {/* Role Switcher Sandbox Toolbar */}
           {(currentUser?.role === "OPERATOR" || isAdminVerified) && (
-          <div className="hidden xl:flex items-center gap-1 bg-slate-100 p-1 rounded-full border border-slate-200 shrink-0">
+          <div className="cs-switch hidden xl:inline-flex shrink-0" role="group" aria-label={L("Switch role")}>
 
 {!isOperatorAccount && (
             <button
@@ -5042,9 +5042,8 @@ const downloadTicketPdf = async () => {
                 )
                   setCurrentView("HOME");
               }}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "PASSENGER"
-                  ? "bg-[#008CFF] text-white shadow-sm"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white"}`}
+              className={`cs-switch-btn ${currentRole === "PASSENGER" ? "is-active" : ""}`}
+              aria-pressed={currentRole === "PASSENGER"}
               title={L("Switch to Passenger View")}
             >
               <i className="fa-solid fa-user text-xs"></i>
@@ -5061,11 +5060,8 @@ const downloadTicketPdf = async () => {
                   setCurrentRole("OPERATOR");
                   setCurrentView("OPERATOR_DASH");
                 }}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "OPERATOR"
-                    ? isOperatorActive(currentUser, nowTick)
-                      ? "bg-green-600 text-white shadow-sm shadow-green-600/40"
-                      : "bg-[#008CFF] text-white shadow-sm"
-                    : "text-slate-600 hover:text-[#008CFF] hover:bg-white"}`}
+                className={`cs-switch-btn ${currentRole === "OPERATOR" ? (isOperatorActive(currentUser, nowTick) ? "is-active-operator" : "is-active") : ""}`}
+                aria-pressed={currentRole === "OPERATOR"}
                 title={
                   isOperatorActive(currentUser, nowTick)
                     ? L("Operator — Active (recharged)")
@@ -5083,9 +5079,8 @@ const downloadTicketPdf = async () => {
                   setCurrentRole("ADMIN");
                   setCurrentView("ADMIN_DASH");
                 }}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "ADMIN"
-                    ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm"
-                    : "text-slate-300 hover:text-amber-400 hover:bg-white/10"}`}
+                className={`cs-switch-btn ${currentRole === "ADMIN" ? "is-active-admin" : ""}`}
+                aria-pressed={currentRole === "ADMIN"}
                 title={L("Switch to Transport Admin Console")}
               >
                 <i className="fa-solid fa-shield-check text-xs"></i>
@@ -5107,16 +5102,18 @@ const downloadTicketPdf = async () => {
           </button>
 
           {/* Language toggle (EN / हिंदी) — passenger screens */}
-          <div className="hidden 2xl:flex items-center bg-slate-100 border border-slate-200 rounded-full p-1 shrink-0">
+          <div className="cs-switch hidden 2xl:inline-flex shrink-0" role="group" aria-label={L("Language")}>
             <button
               onClick={() => setLanguage("EN")}
-              className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "EN" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+              className={`cs-switch-btn cs-switch-btn-lang ${language === "EN" ? "is-active" : ""}`}
+              aria-pressed={language === "EN"}
             >
               EN
             </button>
             <button
               onClick={() => setLanguage("HI")}
-              className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "HI" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+              className={`cs-switch-btn cs-switch-btn-lang ${language === "HI" ? "is-active" : ""}`}
+              aria-pressed={language === "HI"}
             >
               हिंदी
             </button>
@@ -5262,21 +5259,23 @@ const downloadTicketPdf = async () => {
                   <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "light" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-sun"></i></span>
                         <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs ${theme === "dark" ? "bg-white text-slate-800" : "text-slate-300"}`}><i className="fa-solid fa-moon"></i></span>
                 </button>
-                <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1">
+                <div className="cs-switch" role="group" aria-label={L("Language")}>
                   <button
                     onClick={() => setLanguage("EN")}
-                    className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "EN" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+                    className={`cs-switch-btn cs-switch-btn-lang ${language === "EN" ? "is-active" : ""}`}
+              aria-pressed={language === "EN"}
                   >
                     EN
                   </button>
                   <button
                     onClick={() => setLanguage("HI")}
-                    className={`px-2.5 py-1.5 text-xs font-bold rounded-lg ${language === "HI" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+                    className={`cs-switch-btn cs-switch-btn-lang ${language === "HI" ? "is-active" : ""}`}
+              aria-pressed={language === "HI"}
                   >
                     हिंदी
                   </button>
                 </div>
-                <div className="flex items-center space-x-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                <div className="cs-switch" role="group" aria-label={L("Switch role")}>
                   {!isOperatorAccount && (
                   <button
                     onClick={() => {
@@ -5288,7 +5287,8 @@ const downloadTicketPdf = async () => {
                       )
                         setCurrentView("HOME");
                     }}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "PASSENGER" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-slate-900 hover:bg-white"}`}
+                    className={`cs-switch-btn ${currentRole === "PASSENGER" ? "is-active" : ""}`}
+                    aria-pressed={currentRole === "PASSENGER"}
                   >
                     <i className="fa-solid fa-user text-xs"></i>
                     <span>{L("Passenger")}</span>
@@ -5301,7 +5301,8 @@ const downloadTicketPdf = async () => {
                         setCurrentView("OPERATOR_DASH");
                         setMobileMenuOpen(false);
                       }}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "OPERATOR" ? "bg-[#008CFF] text-white shadow-sm" : "text-slate-600 hover:text-[#008CFF] hover:bg-white"}`}
+                      className={`cs-switch-btn ${currentRole === "OPERATOR" ? "is-active" : ""}`}
+                      aria-pressed={currentRole === "OPERATOR"}
                     >
                       <i className="fa-solid fa-car text-xs"></i>
                       <span>{L("Operator")}</span>
@@ -5314,7 +5315,8 @@ const downloadTicketPdf = async () => {
                         setCurrentView("ADMIN_DASH");
                         setMobileMenuOpen(false);
                       }}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center space-x-1 ${currentRole === "ADMIN" ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm" : "text-slate-600 hover:text-amber-500 hover:bg-white"}`}
+                      className={`cs-switch-btn ${currentRole === "ADMIN" ? "is-active-admin" : ""}`}
+                      aria-pressed={currentRole === "ADMIN"}
                     >
                       <i className="fa-solid fa-shield-check text-xs"></i>
                       <span>{L("Admin")}</span>
