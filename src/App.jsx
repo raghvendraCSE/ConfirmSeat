@@ -4858,10 +4858,13 @@ const downloadTicketPdf = async () => {
       </form>
     );
   };
-  // While Firebase restores the session, show a neutral restoring screen
-  // instead of flashing the passenger home/sign-in view at a signed-in
-  // operator. The auth effect has an 8s fallback so this cannot hang.
-  if (authInitializing) {
+  // While Firebase restores the session, the animated splash (rendered
+  // below) covers the screen first, so the logo transition always plays
+  // on open. Only if auth is still pending after the splash finishes do
+  // we show this neutral Loading screen instead of flashing the passenger
+  // home/sign-in view at a signed-in operator. The auth effect has an 8s
+  // fallback so this cannot hang.
+  if (authInitializing && splashDone) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[radial-gradient(640px_340px_at_50%_32%,#123A6B,#050B1F_68%)] text-white px-6 text-center">
         <img src="/confirmseats-logo.svg" alt={L("ConfirmSeats logo")} className="w-20 h-20 rounded-[1.4rem] bg-white shadow-2xl" />
