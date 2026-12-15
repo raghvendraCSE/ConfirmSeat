@@ -278,11 +278,11 @@ export const STRINGS = {
     "why.sub":
       "Every seat is legal, verified and locked for you — no surprises at the boarding point.",
     // Per-trip publish fee (16 Dec 2026).
-    "tripFee.title": "Trip Publish Fee — ₹49 per trip",
+    "tripFee.title": "Trip Publish Fee — ₹49 per trip (₹39 women-only)",
     "tripFee.note":
-      "You pay ₹49 only when you publish a trip, and that trip stays visible to passengers. Publishing the return trip too costs another ₹49 (₹98 total). Editing a published trip is free; cancelling a trip does not refund the publish fee.",
+      "You pay only when you publish a trip — ₹49 for a normal trip, ₹39 for a women-only trip — and that trip stays visible to passengers. Publishing the return trip too costs the same again (₹98 total, or ₹78 women-only). Editing a published trip is free; cancelling a trip does not refund the publish fee.",
     "tripFee.freeNote":
-      "Admin has given your account free publishing — you can publish trips without the ₹49 fee.",
+      "Admin has given your account free publishing — you can publish trips without the publish fee.",
     "tripFee.payBtn": "Pay ₹{amount} & Publish Trip",
     "tripFee.freeBtn": "Publish Trip (Free)",
     "tripFee.processing": "Processing payment…",
@@ -290,7 +290,7 @@ export const STRINGS = {
       "Payment was not completed, so the trip was not published. Your form is unchanged — you can try again.",
     "tripFee.adminTitle": "Free Publishing (Admin)",
     "tripFee.adminNote":
-      "Operators normally pay ₹49 per trip published. Turn free publishing ON for an operator to let them publish without the fee.",
+      "Operators normally pay ₹49 per trip published (₹39 for a women-only trip). Turn free publishing ON for an operator to let them publish without the fee.",
     "tripFee.freeOn": "Free publishing ON",
     "tripFee.freeOff": "Free publishing OFF",
     "tripFee.noOperators": "No approved operators yet.",
@@ -613,11 +613,11 @@ export const STRINGS = {
     "why.title": "यात्री क्यों चुनते हैं",
     "why.sub":
       "हर सीट कानूनी, सत्यापित और आपके लिए लॉक है — चढ़ने के स्थान पर कोई हैरानी नहीं।",
-    "tripFee.title": "यात्रा प्रकाशन शुल्क — हर यात्रा पर ₹49",
+    "tripFee.title": "यात्रा प्रकाशन शुल्क — हर यात्रा पर ₹49 (महिला-केवल यात्रा पर ₹39)",
     "tripFee.note":
-      "आप केवल यात्रा प्रकाशित करते समय ₹49 देते हैं, और वह यात्रा यात्रियों को दिखती रहती है। वापसी यात्रा भी प्रकाशित करने पर ₹49 और लगेगा (कुल ₹98)। प्रकाशित यात्रा बदलना मुफ़्त है; यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता।",
+      "आप केवल यात्रा प्रकाशित करते समय शुल्क देते हैं — सामान्य यात्रा पर ₹49, केवल महिलाओं की यात्रा पर ₹39 — और वह यात्रा यात्रियों को दिखती रहती है। वापसी यात्रा भी प्रकाशित करने पर उतना ही शुल्क और लगेगा (कुल ₹98, महिला-केवल पर कुल ₹78)। प्रकाशित यात्रा बदलना मुफ़्त है; यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता।",
     "tripFee.freeNote":
-      "एडमिन ने आपके खाते को मुफ़्त प्रकाशन दिया है — आप बिना ₹49 शुल्क के यात्राएँ प्रकाशित कर सकते हैं।",
+      "एडमिन ने आपके खाते को मुफ़्त प्रकाशन दिया है — आप बिना प्रकाशन शुल्क के यात्राएँ प्रकाशित कर सकते हैं।",
     "tripFee.payBtn": "₹{amount} दें और यात्रा प्रकाशित करें",
     "tripFee.freeBtn": "यात्रा प्रकाशित करें (मुफ़्त)",
     "tripFee.processing": "भुगतान हो रहा है…",
@@ -625,7 +625,7 @@ export const STRINGS = {
       "भुगतान पूरा नहीं हुआ, इसलिए यात्रा प्रकाशित नहीं हुई। आपका फ़ॉर्म वैसा ही है — दोबारा कोशिश कर सकते हैं।",
     "tripFee.adminTitle": "मुफ़्त प्रकाशन (एडमिन)",
     "tripFee.adminNote":
-      "ऑपरेटर सामान्यतः हर प्रकाशित यात्रा पर ₹49 देते हैं। किसी ऑपरेटर के लिए मुफ़्त प्रकाशन चालू करने पर वह बिना शुल्क यात्रा प्रकाशित कर सकेगा।",
+      "ऑपरेटर सामान्यतः हर प्रकाशित यात्रा पर ₹49 देते हैं (केवल महिलाओं की यात्रा पर ₹39)। किसी ऑपरेटर के लिए मुफ़्त प्रकाशन चालू करने पर वह बिना शुल्क यात्रा प्रकाशित कर सकेगा।",
     "tripFee.freeOn": "मुफ़्त प्रकाशन चालू",
     "tripFee.freeOff": "मुफ़्त प्रकाशन बंद",
     "tripFee.noOperators": "अभी कोई स्वीकृत ऑपरेटर नहीं है।",
@@ -855,7 +855,7 @@ export const HI_TEXT = {
   "Cancel": "रद्द करें",
   "Cancel and return to login": "रद्द करें और लॉगिन पर वापस जाएँ",
   "Cancel booking": "बुकिंग रद्द करें",
-  "Cancel this trip? Booked passengers will be refunded. The ₹49 publish fee is not refunded.": "क्या यह यात्रा रद्द करें? बुक किए गए यात्रियों को रिफंड किया जाएगा। ₹49 प्रकाशन शुल्क वापस नहीं मिलेगा।",
+  "Cancel this trip? Booked passengers will be refunded. The publish fee is not refunded.": "क्या यह यात्रा रद्द करें? बुक किए गए यात्रियों को रिफंड किया जाएगा। प्रकाशन शुल्क वापस नहीं मिलेगा।",
   "Cancel trip": "यात्रा रद्द करें",
   "Cancellation and refunds": "रद्दीकरण और रिफंड",
   "Cancellations made more than 2 hours prior to scheduled origin departure are entitled to a refund of the ₹20 advance minus a ₹10 processing fee. In the rare event of operator cancellation or vehicle breakdown, the advance is refunded 100% in full.": "निर्धारित प्रस्थान से 2 घंटे से अधिक पहले किए गए रद्दीकरण पर ₹20 अग्रिम में से ₹10 प्रोसेसिंग शुल्क घटाकर रिफंड मिलेगा। ऑपरेटर द्वारा रद्द करने या वाहन खराब होने की दुर्लभ स्थिति में अग्रिम 100% पूरा वापस किया जाता है।",
@@ -1327,14 +1327,14 @@ export const HI_TEXT = {
   "Operator Revenue Escrow Notice:": "ऑपरेटर राजस्व एस्क्रो सूचना:",
   "Operator account submitted for admin review. Once approved, log in to the operator portal to add your vehicle and documents.": "ऑपरेटर खाता एडमिन समीक्षा के लिए जमा कर दिया गया है। मंज़ूरी मिलते ही, अपना वाहन और दस्तावेज़ जोड़ने के लिए ऑपरेटर पोर्टल में लॉगिन करें।",
   "Operator accounts cannot book tickets. Please use a passenger account.": "ऑपरेटर खाते टिकट बुक नहीं कर सकते। कृपया यात्री खाते का इस्तेमाल करें।",
-  "Publishing a trip costs ₹49 per trip (return trip ₹49 extra). Published trips stay visible to passengers. Editing a trip is free and cancelling a trip does not refund the publish fee. Passenger booking stays completely zero-commission.": "यात्रा प्रकाशित करने का शुल्क हर यात्रा पर ₹49 है (वापसी यात्रा पर ₹49 अतिरिक्त)। प्रकाशित यात्राएँ यात्रियों को दिखती रहती हैं। यात्रा बदलना मुफ़्त है और यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता। यात्री बुकिंग पूरी तरह शून्य-कमीशन रहती है।",
+  "Publishing a trip costs ₹49 per trip (₹39 for a women-only trip); the return trip costs the same again. Published trips stay visible to passengers. Editing a trip is free and cancelling a trip does not refund the publish fee. Passenger booking stays completely zero-commission.": "यात्रा प्रकाशित करने का शुल्क हर यात्रा पर ₹49 है (केवल महिलाओं की यात्रा पर ₹39); वापसी यात्रा पर उतना ही शुल्क फिर लगेगा। प्रकाशित यात्राएँ यात्रियों को दिखती रहती हैं। यात्रा बदलना मुफ़्त है और यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता। यात्री बुकिंग पूरी तरह शून्य-कमीशन रहती है।",
   "Operator and vehicle verification reflects database records and documents at the time of checking. It is not a guarantee of the vehicle's condition, safety, roadworthiness or legal compliance on the day of travel.": "ऑपरेटर और वाहन सत्यापन जाँच के समय के डेटाबेस रिकॉर्ड और दस्तावेज़ों को दर्शाता है। यह यात्रा के दिन वाहन की स्थिति, सुरक्षा, सड़क पर चलने की योग्यता या कानूनी अनुपालन की गारंटी नहीं है।",
   "Operator or business name": "ऑपरेटर या व्यवसाय का नाम",
   "Operator or passenger misconduct": "ऑपरेटर या यात्री का दुर्व्यवहार",
   "Operator terms": "ऑपरेटर शर्तें",
   "Operator verification": "ऑपरेटर सत्यापन",
   "Operators must submit a valid driving licence with a PSV badge, an Aadhaar number, and the vehicle's RC, permit, fitness certificate and insurance before they can publish trips. Only the last 4 digits of an Aadhaar number are stored, and all details are used for verification only.": "ऑपरेटरों को यात्रा प्रकाशित करने से पहले पीएसवी बैज वाला वैध ड्राइविंग लाइसेंस, आधार नंबर, और वाहन की आरसी, परमिट, फ़िटनेस प्रमाणपत्र और बीमा जमा करना होगा। आधार नंबर के केवल अंतिम 4 अंक संग्रहीत किए जाते हैं, और सभी विवरण केवल सत्यापन के लिए उपयोग किए जाते हैं।",
-  "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Publishing a trip costs ₹49 per trip (return trip ₹49 extra); published trips stay visible to passengers. Editing a trip is free; cancelling a trip does not refund the publish fee. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.": "ऑपरेटर पहचान, लाइसेंस, वाहन आरसी, परमिट, फ़िटनेस और बीमा के सत्यापन के बाद ही यात्राएँ प्रकाशित करते हैं। यात्रा प्रकाशित करने का शुल्क हर यात्रा पर ₹49 है (वापसी यात्रा पर ₹49 अतिरिक्त); प्रकाशित यात्राएँ यात्रियों को दिखती रहती हैं। यात्रा बदलना मुफ़्त है; यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता। ऑपरेटरों को अपने दस्तावेज़ मान्य रखने होंगे, सही समय और किराया प्रकाशित करना होगा, और कन्फर्म बुकिंग का सम्मान करना होगा। ग़लत विवरण पर अस्वीकृति या हटाया जाना हो सकता है।",
+  "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Publishing a trip costs ₹49 per trip (₹39 for a women-only trip), and the return trip costs the same again; published trips stay visible to passengers. Editing a trip is free; cancelling a trip does not refund the publish fee. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.": "ऑपरेटर पहचान, लाइसेंस, वाहन आरसी, परमिट, फ़िटनेस और बीमा के सत्यापन के बाद ही यात्राएँ प्रकाशित करते हैं। यात्रा प्रकाशित करने का शुल्क हर यात्रा पर ₹49 है (केवल महिलाओं की यात्रा पर ₹39), और वापसी यात्रा पर उतना ही शुल्क फिर लगेगा; प्रकाशित यात्राएँ यात्रियों को दिखती रहती हैं। यात्रा बदलना मुफ़्त है; यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता। ऑपरेटरों को अपने दस्तावेज़ मान्य रखने होंगे, सही समय और किराया प्रकाशित करना होगा, और कन्फर्म बुकिंग का सम्मान करना होगा। ग़लत विवरण पर अस्वीकृति या हटाया जाना हो सकता है।",
   "Other": "अन्य",
   "Our role": "हमारी भूमिका",
   "PASSENGER": "यात्री",
@@ -1920,7 +1920,8 @@ export const HI_TEXT = {
   "Female": "महिला",
   "Male": "पुरुष",
   "Loading trips...": "यात्राएँ लोड हो रही हैं...",
-  "Also publish return trip (+₹49)": "वापसी यात्रा भी प्रकाशित करें (+₹49)",
+  "Also publish return trip (+₹{0})": "वापसी यात्रा भी प्रकाशित करें (+₹{0})",
+  "Publish fee ₹39 — save ₹10": "प्रकाशन शुल्क ₹39 — ₹10 की बचत",
   "ConfirmSeats trip publish fee — ₹{0} per trip": "ConfirmSeats यात्रा प्रकाशन शुल्क — हर यात्रा पर ₹{0}",
   "Payment {0} went through but the trip could not be published. Press publish again — you will not be charged twice.": "भुगतान {0} हो गया लेकिन यात्रा प्रकाशित नहीं हो सकी। दोबारा प्रकाशित दबाएँ — आपसे दोबारा शुल्क नहीं लिया जाएगा।",
   "Running — book ahead stops": "चल रही है — आगे के स्टॉप बुक करें",
