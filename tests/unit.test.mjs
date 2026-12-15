@@ -12,6 +12,11 @@ import {
   TRIP_PUBLISH_FEE_RUPEES,
   tripPublishFeeRupees,
   publishFeeRupees,
+  FREE_TRIAL_DAYS,
+  FREE_TRIAL_DURATION_MS,
+  isFreeTrialActive,
+  freeTrialDaysLeft,
+  computeTrialEndsAt,
   passwordChecks,
   isStrongPassword,
 } from "../src/lib/coreLogic.ts";
@@ -65,6 +70,40 @@ test("per-trip fee: flat ₹49 for every trip, return counts as second trip", ()
   assert.equal(publishFeeRupees(1), 49);
   assert.equal(publishFeeRupees(2), 98);
   assert.equal(publishFeeRupees(0), 0);
+});
+
+test("free trial: 14 days, active before end, expired at/after end", () => {
+  const start = 1_700_000_000_000;
+  const ends = computeTrialEndsAt(start);
+  assert.equal(FREE_TRIAL_DAYS, 14);
+  assert.equal(ends - start, FREE_TRIAL_DURATION_MS);
+  assert.equal(isFreeTrialActive({ trialEndsAt: ends }, start), true);
+  assert.equal(isFreeTrialActive({ trialEndsAt: ends }, ends - 1), true);
+  assert.equal(isFreeTrialActive({ trialEndsAt: ends }, ends), false);
+  assert.equal(isFreeTrialActive({ trialEndsAt: ends }, ends + 1), false);
+  assert.equal(isFreeTrialActive({}, start), false);
+  assert.equal(isFreeTrialActive(null, start), false);
+  // Firestore Timestamp-shaped values work too.
+  assert.equal(
+    isFreeTrialActive({ trialEndsAt: { toMillis: () => ends } }, start),
+    true,
+  );
+  assert.equal(
+    isFreeTrialActive({ trialEndsAt: { seconds: ends / 1000 } }, start),
+    true,
+  );
+});
+
+test("free trial: days left counts whole days remaining, ceil", () => {
+  const start = 1_700_000_000_000;
+  const ends = computeTrialEndsAt(start);
+  assert.equal(freeTrialDaysLeft({ trialEndsAt: ends }, start), 14);
+  assert.equal(
+    freeTrialDaysLeft({ trialEndsAt: ends }, start + 13.5 * 86400000),
+    1,
+  );
+  assert.equal(freeTrialDaysLeft({ trialEndsAt: ends }, ends), 0);
+  assert.equal(freeTrialDaysLeft({}, start), 0);
 });
 
 // --- Route order / search direction / boarding points / master list ---

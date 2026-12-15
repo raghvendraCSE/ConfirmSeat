@@ -49,6 +49,7 @@ import {
   updateDoc,
   writeBatch,
   serverTimestamp,
+  Timestamp,
 } from "firebase/firestore";
 import {
   getOperatorApplication,
@@ -124,6 +125,10 @@ import {
   tripPublishFeeRupees,
   publishFeeRupees,
   isFreePublishOperator,
+  hasTrialStarted,
+  isTrialActive,
+  trialDaysLeft,
+  FREE_TRIAL_DURATION_MS,
   tripPaymentDocId,
   buildTripPaymentRecord,
 } from "./lib/tripPayments.js";
@@ -3072,6 +3077,48 @@ const downloadTicketPdf = async () => {
     }
   };
 
+  // Admin Action: reset/extend an operator's one 14-day free trial.
+  // Rules allow only admins to change trial fields once set; operators
+  // can set them exactly once (first publish) and never extend them.
+  const handleResetTrial = async (operatorId) => {
+    if (!currentUser || !operatorId) return;
+    try {
+      await setDoc(
+        doc(db, "operatorStatus", operatorId),
+        {
+          operatorId,
+          trialStartedAt: serverTimestamp(),
+          trialEndsAt: Timestamp.fromMillis(
+            Date.now() + FREE_TRIAL_DURATION_MS,
+          ),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+      showToast(t("tripFee.trialResetDone"), "success");
+    } catch (error) {
+      console.error("Trial reset could not be saved:", error);
+      showToast(
+        L("Could not save this right now. Please try again."),
+        "error",
+      );
+    }
+  };
+
+  // Which publish-fee note an operator should see right now.
+  const publishFeeNote = (operatorId) => {
+    const status = operatorStatusMap[operatorId];
+    if (isFreePublishOperator(status)) return t("tripFee.freeNote");
+    if (isTrialActive(status)) {
+      return t("tripFee.trialNote").replace(
+        "{days}",
+        String(trialDaysLeft(status)),
+      );
+    }
+    if (!hasTrialStarted(status)) return t("tripFee.trialNotStarted");
+    return t("tripFee.trialEnded");
+  };
+
   // Fields every booking carries, whatever the payment mode.
   const buildBookingBase = () => {
     const totalFare = selectedTrip.farePerPassenger * selectedSeats.length;
@@ -4170,6 +4217,31 @@ const downloadTicketPdf = async () => {
       }
     }
     // Operator approval is stored in operatorApplications/{uid}; do not mutate a browser user list.
+
+    // 14-day free trial starts at approval for new operators. If this
+    // write fails (e.g. rules not deployed yet), the trial instead
+    // starts at the operator's first publish attempt — same one trial.
+    if (approved && isFirestoreRequest) {
+      try {
+        const statusSnap = await getDoc(doc(db, "operatorStatus", u.id));
+        if (!statusSnap.exists() || !hasTrialStarted(statusSnap.data())) {
+          await setDoc(
+            doc(db, "operatorStatus", u.id),
+            {
+              operatorId: u.id,
+              trialStartedAt: serverTimestamp(),
+              trialEndsAt: Timestamp.fromMillis(
+                Date.now() + FREE_TRIAL_DURATION_MS,
+              ),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true },
+          );
+        }
+      } catch (error) {
+        console.warn("Trial start at approval could not be saved:", error);
+      }
+    }
 
     const hasSignupVehicle = Boolean(u.operatorProfile?.vehicle?.regNo);
     if (approved && hasSignupVehicle) {
@@ -8576,9 +8648,7 @@ const downloadTicketPdf = async () => {
                     {t("tripFee.title")}
                   </h3>
                   <p className="text-xs text-slate-600 mt-1">
-                    {isFreePublishOperator(operatorStatusMap[currentUser.id])
-                      ? t("tripFee.freeNote")
-                      : t("tripFee.note")}
+                    {publishFeeNote(currentUser.id)}
                   </p>
                 </div>
               </div>
@@ -8907,23 +8977,31 @@ const downloadTicketPdf = async () => {
                       });
                     }
 
-                    // Admin-granted free publishing? Check fresh, so a
-                    // just-granted exemption is honoured immediately.
-                    let freePublish = isFreePublishOperator(
-                      operatorStatusMap[currentUser.id],
-                    );
+                    // Admin-granted free publishing or 14-day free
+                    // trial? Check fresh, so a just-granted exemption
+                    // or trial reset is honoured immediately. Operators
+                    // approved before the trial existed start their one
+                    // trial at this first publish attempt (set-once in
+                    // rules, written in the same batch as the trip).
+                    let statusRecord = operatorStatusMap[currentUser.id];
                     try {
                       const statusSnap = await getDoc(
                         doc(db, "operatorStatus", currentUser.id),
                       );
                       if (statusSnap.exists()) {
-                        freePublish = isFreePublishOperator(statusSnap.data());
+                        statusRecord = statusSnap.data();
                       }
                     } catch {
                       // Keep the subscribed value if the fresh read fails.
                     }
+                    const freePublish = isFreePublishOperator(statusRecord);
+                    const startTrial =
+                      !freePublish && !hasTrialStarted(statusRecord);
+                    const trialPublish =
+                      !freePublish &&
+                      (startTrial || isTrialActive(statusRecord));
 
-                    if (!freePublish && !attempt.paymentId) {
+                    if (!freePublish && !trialPublish && !attempt.paymentId) {
                       const amountRupees = publishFeeRupees(
                         tripsToPublish.length,
                       );
@@ -8966,23 +9044,41 @@ const downloadTicketPdf = async () => {
                     );
                     if (!existingSnap.exists()) {
                       const batch = writeBatch(db);
+                      if (startTrial) {
+                        batch.set(
+                          doc(db, "operatorStatus", currentUser.id),
+                          {
+                            operatorId: currentUser.id,
+                            trialStartedAt: serverTimestamp(),
+                            trialEndsAt: Timestamp.fromMillis(
+                              Date.now() + FREE_TRIAL_DURATION_MS,
+                            ),
+                            updatedAt: serverTimestamp(),
+                          },
+                          { merge: true },
+                        );
+                      }
                       tripsToPublish.forEach((trip) => {
                         batch.set(doc(db, "trips", trip.id), trip);
                         const paymentId = freePublish
                           ? "FREE_ADMIN"
-                          : attempt.paymentId;
+                          : trialPublish
+                            ? "FREE_TRIAL"
+                            : attempt.paymentId;
                         batch.set(
                           doc(db, "tripPayments", tripPaymentDocId(paymentId, trip.id)),
-                          {
-                            ...buildTripPaymentRecord({
-                              tripId: trip.id,
-                              operatorId: currentUser.id,
-                              paymentId,
-                              publishAttemptId: attempt.publishAttemptId,
-                              createdAt: serverTimestamp(),
-                            }),
-                            status: freePublish ? "FREE" : "PAID",
-                          },
+                          buildTripPaymentRecord({
+                            tripId: trip.id,
+                            operatorId: currentUser.id,
+                            paymentId,
+                            publishAttemptId: attempt.publishAttemptId,
+                            createdAt: serverTimestamp(),
+                            status: freePublish
+                              ? "FREE"
+                              : trialPublish
+                                ? "TRIAL"
+                                : "PAID",
+                          }),
                         );
                       });
                       await batch.commit();
@@ -9040,9 +9136,7 @@ const downloadTicketPdf = async () => {
                           {L("Publish a schedule for customers. Only admin-approved vehicles can be listed.")}
                         </p>
                         <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mt-2">
-                          {isFreePublishOperator(operatorStatusMap[currentUser.id])
-                            ? t("tripFee.freeNote")
-                            : t("tripFee.note")}
+                          {publishFeeNote(currentUser.id)}
                         </p>
                       </div>
                       <button
@@ -9307,10 +9401,14 @@ const downloadTicketPdf = async () => {
                             checked={tripForm.alsoReturnTrip !== false}
                             onChange={(e) => setTripForm((p) => ({ ...p, alsoReturnTrip: e.target.checked }))}
                           />
-                          {L(
-                            "Also publish return trip (+₹{0})",
-                            tripPublishFeeRupees(),
-                          )}
+                          {isFreePublishOperator(operatorStatusMap[currentUser.id]) ||
+                          !hasTrialStarted(operatorStatusMap[currentUser.id]) ||
+                          isTrialActive(operatorStatusMap[currentUser.id])
+                            ? L("Also publish return trip")
+                            : L(
+                                "Also publish return trip (+₹{0})",
+                                tripPublishFeeRupees(),
+                              )}
                         </label>
                         <div className="sm:col-span-2 lg:col-span-3">
                           <button
@@ -9323,7 +9421,10 @@ const downloadTicketPdf = async () => {
                               ? t("tripFee.processing")
                               : isFreePublishOperator(operatorStatusMap[currentUser.id])
                                 ? t("tripFee.freeBtn")
-                                : t("tripFee.payBtn").replace(
+                                : !hasTrialStarted(operatorStatusMap[currentUser.id]) ||
+                                    isTrialActive(operatorStatusMap[currentUser.id])
+                                  ? t("tripFee.trialBtn")
+                                  : t("tripFee.payBtn").replace(
                                     "{amount}",
                                     publishFeeRupees(
                                       tripForm.alsoReturnTrip !== false ? 2 : 1,
@@ -10509,7 +10610,7 @@ const downloadTicketPdf = async () => {
                           </div>
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
                             <div className="text-sm font-extrabold text-brand-navy mb-1">{t("tripFee.title")}</div>
-                            {isFreePublishOperator(operatorStatusMap[currentUser.id]) ? t("tripFee.freeNote") : t("tripFee.note")}
+                            {publishFeeNote(currentUser.id)}
                           </div>
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
                             <div className="text-sm font-extrabold text-brand-navy">{L("Refunds")}</div>
@@ -11508,8 +11609,28 @@ const downloadTicketPdf = async () => {
                               <div className="font-bold text-sm text-slate-800">{name}</div>
                               <div className="text-xs text-slate-500">
                                 {free ? t("tripFee.freeOn") : t("tripFee.freeOff")}
+                                {" · "}
+                                {isTrialActive(operatorStatusMap[operatorId])
+                                  ? t("tripFee.trialNote").replace(
+                                      "{days}",
+                                      String(
+                                        trialDaysLeft(
+                                          operatorStatusMap[operatorId],
+                                        ),
+                                      ),
+                                    )
+                                  : hasTrialStarted(operatorStatusMap[operatorId])
+                                    ? t("tripFee.trialEnded")
+                                    : t("tripFee.trialNotStarted")}
                               </div>
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => handleResetTrial(operatorId)}
+                              className="rounded-full font-bold text-xs px-4 py-2.5 text-white bg-sky-600 hover:bg-sky-700"
+                            >
+                              {t("tripFee.trialReset")}
+                            </button>
                             <button
                               type="button"
                               onClick={() =>

@@ -278,9 +278,18 @@ export const STRINGS = {
     "why.sub":
       "Every seat is legal, verified and locked for you — no surprises at the boarding point.",
     // Per-trip publish fee (16 Dec 2026).
-    "tripFee.title": "Trip Publish Fee — ₹49 per trip",
+    "tripFee.title": "14-Day Free Trial, then ₹49 per trip",
     "tripFee.note":
-      "You pay only when you publish a trip — a flat ₹49 per trip, including women-only trips — and that trip stays visible to passengers. Publishing the return trip too costs the same again (₹98 total). Editing a published trip is free; cancelling a trip does not refund the publish fee.",
+      "Every approved operator gets one 14-day free trial to publish trips free. After the trial, you pay only when you publish a trip — a flat ₹49 per trip, including women-only trips — and that trip stays visible to passengers. Publishing the return trip too costs the same again (₹98 total). Editing a published trip is free; cancelling a trip does not refund the publish fee.",
+    "tripFee.trialNote":
+      "Your 14-day free trial is active — {days} day(s) left. Publish trips free until the trial ends; after that it is ₹49 per trip.",
+    "tripFee.trialNotStarted":
+      "Your 14-day free trial has not started yet — it starts when you publish your first trip, and publishing stays free for those 14 days. After the trial it is ₹49 per trip.",
+    "tripFee.trialEnded":
+      "Your 14-day free trial has ended. You now pay a flat ₹49 per trip you publish, including women-only trips (₹98 with the return trip). Editing a published trip is free; cancelling a trip does not refund the publish fee.",
+    "tripFee.trialBtn": "Publish Trip — Free Trial",
+    "tripFee.trialReset": "Reset 14-day trial",
+    "tripFee.trialResetDone": "14-day free trial reset for this operator.",
     "tripFee.freeNote":
       "Admin has given your account free publishing — you can publish trips without the publish fee.",
     "tripFee.payBtn": "Pay ₹{amount} & Publish Trip",
@@ -290,7 +299,7 @@ export const STRINGS = {
       "Payment was not completed, so the trip was not published. Your form is unchanged — you can try again.",
     "tripFee.adminTitle": "Free Publishing (Admin)",
     "tripFee.adminNote":
-      "Operators normally pay a flat ₹49 per trip published, including women-only trips. Turn free publishing ON for an operator to let them publish without the fee.",
+      "Every approved operator gets one 14-day free trial, then pays a flat ₹49 per trip published, including women-only trips. Turn free publishing ON to exempt an operator from the fee, or reset their 14-day trial.",
     "tripFee.freeOn": "Free publishing ON",
     "tripFee.freeOff": "Free publishing OFF",
     "tripFee.noOperators": "No approved operators yet.",
@@ -613,9 +622,18 @@ export const STRINGS = {
     "why.title": "यात्री क्यों चुनते हैं",
     "why.sub":
       "हर सीट कानूनी, सत्यापित और आपके लिए लॉक है — चढ़ने के स्थान पर कोई हैरानी नहीं।",
-    "tripFee.title": "यात्रा प्रकाशन शुल्क — हर यात्रा पर ₹49",
+    "tripFee.title": "14 दिन मुफ़्त ट्रायल, फिर हर यात्रा पर ₹49",
     "tripFee.note":
-      "आप केवल यात्रा प्रकाशित करते समय शुल्क देते हैं — हर यात्रा पर निश्चित ₹49, केवल महिलाओं की यात्रा पर भी — और वह यात्रा यात्रियों को दिखती रहती है। वापसी यात्रा भी प्रकाशित करने पर उतना ही शुल्क और लगेगा (कुल ₹98)। प्रकाशित यात्रा बदलना मुफ़्त है; यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता।",
+      "हर स्वीकृत ऑपरेटर को यात्रा मुफ़्त प्रकाशित करने के लिए एक बार 14 दिन का मुफ़्त ट्रायल मिलता है। ट्रायल के बाद आप केवल यात्रा प्रकाशित करते समय शुल्क देते हैं — हर यात्रा पर निश्चित ₹49, केवल महिलाओं की यात्रा पर भी — और वह यात्रा यात्रियों को दिखती रहती है। वापसी यात्रा भी प्रकाशित करने पर उतना ही शुल्क और लगेगा (कुल ₹98)। प्रकाशित यात्रा बदलना मुफ़्त है; यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता।",
+    "tripFee.trialNote":
+      "आपका 14 दिन का मुफ़्त ट्रायल चल रहा है — {days} दिन बचे हैं। ट्रायल खत्म होने तक यात्राएँ मुफ़्त प्रकाशित करें; उसके बाद हर यात्रा पर ₹49 लगेगा।",
+    "tripFee.trialNotStarted":
+      "आपका 14 दिन का मुफ़्त ट्रायल अभी शुरू नहीं हुआ है — यह आपकी पहली यात्रा प्रकाशित करते ही शुरू होगा और उन 14 दिनों तक प्रकाशन मुफ़्त रहेगा। ट्रायल के बाद हर यात्रा पर ₹49 लगेगा।",
+    "tripFee.trialEnded":
+      "आपका 14 दिन का मुफ़्त ट्रायल खत्म हो गया है। अब हर प्रकाशित यात्रा पर निश्चित ₹49 लगेगा, केवल महिलाओं की यात्रा पर भी (वापसी यात्रा के साथ ₹98)। प्रकाशित यात्रा बदलना मुफ़्त है; यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता।",
+    "tripFee.trialBtn": "यात्रा प्रकाशित करें — मुफ़्त ट्रायल",
+    "tripFee.trialReset": "14 दिन का ट्रायल फिर से दें",
+    "tripFee.trialResetDone": "इस ऑपरेटर का 14 दिन का मुफ़्त ट्रायल फिर से शुरू कर दिया गया।",
     "tripFee.freeNote":
       "एडमिन ने आपके खाते को मुफ़्त प्रकाशन दिया है — आप बिना प्रकाशन शुल्क के यात्राएँ प्रकाशित कर सकते हैं।",
     "tripFee.payBtn": "₹{amount} दें और यात्रा प्रकाशित करें",
@@ -625,7 +643,7 @@ export const STRINGS = {
       "भुगतान पूरा नहीं हुआ, इसलिए यात्रा प्रकाशित नहीं हुई। आपका फ़ॉर्म वैसा ही है — दोबारा कोशिश कर सकते हैं।",
     "tripFee.adminTitle": "मुफ़्त प्रकाशन (एडमिन)",
     "tripFee.adminNote":
-      "ऑपरेटर सामान्यतः हर प्रकाशित यात्रा पर निश्चित ₹49 देते हैं, केवल महिलाओं की यात्रा पर भी। किसी ऑपरेटर के लिए मुफ़्त प्रकाशन चालू करने पर वह बिना शुल्क यात्रा प्रकाशित कर सकेगा।",
+      "हर स्वीकृत ऑपरेटर को एक बार 14 दिन का मुफ़्त ट्रायल मिलता है, फिर हर प्रकाशित यात्रा पर निश्चित ₹49 लगता है, केवल महिलाओं की यात्रा पर भी। किसी ऑपरेटर के लिए मुफ़्त प्रकाशन चालू करके उसे शुल्क से छूट दें, या उसका 14 दिन का ट्रायल फिर से शुरू करें।",
     "tripFee.freeOn": "मुफ़्त प्रकाशन चालू",
     "tripFee.freeOff": "मुफ़्त प्रकाशन बंद",
     "tripFee.noOperators": "अभी कोई स्वीकृत ऑपरेटर नहीं है।",

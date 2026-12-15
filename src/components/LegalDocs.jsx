@@ -91,7 +91,7 @@ const DOCS = {
       ],
       [
         "Operator terms",
-        "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Publishing a trip costs a flat ₹49 per trip, including women-only trips, and the return trip costs the same again; published trips stay visible to passengers. Editing a trip is free; cancelling a trip does not refund the publish fee. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.",
+        "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Every approved operator receives one 14-day free trial for publishing trips; after the trial, publishing a trip costs a flat ₹49 per trip, including women-only trips, and the return trip costs the same again; published trips stay visible to passengers. Editing a trip is free; cancelling a trip does not refund the publish fee. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.",
       ],
       [
         "Boarding rules",
