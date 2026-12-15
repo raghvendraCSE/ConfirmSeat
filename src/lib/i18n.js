@@ -235,6 +235,12 @@ export const STRINGS = {
       "Alerts can't be turned on inside WhatsApp or Instagram. Open confirmseats.in in Safari or Chrome and try again.",
     "alerts.unsupported":
       "This browser can't receive push alerts. Try Chrome on Android or Safari on iPhone.",
+    "install.title": "Install the ConfirmSeats app",
+    "install.note":
+      "Add it to your Home Screen for one-tap booking, live tracking and trip alerts.",
+    "install.button": "Install App",
+    "install.iosNote": "Add ConfirmSeats to your Home Screen:",
+    "install.dismiss": "Not now",
     "shareTrip.share": "Share live trip",
     "shareTrip.copy": "Copy link",
     "shareTrip.stop": "Stop sharing",
@@ -617,6 +623,12 @@ export const STRINGS = {
       "व्हाट्सएप या इंस्टाग्राम के अंदर अलर्ट चालू नहीं हो सकते। confirmseats.in को सफ़ारी या क्रोम में खोलकर फिर कोशिश करें।",
     "alerts.unsupported":
       "यह ब्राउज़र पुश अलर्ट नहीं ले सकता। एंड्रॉइड पर क्रोम या आईफ़ोन पर सफ़ारी आज़माएं।",
+    "install.title": "ConfirmSeats ऐप इंस्टॉल करें",
+    "install.note":
+      "एक टैप में बुकिंग, लाइव ट्रैकिंग और यात्रा अलर्ट के लिए इसे होम स्क्रीन पर जोड़ें।",
+    "install.button": "ऐप इंस्टॉल करें",
+    "install.iosNote": "ConfirmSeats को होम स्क्रीन पर जोड़ें:",
+    "install.dismiss": "अभी नहीं",
     "shareTrip.share": "लाइव यात्रा शेयर करें",
     "shareTrip.copy": "लिंक कॉपी करें",
     "shareTrip.stop": "शेयरिंग रोकें",
