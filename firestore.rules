@@ -497,7 +497,7 @@ service cloud.firestore {
         && request.resource.data.publishAttemptId.size() <= 64
         && request.resource.data.createdAt == request.time
         && getAfter(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.operatorId == request.auth.uid
-        && request.resource.data.amount == (getAfter(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.get('womenOnly', false) == true ? 39 : 49)
+        && request.resource.data.amount == 49
         && (
           (request.resource.data.status == 'PAID'
             && isPaymentId(request.resource.data.paymentId))

@@ -10,7 +10,6 @@ import {
   computeNewActiveUntil,
   ACTIVATION_DURATION_MS,
   TRIP_PUBLISH_FEE_RUPEES,
-  WOMEN_ONLY_TRIP_PUBLISH_FEE_RUPEES,
   tripPublishFeeRupees,
   publishFeeRupees,
   passwordChecks,
@@ -60,16 +59,12 @@ test("activation: recharge sets expiry exactly 24h ahead", () => {
   assert.equal(computeNewActiveUntil(5000), 5000 + ACTIVATION_DURATION_MS);
 });
 
-test("per-trip fee: ₹49 normal, ₹39 women-only, return counts as second trip", () => {
+test("per-trip fee: flat ₹49 for every trip, return counts as second trip", () => {
   assert.equal(TRIP_PUBLISH_FEE_RUPEES, 49);
-  assert.equal(WOMEN_ONLY_TRIP_PUBLISH_FEE_RUPEES, 39);
-  assert.equal(tripPublishFeeRupees(false), 49);
-  assert.equal(tripPublishFeeRupees(true), 39);
+  assert.equal(tripPublishFeeRupees(), 49);
   assert.equal(publishFeeRupees(1), 49);
   assert.equal(publishFeeRupees(2), 98);
-  assert.equal(publishFeeRupees(1, true), 39);
-  assert.equal(publishFeeRupees(2, true), 78);
-  assert.equal(publishFeeRupees(0, true), 0);
+  assert.equal(publishFeeRupees(0), 0);
 });
 
 // --- Route order / search direction / boarding points / master list ---
@@ -359,7 +354,6 @@ test("operator Hindi labels and Buses & Cars wording are present", () => {
   assert.equal(HI_TEXT["Collection"], "कलेक्शन");
   assert.equal(HI_TEXT["Add Vehicle"], "वाहन जोड़ें");
   assert.ok(STRINGS.hi["tripFee.title"].includes("₹49"));
-  assert.ok(STRINGS.hi["tripFee.title"].includes("₹39"));
   assert.equal(STRINGS.en["track.title"], "Track Your Bus or Car — Live");
   assert.equal(STRINGS.en["hero.titleC"], "Buses & Cars");
   assert.equal(STRINGS.hi["hero.titleB"], "बसों और कारों");

@@ -3,22 +3,19 @@
 // Pure functions only (no Firebase) so unit tests run in plain Node.
 
 export const SEAT_LOCK_TTL_MS: number = 10 * 60 * 1000;
-// Per-trip publish fee (16 Dec 2026): ₹49 per normal trip, ₹39 per women-only trip.
+// Per-trip publish fee (16 Dec 2026): flat ₹49 per trip, including women-only trips.
 // Legacy constants below remain only so old records/tests keep compiling.
 export const TRIP_PUBLISH_FEE_RUPEES: number = 49;
-export const WOMEN_ONLY_TRIP_PUBLISH_FEE_RUPEES: number = 39;
 export const ACTIVATION_RECHARGE_RUPEES: number = 49;
 export const ACTIVATION_DURATION_MS: number = 24 * 60 * 60 * 1000;
 
-export function tripPublishFeeRupees(womenOnly: boolean): number {
-  return womenOnly === true
-    ? WOMEN_ONLY_TRIP_PUBLISH_FEE_RUPEES
-    : TRIP_PUBLISH_FEE_RUPEES;
+export function tripPublishFeeRupees(): number {
+  return TRIP_PUBLISH_FEE_RUPEES;
 }
 
-export function publishFeeRupees(tripCount: number, womenOnly: boolean = false): number {
+export function publishFeeRupees(tripCount: number): number {
   const count = Number.isInteger(tripCount) && tripCount > 0 ? tripCount : 0;
-  return count * tripPublishFeeRupees(womenOnly);
+  return count * tripPublishFeeRupees();
 }
 
 export function seatClaimKeys(

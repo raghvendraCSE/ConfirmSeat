@@ -841,7 +841,7 @@ function App() {
   const [resultAcOnly, setResultAcOnly] = useState(false);
   const [resultWomenOnly, setResultWomenOnly] = useState(false);
   const [resultTimeOfDay, setResultTimeOfDay] = useState("ALL");
-  // Per-trip publish fee (16 Dec 2026): ₹49 normal trip, ₹39 women-only trip.
+  // Per-trip publish fee (16 Dec 2026): flat ₹49 per trip, including women-only trips.
   const [publishPayProcessing, setPublishPayProcessing] = useState(false);
   // A paid-but-not-yet-published attempt is remembered so a retry after a
   // failed trip write never charges the operator twice for the same trip.
@@ -8566,7 +8566,7 @@ const downloadTicketPdf = async () => {
             ========================================================================== */}
         {currentUser?.role === "OPERATOR" && currentView === "OPERATOR_DASH" && (
             <div className="space-y-6">
-              {/* Per-trip publish fee — ₹49 normal, ₹39 women-only */}
+              {/* Per-trip publish fee — flat ₹49 for every trip */}
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-sm flex items-start gap-3">
                 <div className="w-11 h-11 shrink-0 rounded-xl flex items-center justify-center text-white bg-emerald-600 shadow-md shadow-emerald-500/30">
                   <i className="fa-solid fa-ticket text-lg"></i>
@@ -8842,9 +8842,8 @@ const downloadTicketPdf = async () => {
 
                     // Build every trip this publish creates FIRST (outward,
                     // plus return unless unticked/duplicate), because the
-                    // fee per trip: normal ₹49 (return ₹98 total),
-                    // women-only ₹39 (return ₹78 total; return leg is
-                    // women-only too, same form flag).
+                    // fee is a flat ₹49 per trip, including women-only
+                    // trips (return ₹98 total).
                     const tripsToPublish = [newTrip];
                     if (tripForm.alsoReturnTrip !== false) {
                       const toMinutes = (t) => {
@@ -8927,7 +8926,6 @@ const downloadTicketPdf = async () => {
                     if (!freePublish && !attempt.paymentId) {
                       const amountRupees = publishFeeRupees(
                         tripsToPublish.length,
-                        tripForm.womenOnly === true,
                       );
                       setPublishPayProcessing(true);
                       try {
@@ -8940,7 +8938,7 @@ const downloadTicketPdf = async () => {
                               amountRupees,
                               description: L(
                                 "ConfirmSeats trip publish fee — ₹{0} per trip",
-                                tripPublishFeeRupees(tripForm.womenOnly === true),
+                                tripPublishFeeRupees(),
                               ),
                               prefill: {
                                 name: currentUser.businessName || currentUser.fullName || "",
@@ -8982,7 +8980,6 @@ const downloadTicketPdf = async () => {
                               paymentId,
                               publishAttemptId: attempt.publishAttemptId,
                               createdAt: serverTimestamp(),
-                              womenOnly: trip.womenOnly === true,
                             }),
                             status: freePublish ? "FREE" : "PAID",
                           },
@@ -9302,9 +9299,6 @@ const downloadTicketPdf = async () => {
                             onChange={(e) => setTripForm((p) => ({ ...p, womenOnly: e.target.checked }))}
                           />
                           {L("Women-only ride")}
-                          <span className="text-[11px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">
-                            {L("Publish fee ₹39 — save ₹10")}
-                          </span>
                         </label>
                         <label className="text-xs font-bold text-slate-600 flex items-center gap-2 pt-6">
                           <input
@@ -9315,7 +9309,7 @@ const downloadTicketPdf = async () => {
                           />
                           {L(
                             "Also publish return trip (+₹{0})",
-                            tripPublishFeeRupees(tripForm.womenOnly === true),
+                            tripPublishFeeRupees(),
                           )}
                         </label>
                         <div className="sm:col-span-2 lg:col-span-3">
@@ -9333,7 +9327,6 @@ const downloadTicketPdf = async () => {
                                     "{amount}",
                                     publishFeeRupees(
                                       tripForm.alsoReturnTrip !== false ? 2 : 1,
-                                      tripForm.womenOnly === true,
                                     ),
                                   )}
                           </button>
@@ -12061,7 +12054,7 @@ const downloadTicketPdf = async () => {
                     {L("4. Operator Trip Fee & Commercial Terms")}
                   </h4>
                   <p>
-                    {L("Publishing a trip costs ₹49 per trip (₹39 for a women-only trip); the return trip costs the same again. Published trips stay visible to passengers. Editing a trip is free and cancelling a trip does not refund the publish fee. Passenger booking stays completely zero-commission.")}
+                    {L("Publishing a trip costs a flat ₹49 per trip, including women-only trips; the return trip costs the same again. Published trips stay visible to passengers. Editing a trip is free and cancelling a trip does not refund the publish fee. Passenger booking stays completely zero-commission.")}
                   </p>
                 </div>
 

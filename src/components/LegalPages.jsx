@@ -299,8 +299,8 @@ export function TermsOfService() {
       </Section>
       <Section title="10. Operator trip fee">
         <p>
-          Publishing a trip costs &#8377;49 per trip (&#8377;39 for a
-          women-only trip), and the return trip costs the same again.
+          Publishing a trip costs a flat &#8377;49 per trip, including
+          women-only trips, and the return trip costs the same again.
           Published trips stay visible to
           passengers. Editing a trip is
           free, and cancelling a trip does not refund the publish fee.
