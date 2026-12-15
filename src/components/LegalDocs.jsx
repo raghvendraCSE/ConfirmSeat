@@ -24,7 +24,7 @@ const DOCS = {
     sections: [
       [
         "What ConfirmSeats is",
-        "ConfirmSeats is a booking platform that connects passengers with independent, verified bus and car operators running scheduled trips on the Purvanchal Expressway between Lucknow and Ghazipur. ConfirmSeats is a technology intermediary — it does not own or operate any vehicle, and it is not the transport operator for your journey.",
+        "ConfirmSeats is a booking platform that connects passengers with independent, verified bus and van operators running scheduled trips on the Purvanchal Expressway between Lucknow and Ghazipur. ConfirmSeats is a technology intermediary — it does not own or operate any vehicle, and it is not the transport operator for your journey.",
       ],
       [
         "Your account",
@@ -91,7 +91,7 @@ const DOCS = {
       ],
       [
         "Operator terms",
-        "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Publishing trips requires an active ₹49 activation (valid 24 hours); trips are hidden while the operator is inactive. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.",
+        "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Every approved operator receives one 14-day free trial for publishing trips; after the trial, publishing a trip costs a flat ₹49 per trip, including women-only trips, and the return trip costs the same again; published trips stay visible to passengers. Editing a trip is free; cancelling a trip does not refund the publish fee. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.",
       ],
       [
         "Boarding rules",
@@ -122,7 +122,7 @@ const DOCS = {
     sections: [
       [
         "What we collect",
-        "When you create an account and book, we collect your name, phone number, email address and password (stored hashed, never in plain text), your bookings and trips, ratings and support messages. Operators additionally provide identity and licence details, an Aadhaar number (only the last 4 digits of the Aadhaar number are stored, and it is checked by the admin during operator approval), vehicle RC, permit, fitness and insurance details, and a UPI ID where applicable. When you use Track Bus/Car we use your trip details and approximate device information to show the trip status.",
+        "When you create an account and book, we collect your name, phone number, email address and password (stored hashed, never in plain text), your bookings and trips, ratings and support messages. Operators additionally provide identity and licence details, an Aadhaar number (only the last 4 digits of the Aadhaar number are stored, and it is checked by the admin during operator approval), vehicle RC, permit, fitness and insurance details, and a UPI ID where applicable. When you use Track Bus we use your trip details and approximate device information to show the trip status.",
       ],
       [
         "How we use it",
@@ -169,15 +169,15 @@ const DOCS = {
     sections: [
       [
         "ConfirmSeats is an intermediary",
-        "ConfirmSeats is a technology platform that connects passengers with independent bus and car operators. It does not own, operate or control any vehicle, driver or conductor. The journey itself is provided by the operator, not by ConfirmSeats.",
+        "ConfirmSeats is a technology platform that connects passengers with independent bus and van operators. It does not own, operate or control any vehicle, driver or conductor. The journey itself is provided by the operator, not by ConfirmSeats.",
       ],
       [
         "Accuracy of trip information",
         "Trip timings, routes, fares, seat availability and vehicle details are published by the operator and displayed as given. ConfirmSeats cannot guarantee that this information is complete, current or error-free, and the operator may change it.",
       ],
       [
-        "Track Bus/Car is an estimate",
-        "The Track Bus/Car feature shows an estimated trip status based on the published schedule. It is not live GPS tracking, and the actual arrival time may differ from the estimate.",
+        "Track Bus is an estimate",
+        "The Track Bus feature shows an estimated trip status based on the published schedule. It is not live GPS tracking, and the actual arrival time may differ from the estimate.",
       ],
       [
         "Verification is not a guarantee",

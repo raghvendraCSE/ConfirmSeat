@@ -9,6 +9,14 @@ import {
   formatActivationRemaining,
   computeNewActiveUntil,
   ACTIVATION_DURATION_MS,
+  TRIP_PUBLISH_FEE_RUPEES,
+  tripPublishFeeRupees,
+  publishFeeRupees,
+  FREE_TRIAL_DAYS,
+  FREE_TRIAL_DURATION_MS,
+  isFreeTrialActive,
+  freeTrialDaysLeft,
+  computeTrialEndsAt,
   passwordChecks,
   isStrongPassword,
 } from "../src/lib/coreLogic.ts";
@@ -54,6 +62,48 @@ test("activation: remaining and label", () => {
 
 test("activation: recharge sets expiry exactly 24h ahead", () => {
   assert.equal(computeNewActiveUntil(5000), 5000 + ACTIVATION_DURATION_MS);
+});
+
+test("per-trip fee: flat ₹49 for every trip, return counts as second trip", () => {
+  assert.equal(TRIP_PUBLISH_FEE_RUPEES, 49);
+  assert.equal(tripPublishFeeRupees(), 49);
+  assert.equal(publishFeeRupees(1), 49);
+  assert.equal(publishFeeRupees(2), 98);
+  assert.equal(publishFeeRupees(0), 0);
+});
+
+test("free trial: 14 days, active before end, expired at/after end", () => {
+  const start = 1_700_000_000_000;
+  const ends = computeTrialEndsAt(start);
+  assert.equal(FREE_TRIAL_DAYS, 14);
+  assert.equal(ends - start, FREE_TRIAL_DURATION_MS);
+  assert.equal(isFreeTrialActive({ trialEndsAt: ends }, start), true);
+  assert.equal(isFreeTrialActive({ trialEndsAt: ends }, ends - 1), true);
+  assert.equal(isFreeTrialActive({ trialEndsAt: ends }, ends), false);
+  assert.equal(isFreeTrialActive({ trialEndsAt: ends }, ends + 1), false);
+  assert.equal(isFreeTrialActive({}, start), false);
+  assert.equal(isFreeTrialActive(null, start), false);
+  // Firestore Timestamp-shaped values work too.
+  assert.equal(
+    isFreeTrialActive({ trialEndsAt: { toMillis: () => ends } }, start),
+    true,
+  );
+  assert.equal(
+    isFreeTrialActive({ trialEndsAt: { seconds: ends / 1000 } }, start),
+    true,
+  );
+});
+
+test("free trial: days left counts whole days remaining, ceil", () => {
+  const start = 1_700_000_000_000;
+  const ends = computeTrialEndsAt(start);
+  assert.equal(freeTrialDaysLeft({ trialEndsAt: ends }, start), 14);
+  assert.equal(
+    freeTrialDaysLeft({ trialEndsAt: ends }, start + 13.5 * 86400000),
+    1,
+  );
+  assert.equal(freeTrialDaysLeft({ trialEndsAt: ends }, ends), 0);
+  assert.equal(freeTrialDaysLeft({}, start), 0);
 });
 
 // --- Route order / search direction / boarding points / master list ---
@@ -342,11 +392,11 @@ test("manifest empty state: everyone-checked-in only when true", () => {
 test("operator Hindi labels and Buses & Cars wording are present", () => {
   assert.equal(HI_TEXT["Collection"], "कलेक्शन");
   assert.equal(HI_TEXT["Add Vehicle"], "वाहन जोड़ें");
-  assert.ok(HI_TEXT["Your activation is not active. Until you activate, no passenger will be able to book your trips. Please recharge activation."]);
+  assert.ok(STRINGS.hi["tripFee.title"].includes("₹49"));
   assert.equal(STRINGS.en["track.title"], "Track Your Bus or Car — Live");
   assert.equal(STRINGS.en["hero.titleC"], "Buses & Cars");
   assert.equal(STRINGS.hi["hero.titleB"], "बसों और कारों");
-  assert.ok(STRINGS.hi["activation.checking"]);
+  assert.ok(STRINGS.hi["tripFee.payBtn"]);
   const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
   assert.ok(app.includes("Lucknow to Ghazipur Bus & Car Booking"));
   assert.ok(app.includes("Purvanchal Express buses & cars"));

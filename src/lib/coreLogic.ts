@@ -3,8 +3,62 @@
 // Pure functions only (no Firebase) so unit tests run in plain Node.
 
 export const SEAT_LOCK_TTL_MS: number = 10 * 60 * 1000;
+// Per-trip publish fee (16 Dec 2026): flat ₹49 per trip, including women-only trips.
+// Legacy constants below remain only so old records/tests keep compiling.
+export const TRIP_PUBLISH_FEE_RUPEES: number = 49;
 export const ACTIVATION_RECHARGE_RUPEES: number = 49;
 export const ACTIVATION_DURATION_MS: number = 24 * 60 * 60 * 1000;
+
+export function tripPublishFeeRupees(): number {
+  return TRIP_PUBLISH_FEE_RUPEES;
+}
+
+export function publishFeeRupees(tripCount: number): number {
+  const count = Number.isInteger(tripCount) && tripCount > 0 ? tripCount : 0;
+  return count * tripPublishFeeRupees();
+}
+
+// One 14-day free trial per approved operator (16 Dec 2026), then the
+// flat per-trip fee. Trial end is stored as a Firestore timestamp.
+export const FREE_TRIAL_DAYS: number = 14;
+export const FREE_TRIAL_DURATION_MS: number =
+  FREE_TRIAL_DAYS * 24 * 60 * 60 * 1000;
+
+export interface OperatorTrial {
+  trialEndsAt?: number | { toMillis?: () => number; seconds?: number } | null;
+}
+
+export function trialEndsAtMs(
+  record: OperatorTrial | null | undefined,
+): number | null {
+  const v = record?.trialEndsAt;
+  if (!v) return null;
+  if (typeof v === "number") return v;
+  if (typeof v.toMillis === "function") return v.toMillis();
+  if (typeof v.seconds === "number") return v.seconds * 1000;
+  return null;
+}
+
+export function isFreeTrialActive(
+  record: OperatorTrial | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  const ends = trialEndsAtMs(record);
+  return ends !== null && ends > now;
+}
+
+export function freeTrialDaysLeft(
+  record: OperatorTrial | null | undefined,
+  now: number = Date.now(),
+): number {
+  const ends = trialEndsAtMs(record);
+  if (ends === null || ends <= now) return 0;
+  return Math.ceil((ends - now) / (24 * 60 * 60 * 1000));
+}
+
+export function computeTrialEndsAt(startMs: number): number {
+  return startMs + FREE_TRIAL_DURATION_MS;
+}
 
 export function seatClaimKeys(
   seats: number[],

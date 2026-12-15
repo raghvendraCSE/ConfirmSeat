@@ -47,7 +47,9 @@ import {
   collection,
   onSnapshot,
   updateDoc,
+  writeBatch,
   serverTimestamp,
+  Timestamp,
 } from "firebase/firestore";
 import {
   getOperatorApplication,
@@ -55,13 +57,6 @@ import {
   submitOperatorApplication,
   subscribeOperatorApplications,
 } from "./lib/operatorApplications.js";
-import {
-  reviewActivationRequest,
-  saveAdminPaymentConfig,
-  submitActivationRequest,
-  subscribeActivationRequests,
-  subscribeAdminPaymentConfig,
-} from "./lib/activationRequests.js";
 
 import {
   AUTHORIZED_STOPS,
@@ -127,13 +122,16 @@ import {
   openRazorpayCheckout,
 } from "./lib/razorpay.js";
 import {
-  ACTIVATION_RECHARGE_RUPEES,
-  computeNewActiveUntil,
-  formatActivationRemaining,
-  isActivationExpired,
-  isOperatorActive,
-  mirrorActivationToFirestore,
-} from "./lib/activation.js";
+  tripPublishFeeRupees,
+  publishFeeRupees,
+  isFreePublishOperator,
+  hasTrialStarted,
+  isTrialActive,
+  trialDaysLeft,
+  FREE_TRIAL_DURATION_MS,
+  tripPaymentDocId,
+  buildTripPaymentRecord,
+} from "./lib/tripPayments.js";
 import { verifyVehicleRc } from "./lib/rcVerification.js";
 import { passwordChecks, isStrongPassword } from "./lib/coreLogic.ts";
 import { motion, AnimatePresence } from "framer-motion";
@@ -848,14 +846,11 @@ function App() {
   const [resultAcOnly, setResultAcOnly] = useState(false);
   const [resultWomenOnly, setResultWomenOnly] = useState(false);
   const [resultTimeOfDay, setResultTimeOfDay] = useState("ALL");
-  // Operator 24h activation — ₹49 recharge. Ticking clock so the
-  // remaining-time countdown on the dashboard refreshes live.
-  const [activationProcessing, setActivationProcessing] = useState(false);
-  const [nowTick, setNowTick] = useState(() => Date.now());
-  useEffect(() => {
-    const interval = setInterval(() => setNowTick(Date.now()), 30000);
-    return () => clearInterval(interval);
-  }, []);
+  // Per-trip publish fee (16 Dec 2026): flat ₹49 per trip, including women-only trips.
+  const [publishPayProcessing, setPublishPayProcessing] = useState(false);
+  // A paid-but-not-yet-published attempt is remembered so a retry after a
+  // failed trip write never charges the operator twice for the same trip.
+  const paidPublishAttemptRef = useRef(null);
   // Past Trips list: show 2 at first, expand with Show more.
   const [showAllPastTrips, setShowAllPastTrips] = useState(false);
   // Real-time seat locks from Firestore (local locks stay as fallback).
@@ -872,7 +867,6 @@ function App() {
   useEffect(() => { if (currentUser?.id) getOperatorStaff(currentUser.id).then(setOperatorStaffList).catch(() => {}); }, [currentUser?.id]);
   const [vehiclesOpen] = useState(true);
   const [addTripOpen, setAddTripOpen] = useState(false);
-  const [activationOpen, setActivationOpen] = useState(false);
   const [manifestOpen, setManifestOpen] = useState(false);
   const [collectionOpen] = useState(true);
   const [collectionRange, setCollectionRange] = useState("TODAY");
@@ -1071,16 +1065,13 @@ function App() {
     ];
   }, [seatLocks, remoteSeatLocks]);
 
-  // Operator activation status (public collection) — passengers must see
-  // whether a trip's operator is active; users/{uid} docs are private.
+  // Operator status (public collection) — holds the operator UPI ID and
+  // the admin-granted freePublish flag; users/{uid} docs are private.
   const [operatorStatusMap, setOperatorStatusMap] = useState({});
-  const [operatorStatusLoaded, setOperatorStatusLoaded] = useState(false);
   useEffect(() => {
     if (!currentUser?.id) {
-      setOperatorStatusLoaded(false);
       return undefined;
     }
-    setOperatorStatusLoaded(false);
     return subscribeOperatorStatus(
       (records) => {
         const map = {};
@@ -1088,27 +1079,10 @@ function App() {
           map[r.operatorId || r.id] = r;
         });
         setOperatorStatusMap(map);
-        setOperatorStatusLoaded(true);
       },
-      () => setOperatorStatusLoaded(true),
+      () => {},
     );
   }, [currentUser?.id]);
-
-  // Restore an operator's activation from operatorStatus/{uid} (the source of
-  // truth) on session restore / login / refresh, so the dashboard matches what
-  // passengers see. Only ever reads the cloud value; equal values are a no-op.
-  useEffect(() => {
-    if (currentUser?.role !== "OPERATOR" || !currentUser?.id) return;
-    const status = operatorStatusMap[currentUser.id];
-    const cloudActiveUntil = Number(status?.activeUntil) || 0;
-    if (cloudActiveUntil && cloudActiveUntil !== currentUser.activeUntil) {
-      setCurrentUser((previous) =>
-        previous && previous.id === currentUser.id
-          ? { ...previous, activeUntil: cloudActiveUntil }
-          : previous,
-      );
-    }
-  }, [operatorStatusMap, currentUser?.id, currentUser?.role, currentUser?.activeUntil]);
 
   // Cloud migration and cross-device synchronization for legacy app collections.
   useEffect(() => {
@@ -1277,17 +1251,6 @@ function App() {
   // Operator's own UPI ID (VPA) for direct payments — set in Profile settings.
   const [upiIdInput, setUpiIdInput] = useState("");
   const [upiIdSaving, setUpiIdSaving] = useState(false);
-  // Manual operator activation (v2.2): operator pays ₹49 via UPI/cash and
-  // an admin approves; the admin's UPI ID lives in config/payment.
-  const [activationRequests, setActivationRequests] = useState([]);
-  const [adminPaymentConfig, setAdminPaymentConfig] = useState(null);
-  const [actReqMode, setActReqMode] = useState("UPI_MANUAL");
-  const [actReqUtr, setActReqUtr] = useState("");
-  const [actReqNote, setActReqNote] = useState("");
-  const [actReqSaving, setActReqSaving] = useState(false);
-  const [adminUpiIdInput, setAdminUpiIdInput] = useState("");
-  const [adminUpiIdSaving, setAdminUpiIdSaving] = useState(false);
-  const adminUpiIdPrefilledRef = useRef(false);
   const [toastMsg, setToastMsg] = useState(null);
   // Admin access must be verified using the trusted Firestore record.
   const [isAdminVerified, setIsAdminVerified] = useState(false);
@@ -1381,41 +1344,6 @@ function App() {
     );
     return unsubscribe;
   }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
-  // Manual activation requests (v2.2): operators see only their own, admins
-  // see all of them. The subscription is fenced by firestore.rules.
-  useEffect(() => {
-    if (!currentUser?.id) {
-      setActivationRequests([]);
-      return undefined;
-    }
-    return subscribeActivationRequests(
-      currentUser,
-      (requests) => setActivationRequests(requests),
-      (error) => {
-        console.error("Could not load activation requests:", error);
-      },
-    );
-  }, [currentUser?.id, currentUser?.role]);
-  // Admin payment config (v2.2): the admin UPI ID operators pay the ₹49
-  // manual activation fee to. Readable by every signed-in user.
-  useEffect(() => {
-    if (!currentUser?.id) {
-      setAdminPaymentConfig(null);
-      return undefined;
-    }
-    return subscribeAdminPaymentConfig(
-      (config) => {
-        setAdminPaymentConfig(config);
-        if (!adminUpiIdPrefilledRef.current) {
-          adminUpiIdPrefilledRef.current = true;
-          setAdminUpiIdInput(config?.adminUpiId || "");
-        }
-      },
-      (error) => {
-        console.error("Could not load admin payment config:", error);
-      },
-    );
-  }, [currentUser?.id]);
   const [authMode, setAuthMode] = useState("login");
   const [authPurpose, setAuthPurpose] = useState("PASSENGER"); // PASSENGER or OPERATOR
   const [authForm, setAuthForm] = useState({
@@ -2710,22 +2638,8 @@ const downloadTicketPdf = async () => {
   const isReverseTrip = fromStop.id === toStop.id;
 
   // Filter Available Trips with Segment-Based Availability & Group Size Criteria
-  // OPERATOR 24H ACTIVATION — a trip is visible to passengers only while
-  // its operator is active. Trips with no operator at all (legacy trips)
-  // stay visible; an operator with no activation record does not.
-  // Defined before searchResults because
-  // the useMemo below calls it during render.
-  const isTripOperatorActive = (trip) => {
-    if (!trip?.operatorId) return true;
-    const operator = operatorStatusMap[trip.operatorId];
-    // No operatorStatus record means the operator never recharged: NOT active.
-    // Guests can't read operatorStatus (it holds UPI IDs + payment refs), so
-    // without a record we can't verify — show the trip; activation is
-    // enforced again at booking, which needs sign-in.
-    if (!operator) return !currentUser;
-    return isOperatorActive(operator, nowTick);
-  };
-
+  // Per-trip fee (16 Dec 2026): a published trip stays visible — there is
+  // published trips stay visible to passengers.
   const searchResults = useMemo(() => {
     if (isReverseTrip) return [];
 
@@ -2776,10 +2690,6 @@ const downloadTicketPdf = async () => {
         const vehicle = vehicles.find((v) => v.id === t.vehicleId);
         return vehicle && vehicle.status === "APPROVED";
       })
-      // Operator activation: only trips of currently-active operators are
-      // shown to passengers. Expired/inactive operators are hidden here;
-      // existing confirmed bookings are NOT affected (they stand).
-      .filter((t) => isTripOperatorActive(t))
       .map((t) => {
         const vehicle = vehicles.find((v) => v.id === t.vehicleId);
         const capacity = vehicle ? vehicle.approvedCapacity : 12;
@@ -2820,8 +2730,6 @@ const downloadTicketPdf = async () => {
     fromStop,
     toStop,
     isReverseTrip,
-    operatorStatusMap,
-    nowTick,
   ]);
 
   // MMT-style result filters: sort + AC-only + time of day.
@@ -3141,81 +3049,74 @@ const downloadTicketPdf = async () => {
     }
   };
 
-  // OPERATOR 24H ACTIVATION (₹49 recharge) — see src/lib/activation.js.
-  const completeOperatorActivation = async (paymentId) => {
-    if (!currentUser) return;
-    // Fail closed: activation needs a real payment id AND the operatorStatus
-    // write to land. Otherwise the operator is NOT activated.
-    if (!paymentId) {
-      setActivationProcessing(false);
-      showToast(L("Payment could not be confirmed, so the operator was not activated."), "error");
-      return;
-    }
-    // Countdown starts exactly at this recharge moment (restarts even if
-    // the operator is still active from a previous recharge).
-    const newActiveUntil = computeNewActiveUntil(Date.now());
-    const published = await mirrorActivationToFirestore(
-      currentUser.id,
-      newActiveUntil,
-      currentUser.businessName || "",
-      paymentId,
-    );
-    if (!published) {
-      setActivationProcessing(false);
+  // Admin Action: toggle free publishing for an operator (per-trip fee
+  // exemption). Stored on operatorStatus/{uid}.freePublish; rules allow
+  // only admins to change it, operators can never grant it to themselves.
+  const handleToggleFreePublish = async (operatorId, nextValue) => {
+    if (!currentUser || !operatorId) return;
+    try {
+      await setDoc(
+        doc(db, "operatorStatus", operatorId),
+        {
+          operatorId,
+          freePublish: nextValue,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
       showToast(
-        L("Payment {0} went through but activation could not be saved. Please contact support with this payment ID.", paymentId),
+        nextValue ? t("tripFee.freeOn") : t("tripFee.freeOff"),
+        "success",
+      );
+    } catch (error) {
+      console.error("Free publishing toggle could not be saved:", error);
+      showToast(
+        L("Could not save this right now. Please try again."),
         "error",
       );
-      return;
     }
-    setCurrentUser((previous) =>
-      previous ? { ...previous, activeUntil: newActiveUntil } : previous,
-    );
-    setActivationProcessing(false);
-    const expiryLabel = new Date(newActiveUntil).toLocaleString(
-      language === "HI" ? "hi-IN" : "en-IN",
-      { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" },
-    );
-    showToast(`${t("activation.success")} ${expiryLabel}.`, "success");
   };
 
-  // ₹49 recharge for 24h operator activation — same Razorpay test-mode /
-  // simulated pattern as the passenger advance (handleRazorpayPayment).
-  const handleOperatorRecharge = async () => {
-    if (!currentUser || activationProcessing) return;
-    if (!isRazorpayConfigured()) {
-      // Demo mode (no Razorpay key): simulated recharge, as the UI note
-      // promises. The id keeps the pay_ shape Firestore rules require.
-      setActivationProcessing(true);
-      completeOperatorActivation("pay_DEMO" + Date.now().toString(36).toUpperCase());
-      return;
-    }
-    setActivationProcessing(true);
+  // Admin Action: reset/extend an operator's one 14-day free trial.
+  // Rules allow only admins to change trial fields once set; operators
+  // can set them exactly once (first publish) and never extend them.
+  const handleResetTrial = async (operatorId) => {
+    if (!currentUser || !operatorId) return;
     try {
-      await openRazorpayCheckout({
-        amountRupees: ACTIVATION_RECHARGE_RUPEES,
-        description: L("ConfirmSeats operator activation — 24 hours"),
-        prefill: {
-          name: currentUser.businessName || currentUser.fullName || "",
-          email: currentUser.email || "",
-          phone: normalizeIndianMobile(currentUser.phone || ""),
+      await setDoc(
+        doc(db, "operatorStatus", operatorId),
+        {
+          operatorId,
+          trialStartedAt: serverTimestamp(),
+          trialEndsAt: Timestamp.fromMillis(
+            Date.now() + FREE_TRIAL_DURATION_MS,
+          ),
+          updatedAt: serverTimestamp(),
         },
-        onSuccess: (response) => {
-          completeOperatorActivation(response?.razorpay_payment_id || null);
-        },
-        onDismiss: () => {
-          setActivationProcessing(false);
-          showToast(t("activation.dismissed"), "warning");
-        },
-      });
-    } catch (err) {
-      console.warn("Razorpay checkout failed; operator not activated:", err);
-      setActivationProcessing(false);
+        { merge: true },
+      );
+      showToast(t("tripFee.trialResetDone"), "success");
+    } catch (error) {
+      console.error("Trial reset could not be saved:", error);
       showToast(
-        L("Razorpay could not be opened, so no payment was taken and the operator was not activated."),
+        L("Could not save this right now. Please try again."),
         "error",
       );
     }
+  };
+
+  // Which publish-fee note an operator should see right now.
+  const publishFeeNote = (operatorId) => {
+    const status = operatorStatusMap[operatorId];
+    if (isFreePublishOperator(status)) return t("tripFee.freeNote");
+    if (isTrialActive(status)) {
+      return t("tripFee.trialNote").replace(
+        "{days}",
+        String(trialDaysLeft(status)),
+      );
+    }
+    if (!hasTrialStarted(status)) return t("tripFee.trialNotStarted");
+    return t("tripFee.trialEnded");
   };
 
   // Fields every booking carries, whatever the payment mode.
@@ -4262,7 +4163,7 @@ const downloadTicketPdf = async () => {
   // Operator Action: save their UPI ID (VPA) for direct passenger payments.
   // The UPI ID lives on the public operatorStatus doc; it can be saved at
   // any time (the rules allow creating the doc with only a UPI ID) — no
-  // activation or Razorpay payment needed for this step.
+  // Razorpay payment needed for this step.
   const handleSaveUpiId = async () => {
     if (!currentUser || upiIdSaving) return;
     const clean = upiIdInput.trim();
@@ -4282,74 +4183,6 @@ const downloadTicketPdf = async () => {
       );
     } finally {
       setUpiIdSaving(false);
-    }
-  };
-
-  // Admin Action: save the admin UPI ID operators pay the ₹49 manual
-  // activation fee to (v2.2). VPA-validated in the lib; admin-only in rules.
-  const handleSaveAdminUpiId = async () => {
-    if (!currentUser || adminUpiIdSaving) return;
-    const clean = adminUpiIdInput.trim();
-    if (clean !== "" && !/^[^@\s]+@[^@\s]+$/.test(clean)) {
-      showToast(t("activation.manualAdminUpiInvalid"), "error");
-      return;
-    }
-    setAdminUpiIdSaving(true);
-    try {
-      await saveAdminPaymentConfig(clean);
-      showToast(t("activation.manualAdminUpiSaved"), "success");
-    } catch (error) {
-      console.error("Admin UPI ID could not be saved:", error);
-      showToast(L(error?.message) || L("Could not save the admin UPI ID."), "error");
-    } finally {
-      setAdminUpiIdSaving(false);
-    }
-  };
-
-  // Operator Action: submit a manual activation request — ₹49 via UPI
-  // (to the admin's UPI ID, UTR required) or cash (note required).
-  const handleSubmitActivationRequest = async () => {
-    if (!currentUser || actReqSaving) return;
-    setActReqSaving(true);
-    try {
-      await submitActivationRequest(currentUser.id, {
-        paymentMode: actReqMode,
-        utr: actReqUtr,
-        note: actReqNote,
-      });
-      setActReqUtr("");
-      setActReqNote("");
-      showToast(t("activation.manualSubmitted"), "success");
-    } catch (error) {
-      console.error("Activation request could not be submitted:", error);
-      showToast(L(error?.message) || L("Could not submit the activation request."), "error");
-    } finally {
-      setActReqSaving(false);
-    }
-  };
-
-  // Admin Action: approve (activates the operator for 24h from now) or
-  // reject (with a reason) a manual activation request.
-  const handleReviewActivationRequest = async (request, approved) => {
-    if (!currentUser) return;
-    let reason = "";
-    if (!approved) {
-      reason = (
-        window.prompt(t("activation.manualRejectPrompt")) || ""
-      ).trim();
-      if (!reason) return;
-    }
-    try {
-      await reviewActivationRequest(request, approved, reason, currentUser);
-      showToast(
-        approved
-          ? t("activation.manualApproved")
-          : t("activation.manualRejectedToast"),
-        approved ? "success" : "info",
-      );
-    } catch (error) {
-      console.error("Activation request could not be reviewed:", error);
-      showToast(L(error?.message) || L("Could not review the activation request."), "error");
     }
   };
 
@@ -4384,6 +4217,31 @@ const downloadTicketPdf = async () => {
       }
     }
     // Operator approval is stored in operatorApplications/{uid}; do not mutate a browser user list.
+
+    // 14-day free trial starts at approval for new operators. If this
+    // write fails (e.g. rules not deployed yet), the trial instead
+    // starts at the operator's first publish attempt — same one trial.
+    if (approved && isFirestoreRequest) {
+      try {
+        const statusSnap = await getDoc(doc(db, "operatorStatus", u.id));
+        if (!statusSnap.exists() || !hasTrialStarted(statusSnap.data())) {
+          await setDoc(
+            doc(db, "operatorStatus", u.id),
+            {
+              operatorId: u.id,
+              trialStartedAt: serverTimestamp(),
+              trialEndsAt: Timestamp.fromMillis(
+                Date.now() + FREE_TRIAL_DURATION_MS,
+              ),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true },
+          );
+        }
+      } catch (error) {
+        console.warn("Trial start at approval could not be saved:", error);
+      }
+    }
 
     const hasSignupVehicle = Boolean(u.operatorProfile?.vehicle?.regNo);
     if (approved && hasSignupVehicle) {
@@ -4905,7 +4763,7 @@ const downloadTicketPdf = async () => {
           Confirm<span className="text-[#38BDF8]">Seats</span>
         </div>
         <p className="text-sm font-semibold text-slate-300" role="status">
-          {L("Loading…")}
+          {L("Loading...")}
         </p>
       </div>
     );
@@ -5082,13 +4940,9 @@ const downloadTicketPdf = async () => {
                   setCurrentRole("OPERATOR");
                   setCurrentView("OPERATOR_DASH");
                 }}
-                className={`cs-switch-btn ${currentRole === "OPERATOR" ? (isOperatorActive(currentUser, nowTick) ? "is-active-operator" : "is-active") : ""}`}
+                className={`cs-switch-btn ${currentRole === "OPERATOR" ? "is-active-operator" : ""}`}
                 aria-pressed={currentRole === "OPERATOR"}
-                title={
-                  isOperatorActive(currentUser, nowTick)
-                    ? L("Operator — Active (recharged)")
-                    : L("Switch to Operator Portal")
-                }
+                title={L("Switch to Operator Portal")}
               >
                 <i className="fa-solid fa-car text-xs"></i>
                 <span>{L("Operator")}</span>
@@ -8125,7 +7979,7 @@ const downloadTicketPdf = async () => {
                     <p className="text-sm text-slate-500 mt-1">
                       {t("operator.upiIdHint")}
                     </p>
-                    {operatorStatusMap[currentUser.id] ? (
+                    {(
                       <div className="flex flex-col sm:flex-row gap-2 mt-3">
                         <input
                           value={upiIdInput}
@@ -8144,10 +7998,6 @@ const downloadTicketPdf = async () => {
                           {t("operator.upiIdSave")}
                         </button>
                       </div>
-                    ) : (
-                      <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-3">
-                        {t("operator.upiIdActivateFirst")}
-                      </p>
                     )}
                   </div>
                 )}
@@ -8788,281 +8638,20 @@ const downloadTicketPdf = async () => {
             ========================================================================== */}
         {currentUser?.role === "OPERATOR" && currentView === "OPERATOR_DASH" && (
             <div className="space-y-6">
-              {/* Operator Activation — ₹49 recharge for 24h visibility */}
-              {(() => {
-                const activationChecking =
-                  !operatorStatusLoaded && !currentUser?.activeUntil;
-                const operatorActive = isOperatorActive(currentUser, nowTick);
-                const operatorExpired = isActivationExpired(
-                  currentUser,
-                  nowTick,
-                );
-                const expiryLabel = currentUser?.activeUntil
-                  ? new Date(currentUser.activeUntil).toLocaleString(
-                      language === "HI" ? "hi-IN" : "en-IN",
-                      {
-                        day: "numeric",
-                        month: "short",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      },
-                    )
-                  : null;
-                return (
-                  <div
-                    className={`rounded-2xl border p-5 shadow-sm flex flex-col md:flex-row md:items-center gap-4 ${operatorActive
-                        ? "bg-emerald-50/70 border-emerald-200"
-                        : "bg-amber-50/70 border-amber-200"}`}
-                  >
-                    <div className="flex items-start gap-3 flex-1">
-                      <div
-                        className={`w-11 h-11 shrink-0 rounded-xl flex items-center justify-center text-white shadow-md ${operatorActive
-                            ? "bg-emerald-600 shadow-emerald-500/30"
-                            : "bg-amber-500 shadow-amber-500/30"}`}
-                      >
-                        <i
-                          className={`fa-solid ${operatorActive
-                              ? "fa-circle-check"
-                              : "fa-bolt"} text-lg`}
-                        ></i>
-                      </div>
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-extrabold text-brand-navy text-base">
-                            {t("activation.title")}
-                          </h3>
-                          <span
-                            className={`text-xs font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${operatorActive
-                                ? "bg-emerald-600 text-white"
-                                : "bg-amber-500 text-white"}`}
-                          >
-                            {activationChecking
-                              ? t("activation.checking")
-                              : operatorActive
-                                ? t("activation.active")
-                                : operatorExpired
-                                  ? t("activation.expired")
-                                  : t("activation.inactive")}
-                          </span>
-                        </div>
-                        {operatorActive && expiryLabel && (
-                          <p className="text-sm text-slate-700 mt-1">
-                            {t("activation.activeUntil")}:{" "}
-                            <strong>{expiryLabel}</strong>
-                            {" • "}
-                            {t("activation.remaining")}:{" "}
-                            <strong>
-                              {formatActivationRemaining(
-                                currentUser,
-                                nowTick,
-                              )}
-                            </strong>
-                          </p>
-                        )}
-                        {operatorExpired && expiryLabel && (
-                          <p className="text-sm text-slate-700 mt-1">
-                            {t("activation.activeUntil")}:{" "}
-                            <strong>{expiryLabel}</strong>
-                          </p>
-                        )}
-                        <p className="text-xs text-slate-600 mt-1">
-                          {activationChecking
-                            ? t("activation.checkingNote")
-                            : operatorActive
-                              ? t("activation.activeNote")
-                              : operatorExpired
-                                ? t("activation.expiredNote")
-                                : t("activation.inactiveNote")}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-stretch md:items-end gap-2 shrink-0">
-                      <button
-                        onClick={handleOperatorRecharge}
-                        disabled={activationProcessing}
-                        className="bg-[#008CFF] hover:bg-[#0066CC] disabled:opacity-60 text-white font-bold text-sm px-5 py-3 rounded-xl shadow-md shadow-blue-500/30 whitespace-nowrap"
-                      >
-                        {activationProcessing
-                          ? t("activation.processing")
-                          : t("activation.rechargeBtn")}
-                      </button>
-                      {operatorActive && (
-                        <span className="text-xs text-slate-500 md:text-right">
-                          {t("activation.extendNote")}
-                        </span>
-                      )}
-                      {!isRazorpayConfigured() && (
-                        <span className="text-xs text-slate-500 md:text-right">
-                          {t("activation.demoNote")}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Manual activation (v2.2) — pay ₹49 via UPI/cash, admin approves.
-                  Shown only while the operator is not active. */}
-              {(() => {
-                const operatorActive = isOperatorActive(currentUser, nowTick);
-                if (operatorActive || (!operatorStatusLoaded && !currentUser?.activeUntil)) return null;
-                const reqMillis = (v) => {
-                  if (!v) return 0;
-                  if (typeof v.toMillis === "function") return v.toMillis();
-                  if (typeof v === "number") return v;
-                  return 0;
-                };
-                const reqDate = (v) => {
-                  if (!v) return "—";
-                  try {
-                    const d =
-                      typeof v.toDate === "function" ? v.toDate() : new Date(v);
-                    return d.toLocaleString(
-                      language === "HI" ? "hi-IN" : "en-IN",
-                      {
-                        day: "numeric",
-                        month: "short",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      },
-                    );
-                  } catch {
-                    return "—";
-                  }
-                };
-                const mine = activationRequests
-                  .filter((r) => r.operatorId === currentUser?.id)
-                  .sort((a, b) => reqMillis(b.createdAt) - reqMillis(a.createdAt));
-                const pending = mine.find((r) => r.status === "PENDING");
-                const rejected = mine.find((r) => r.status === "REJECTED");
-                const adminUpiId = adminPaymentConfig?.adminUpiId || "";
-                const adminUpiPayString = adminUpiId
-                  ? `upi://pay?pa=${encodeURIComponent(adminUpiId)}&pn=${encodeURIComponent("ConfirmSeats")}&am=${ACTIVATION_RECHARGE_RUPEES}&cu=INR`
-                  : "";
-                return (
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 cursor-pointer" onClick={(e) => { e.stopPropagation(); setActivationOpen((v) => !v); }}>
-                      <div>
-                        <h3 className="font-extrabold text-brand-navy text-base">
-                          {t("activation.manualTitle")}
-                        </h3>
-                        <p className="text-xs text-slate-600 mt-1">
-                          {t("activation.manualNote")}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); setActivationOpen((v) => !v); }}
-                        className="text-sm font-bold bg-[#008CFF] hover:bg-[#0070D1] text-white px-4 py-2.5 rounded-full shadow-sm"
-                        aria-expanded={activationOpen}
-                      >
-                        <i className="fa-solid fa-qrcode mr-1.5"></i>
-                        {L("Activation QR")} {activationOpen ? "▴" : "▾"}
-                      </button>
-                    </div>
-                    {activationOpen && (pending ? (
-                      <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1">
-                        <p className="font-bold">
-                          {t("activation.manualPending")}
-                        </p>
-                        <p>
-                          {pending.paymentMode === "UPI_MANUAL"
-                            ? L("UTR: {0}", pending.utr || "—")
-                            : pending.note || "—"}
-                          {" • "}
-                          {reqDate(pending.createdAt)}
-                        </p>
-                      </div>
-                    ) : (
-                      <>
-                        {rejected && (
-                          <div className="p-3 bg-rose-50 rounded-xl border border-rose-200 text-xs text-rose-900 space-y-1">
-                            <p className="font-bold">
-                              {t("activation.manualRejected")}
-                            </p>
-                            <p>
-                              {t("activation.manualRejectedReason")}:{" "}
-                              {rejected.rejectionReason || "—"}
-                            </p>
-                          </div>
-                        )}
-                        <div className="grid grid-cols-1 gap-2">
-                          {[
-                            { id: "UPI_MANUAL", label: t("activation.manualUpi") },
-                          ].map((m) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => setActReqMode(m.id)}
-                              className={`p-3 rounded-xl border text-xs font-bold transition-all ${actReqMode === m.id
-                                  ? "border-brand-teal bg-teal-50/50 text-brand-teal shadow-sm"
-                                  : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-                            >
-                              {m.label}
-                            </button>
-                          ))}
-                        </div>
-                        {actReqMode === "UPI_MANUAL" && adminUpiId && (
-                          <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-3">
-                            <p className="font-medium text-slate-600">
-                              {t("activation.manualUpiHint")}
-                            </p>
-                            <UpiQr
-                              upiString={adminUpiPayString}
-                              upiId={adminUpiId}
-                              size={180}
-                              L={L}
-                            />
-                            <div>
-                              <label className="block text-xs font-bold text-slate-600 mb-1">
-                                {t("activation.manualUtrLabel")}
-                              </label>
-                              <input
-                                value={actReqUtr}
-                                onChange={(e) => setActReqUtr(e.target.value)}
-                                placeholder={t("activation.manualUtrPlaceholder")}
-                                maxLength={64}
-                                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
-                              />
-                            </div>
-                          </div>
-                        )}
-                        {actReqMode === "UPI_MANUAL" && !adminUpiId && (
-                          <p className="text-xs text-slate-500">
-                            {t("activation.manualNoAdminUpi")}
-                          </p>
-                        )}
-                        {actReqMode === "CASH" && (
-                          <div>
-                            <label className="block text-xs font-bold text-slate-600 mb-1">
-                              {t("activation.manualNoteLabel")}
-                            </label>
-                            <input
-                              value={actReqNote}
-                              onChange={(e) => setActReqNote(e.target.value)}
-                              placeholder={t("activation.manualNotePlaceholder")}
-                              maxLength={200}
-                              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
-                            />
-                          </div>
-                        )}
-                        <button
-                          onClick={handleSubmitActivationRequest}
-                          disabled={
-                            actReqSaving ||
-                            (actReqMode === "UPI_MANUAL" && !adminUpiId)
-                          }
-                          className="bg-[#008CFF] hover:bg-[#0066CC] disabled:opacity-60 text-white font-bold text-sm px-5 py-3 rounded-xl shadow-md shadow-blue-500/30"
-                        >
-                          {actReqSaving
-                            ? t("activation.manualSubmitting")
-                            : t("activation.manualSubmit")}
-                        </button>
-                      </>
-                    ))}
-                  </div>
-                );
-              })()}
+              {/* Per-trip publish fee — flat ₹49 for every trip */}
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-sm flex items-start gap-3">
+                <div className="w-11 h-11 shrink-0 rounded-xl flex items-center justify-center text-white bg-emerald-600 shadow-md shadow-emerald-500/30">
+                  <i className="fa-solid fa-ticket text-lg"></i>
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-brand-navy text-base">
+                    {t("tripFee.title")}
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {publishFeeNote(currentUser.id)}
+                  </p>
+                </div>
+              </div>
 
               {/* Operator Stats Cards */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -9321,15 +8910,11 @@ const downloadTicketPdf = async () => {
                       safetyInspectionCompleted: true,
                     };
 
-                    // Save to Firestore first.
-                    const tripRef = doc(db, "trips", newTrip.id);
-                    await setDoc(tripRef, newTrip);
-
-                    // Reverse trip (14 Dec 2026): publishing A -> B also
-                    // publishes B -> A for the same vehicle/date, departing
-                    // at the outward arrival time, unless the operator
-                    // unticked it or that return trip already exists.
-                    let returnPublished = false;
+                    // Build every trip this publish creates FIRST (outward,
+                    // plus return unless unticked/duplicate), because the
+                    // fee is a flat ₹49 per trip, including women-only
+                    // trips (return ₹98 total).
+                    const tripsToPublish = [newTrip];
                     if (tripForm.alsoReturnTrip !== false) {
                       const toMinutes = (t) => {
                         const [h, m] = String(t || "00:00").split(":").map(Number);
@@ -9352,54 +8937,186 @@ const downloadTicketPdf = async () => {
                           existing.status !== "CANCELLED",
                       );
                       if (!duplicateReturn) {
-                        const returnTrip = {
+                        tripsToPublish.push({
                           ...newTrip,
                           id: "TRIP-" + (Date.now() + 1).toString().slice(-8),
                           originId: to.id,
                           destinationId: from.id,
-                          // Wapsi: boarding and drop points swap ends.
                           boardingPoint: dropPoint,
                           dropPoint: boardingPoint,
                           departureTime: returnDeparture,
                           estimatedArrivalTime: toTime(toMinutes(returnDeparture) + duration),
-                        };
-                        await setDoc(doc(db, "trips", returnTrip.id), returnTrip);
-                        returnPublished = true;
+                        });
                       }
                     }
+                    const returnPublished = tripsToPublish.length > 1;
+
+                    // Idempotency: one publish attempt per schedule. If
+                    // payment succeeded but the trip write failed, retrying
+                    // the same form reuses the paid attempt (same trip ids
+                    // + payment id) instead of charging again.
+                    const attemptKey = [
+                      currentUser.id, vehicle.id, from.id, to.id,
+                      tripForm.date, tripForm.departureTime,
+                      tripsToPublish.length,
+                    ].join("|");
+                    let attempt = paidPublishAttemptRef.current;
+                    if (!attempt || attempt.key !== attemptKey) {
+                      attempt = {
+                        key: attemptKey,
+                        publishAttemptId:
+                          "pub_" + Date.now().toString(36) +
+                          Math.random().toString(36).slice(2, 8),
+                        tripIds: tripsToPublish.map((trip) => trip.id),
+                        paymentId: null,
+                      };
+                      paidPublishAttemptRef.current = attempt;
+                    } else {
+                      tripsToPublish.forEach((trip, index) => {
+                        trip.id = attempt.tripIds[index] || trip.id;
+                      });
+                    }
+
+                    // Admin-granted free publishing or 14-day free
+                    // trial? Check fresh, so a just-granted exemption
+                    // or trial reset is honoured immediately. Operators
+                    // approved before the trial existed start their one
+                    // trial at this first publish attempt (set-once in
+                    // rules, written in the same batch as the trip).
+                    let statusRecord = operatorStatusMap[currentUser.id];
+                    try {
+                      const statusSnap = await getDoc(
+                        doc(db, "operatorStatus", currentUser.id),
+                      );
+                      if (statusSnap.exists()) {
+                        statusRecord = statusSnap.data();
+                      }
+                    } catch {
+                      // Keep the subscribed value if the fresh read fails.
+                    }
+                    const freePublish = isFreePublishOperator(statusRecord);
+                    const startTrial =
+                      !freePublish && !hasTrialStarted(statusRecord);
+                    const trialPublish =
+                      !freePublish &&
+                      (startTrial || isTrialActive(statusRecord));
+
+                    if (!freePublish && !trialPublish && !attempt.paymentId) {
+                      const amountRupees = publishFeeRupees(
+                        tripsToPublish.length,
+                      );
+                      setPublishPayProcessing(true);
+                      try {
+                        if (!isRazorpayConfigured()) {
+                          attempt.paymentId =
+                            "pay_DEMO" + Date.now().toString(36).toUpperCase();
+                        } else {
+                          attempt.paymentId = await new Promise((resolve, reject) => {
+                            openRazorpayCheckout({
+                              amountRupees,
+                              description: L(
+                                "ConfirmSeats trip publish fee — ₹{0} per trip",
+                                tripPublishFeeRupees(),
+                              ),
+                              prefill: {
+                                name: currentUser.businessName || currentUser.fullName || "",
+                                email: currentUser.email || "",
+                                phone: normalizeIndianMobile(currentUser.phone || ""),
+                              },
+                              onSuccess: (response) =>
+                                response?.razorpay_payment_id
+                                  ? resolve(response.razorpay_payment_id)
+                                  : reject(new Error("PAYMENT_NOT_CONFIRMED")),
+                              onDismiss: () =>
+                                reject(new Error("PAYMENT_DISMISSED")),
+                            }).catch(reject);
+                          });
+                        }
+                      } finally {
+                        setPublishPayProcessing(false);
+                      }
+                    }
+
+                    // Trips + one payment record per trip in ONE batch:
+                    // either everything publishes or nothing does.
+                    const existingSnap = await getDoc(
+                      doc(db, "trips", tripsToPublish[0].id),
+                    );
+                    if (!existingSnap.exists()) {
+                      const batch = writeBatch(db);
+                      if (startTrial) {
+                        batch.set(
+                          doc(db, "operatorStatus", currentUser.id),
+                          {
+                            operatorId: currentUser.id,
+                            trialStartedAt: serverTimestamp(),
+                            trialEndsAt: Timestamp.fromMillis(
+                              Date.now() + FREE_TRIAL_DURATION_MS,
+                            ),
+                            updatedAt: serverTimestamp(),
+                          },
+                          { merge: true },
+                        );
+                      }
+                      tripsToPublish.forEach((trip) => {
+                        batch.set(doc(db, "trips", trip.id), trip);
+                        const paymentId = freePublish
+                          ? "FREE_ADMIN"
+                          : trialPublish
+                            ? "FREE_TRIAL"
+                            : attempt.paymentId;
+                        batch.set(
+                          doc(db, "tripPayments", tripPaymentDocId(paymentId, trip.id)),
+                          buildTripPaymentRecord({
+                            tripId: trip.id,
+                            operatorId: currentUser.id,
+                            paymentId,
+                            publishAttemptId: attempt.publishAttemptId,
+                            createdAt: serverTimestamp(),
+                            status: freePublish
+                              ? "FREE"
+                              : trialPublish
+                                ? "TRIAL"
+                                : "PAID",
+                          }),
+                        );
+                      });
+                      await batch.commit();
+                    }
+                    paidPublishAttemptRef.current = null;
 
                     // Do not append to React state or localStorage here.
                     // The Firestore onSnapshot listener is the single source of
                     // truth and will add this trip exactly once when it arrives.
-
                     setTripForm((previous) => ({
                       ...previous,
                       date: "",
                     }));
+                    showToast(
+                      returnPublished
+                        ? L("Trip and return trip published successfully.")
+                        : L("Trip published successfully to the shared database."),
+                      "success",
+                    );
+                  } catch (error) {
+                    console.error("Firestore trip publishing failed:", error);
 
-                    if (!isOperatorActive(currentUser, Date.now())) {
+                    if (error?.message === "PAYMENT_DISMISSED") {
+                      showToast(t("tripFee.dismissed"), "warning");
+                    } else if (paidPublishAttemptRef.current?.paymentId) {
                       showToast(
-                        L("Trip published, but passengers will see it only after your 24-hour activation is active. Please recharge activation."),
+                        L("Payment {0} went through but the trip could not be published. Press publish again — you will not be charged twice.", paidPublishAttemptRef.current.paymentId),
                         "error",
                       );
                     } else {
                       showToast(
-                        returnPublished
-                          ? L("Trip and return trip published successfully.")
-                          : L("Trip published successfully to the shared database."),
-                        "success",
+                        error?.code === "permission-denied"
+                          ? L("Permission denied. Check operator approval and Firestore rules.")
+                          : L(error?.message) ||
+                              L("Could not publish trip. Please try again."),
+                        "error",
                       );
                     }
-                  } catch (error) {
-                    console.error("Firestore trip publishing failed:", error);
-
-                    showToast(
-                      error?.code === "permission-denied"
-                        ? L("Permission denied. Check operator approval and Firestore rules.")
-                        : L(error?.message) ||
-                            L("Could not publish trip. Please try again."),
-                      "error",
-                    );
                   } finally {
                     tripPublishInProgress.current = false;
                   }
@@ -9418,9 +9135,9 @@ const downloadTicketPdf = async () => {
                         <p className="text-xs text-slate-500 mt-1">
                           {L("Publish a schedule for customers. Only admin-approved vehicles can be listed.")}
                         </p>
-                        {operatorStatusLoaded && !isOperatorActive(currentUser, Date.now()) && (
-                          <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-2">{L("Your activation is not active. Until you activate, no passenger will be able to book your trips. Please recharge activation.")}</p>
-                        )}
+                        <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mt-2">
+                          {publishFeeNote(currentUser.id)}
+                        </p>
                       </div>
                       <button
                         type="button"
@@ -9684,14 +9401,35 @@ const downloadTicketPdf = async () => {
                             checked={tripForm.alsoReturnTrip !== false}
                             onChange={(e) => setTripForm((p) => ({ ...p, alsoReturnTrip: e.target.checked }))}
                           />
-                          {L("Also publish return trip")}
+                          {isFreePublishOperator(operatorStatusMap[currentUser.id]) ||
+                          !hasTrialStarted(operatorStatusMap[currentUser.id]) ||
+                          isTrialActive(operatorStatusMap[currentUser.id])
+                            ? L("Also publish return trip")
+                            : L(
+                                "Also publish return trip (+₹{0})",
+                                tripPublishFeeRupees(),
+                              )}
                         </label>
                         <div className="sm:col-span-2 lg:col-span-3">
                           <button
                             type="submit"
-                            className="bg-brand-teal hover:bg-brand-tealDark text-white font-bold rounded-xl px-5 py-3"
+                            disabled={publishPayProcessing}
+                            className="bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-bold rounded-xl px-5 py-3"
                           >
-                            <i className="fa-solid fa-plus mr-2"></i>{L("Publish Trip")}
+                            <i className="fa-solid fa-plus mr-2"></i>
+                            {publishPayProcessing
+                              ? t("tripFee.processing")
+                              : isFreePublishOperator(operatorStatusMap[currentUser.id])
+                                ? t("tripFee.freeBtn")
+                                : !hasTrialStarted(operatorStatusMap[currentUser.id]) ||
+                                    isTrialActive(operatorStatusMap[currentUser.id])
+                                  ? t("tripFee.trialBtn")
+                                  : t("tripFee.payBtn").replace(
+                                    "{amount}",
+                                    publishFeeRupees(
+                                      tripForm.alsoReturnTrip !== false ? 2 : 1,
+                                    ),
+                                  )}
                           </button>
                         </div>
                       </form>
@@ -9934,7 +9672,7 @@ const downloadTicketPdf = async () => {
                                             <button type="button" className="col-span-2 sm:col-span-1 text-xs font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const reason = window.prompt(L("Reason for cancelling this trip (passengers will see it)"));
                                               if (!reason) return;
-                                              if (!window.confirm(L("Cancel this trip? Booked passengers will be refunded."))) return;
+                                              if (!window.confirm(L("Cancel this trip? Booked passengers will be refunded. The publish fee is not refunded."))) return;
                                               try { await updateDoc(doc(db, "trips", trip.id), { status: "CANCELLED", cancelledAt: serverTimestamp(), cancelReason: reason }); showToast(L("Trip cancelled."), "success"); }
                                               catch { showToast(L("Could not cancel trip."), "error"); }
                                             }}>{L("Cancel trip")}</button>
@@ -10871,8 +10609,8 @@ const downloadTicketPdf = async () => {
                             {seatsBooked} / {seatsTotal} {L("seats booked")}{seatsTotal ? " (" + Math.round((seatsBooked / seatsTotal) * 100) + "%)" : ""}
                           </div>
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
-                            <div className="text-sm font-extrabold text-brand-navy mb-1">{L("Activation")}</div>
-                            ₹49 / 24 {L("hours")}{currentUser?.activeUntil ? " · " + L("Active until") + " " + new Date(currentUser.activeUntil).toLocaleString() : ""}
+                            <div className="text-sm font-extrabold text-brand-navy mb-1">{t("tripFee.title")}</div>
+                            {publishFeeNote(currentUser.id)}
                           </div>
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
                             <div className="text-sm font-extrabold text-brand-navy">{L("Refunds")}</div>
@@ -11831,143 +11569,78 @@ const downloadTicketPdf = async () => {
                 })()}
               </div>
 
-              {/* Activation Requests (v2.2) — manual ₹49 activation: an
-                  operator pays via UPI/cash, the admin verifies and
-                  approves (24h active) or rejects with a reason. */}
+              {/* Free publishing (admin) — per-trip fee exemption toggle */}
               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <h3 className="text-lg font-extrabold text-brand-navy">
-                  {t("activation.manualAdminTitle")}
+                  {t("tripFee.adminTitle")}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1 mb-4">
-                  {t("activation.manualAdminNote")}
+                  {t("tripFee.adminNote")}
                 </p>
-                <div className="mb-5 p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                  <label className="block text-xs font-bold text-slate-700">
-                    {t("activation.manualAdminUpiTitle")}
-                  </label>
-                  <p className="text-xs text-slate-500">
-                    {t("activation.manualAdminUpiHint")}
-                  </p>
-                  <div className="flex gap-2">
-                    <input
-                      value={adminUpiIdInput}
-                      onChange={(e) => setAdminUpiIdInput(e.target.value)}
-                      placeholder={t("operator.upiIdPlaceholder")}
-                      className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
-                    />
-                    <button
-                      onClick={handleSaveAdminUpiId}
-                      disabled={adminUpiIdSaving}
-                      className="shrink-0 rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-bold text-xs px-4 py-2.5"
-                    >
-                      {t("operator.upiIdSave")}
-                    </button>
-                  </div>
-                  {adminPaymentConfig?.adminUpiId && (
-                    <p className="text-xs text-slate-600">
-                      {L("Current UPI ID:")}{" "}
-                      <span className="font-mono font-bold">
-                        {adminPaymentConfig.adminUpiId}
-                      </span>
-                    </p>
-                  )}
-                </div>
                 {(() => {
-                  const reqDate = (v) => {
-                    if (!v) return "—";
-                    try {
-                      const d =
-                        typeof v.toDate === "function" ? v.toDate() : new Date(v);
-                      return d.toLocaleString(
-                        language === "HI" ? "hi-IN" : "en-IN",
-                        {
-                          day: "numeric",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        },
-                      );
-                    } catch {
-                      return "—";
-                    }
-                  };
-                  const pending = activationRequests.filter(
-                    (r) => r.status === "PENDING",
+                  const approved = firestoreOperatorRequests.filter(
+                    (r) => r.status === "APPROVED",
                   );
-                  if (pending.length === 0) {
+                  if (approved.length === 0) {
                     return (
                       <p className="text-sm text-slate-500">
-                        {t("activation.manualNoPending")}
+                        {t("tripFee.noOperators")}
                       </p>
                     );
                   }
                   return (
-                    <div className="space-y-4">
-                      {pending.map((r) => {
-                        const opName =
-                          operatorStatusMap[r.operatorId]?.businessName ||
-                          r.operatorId;
+                    <div className="space-y-3">
+                      {approved.map((r) => {
+                        const operatorId = r.uid || r.id;
+                        const free = isFreePublishOperator(
+                          operatorStatusMap[operatorId],
+                        );
+                        const name =
+                          r.operatorProfile?.businessName ||
+                          operatorStatusMap[operatorId]?.businessName ||
+                          r.fullName ||
+                          operatorId;
                         return (
                           <div
-                            key={r.id}
-                            className="border border-slate-200 rounded-xl p-4 space-y-3"
+                            key={operatorId}
+                            className="flex flex-wrap items-center justify-between gap-3 border border-slate-200 rounded-xl p-4"
                           >
-                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                              <div>
-                                <div className="font-bold text-sm text-slate-800">
-                                  {opName}
-                                </div>
-                                <div className="text-xs text-slate-500">
-                                  {r.operatorId} • {reqDate(r.createdAt)}
-                                </div>
-                              </div>
-                              <span className="self-start text-xs font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
-                                {L("PENDING REVIEW")}
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3 text-xs">
-                              <div className="flex justify-between gap-3">
-                                <span className="text-slate-500 shrink-0">
-                                  {t("operator.payment")}
-                                </span>
-                                <span className="font-bold text-slate-800 text-right">
-                                  {r.paymentMode === "UPI_MANUAL"
-                                    ? "UPI"
-                                    : L("Cash")}{" "}
-                                  • ₹{r.amount}
-                                </span>
-                              </div>
-                              <div className="flex justify-between gap-3">
-                                <span className="text-slate-500 shrink-0">
-                                  {r.paymentMode === "UPI_MANUAL"
-                                    ? t("activation.manualUtrLabel")
-                                    : t("activation.manualNoteLabel")}
-                                </span>
-                                <span className="font-bold text-slate-800 text-right break-all">
-                                  {r.paymentMode === "UPI_MANUAL"
-                                    ? r.utr || "—"
-                                    : r.note || "—"}
-                                </span>
+                            <div>
+                              <div className="font-bold text-sm text-slate-800">{name}</div>
+                              <div className="text-xs text-slate-500">
+                                {free ? t("tripFee.freeOn") : t("tripFee.freeOff")}
+                                {" · "}
+                                {isTrialActive(operatorStatusMap[operatorId])
+                                  ? t("tripFee.trialNote").replace(
+                                      "{days}",
+                                      String(
+                                        trialDaysLeft(
+                                          operatorStatusMap[operatorId],
+                                        ),
+                                      ),
+                                    )
+                                  : hasTrialStarted(operatorStatusMap[operatorId])
+                                    ? t("tripFee.trialEnded")
+                                    : t("tripFee.trialNotStarted")}
                               </div>
                             </div>
-                            <div className="flex gap-2">
-                              <button
-                                onClick={() =>
-                                  handleReviewActivationRequest(r, true)
-                                }
-                                className="rounded-lg bg-brand-teal hover:bg-brand-tealDark text-white font-bold text-xs px-4 py-2.5"
-                              >
-                                {t("activation.manualApprove")}
-                              </button>
-                              <button
-                                onClick={() =>
-                                  handleReviewActivationRequest(r, false)
-                                }
-                                className="rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 font-bold text-xs px-4 py-2.5"
-                              >
-                                {t("activation.manualReject")}
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleResetTrial(operatorId)}
+                              className="rounded-full font-bold text-xs px-4 py-2.5 text-white bg-sky-600 hover:bg-sky-700"
+                            >
+                              {t("tripFee.trialReset")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleFreePublish(operatorId, !free)
+                              }
+                              aria-pressed={free}
+                              className={`rounded-full font-bold text-xs px-4 py-2.5 text-white ${free ? "bg-emerald-600 hover:bg-emerald-700" : "bg-slate-400 hover:bg-slate-500"}`}
+                            >
+                              {free ? t("tripFee.freeOn") : t("tripFee.freeOff")}
+                            </button>
                           </div>
                         );
                       })}
@@ -12499,10 +12172,10 @@ const downloadTicketPdf = async () => {
 
                 <div>
                   <h4 className="font-bold text-slate-900 text-sm mb-1">
-                    {L("4. Operator Activation & Commercial Terms")}
+                    {L("4. Operator Trip Fee & Commercial Terms")}
                   </h4>
                   <p>
-                    {L("Operator activation costs ₹49 for 24 hours. While your activation is live you can publish trips; trips are hidden when activation lapses. Passenger booking stays completely zero-commission.")}
+                    {L("Publishing a trip costs a flat ₹49 per trip, including women-only trips; the return trip costs the same again. Published trips stay visible to passengers. Editing a trip is free and cancelling a trip does not refund the publish fee. Passenger booking stays completely zero-commission.")}
                   </p>
                 </div>
 

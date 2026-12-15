@@ -253,7 +253,8 @@ service cloud.firestore {
         && trip.status in ['SCHEDULED', 'IN_PROGRESS']
         && trip.get('operatorId', '') == b.operatorId
         && trip.get('vehicleId', '') == b.vehicleId
-        && operatorIsActive(b.operatorId)
+        // Per-trip fee (16 Dec 2026): no activation gate on booking —
+        // a published trip stays bookable.
         && seatMap.lastBookingId == bookingId
         && seatMap.claims[firstKey] == bookingId
         && seatMap.claims[lastKey] == bookingId;
@@ -455,7 +456,124 @@ service cloud.firestore {
         && request.resource.data.approvedBy == request.auth.uid
         && request.resource.data.approvedAt == request.time
         && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      // Per-trip fee (16 Dec 2026): ADMIN free-publishing toggle. Only an
+      // admin may set freePublish; the operator's own rules above never
+      // include it in their allowlists, so an operator cannot exempt
+      // themselves. Merge writes touch only freePublish/updatedAt.
+      allow create: if isAdmin()
+        && request.resource.data.operatorId == operatorId
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'freePublish', 'updatedAt'
+        ])
+        && request.resource.data.freePublish is bool
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'freePublish', 'updatedAt'
+        ])
+        && request.resource.data.freePublish is bool
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      // 14-day free trial (16 Dec 2026): an approved operator may set
+      // their trial exactly ONCE — at first publish if it was not set
+      // at approval. trialStartedAt must be the server time and the
+      // trial may end at most 14 days (+5 min grace) later, so an
+      // operator can never restart or extend their own trial.
+      allow create: if isApprovedOperator()
+        && request.auth.uid == operatorId
+        && request.resource.data.operatorId == operatorId
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'trialStartedAt', 'trialEndsAt', 'updatedAt'
+        ])
+        && request.resource.data.trialStartedAt == request.time
+        && request.resource.data.trialEndsAt is timestamp
+        && request.resource.data.trialEndsAt > request.time
+        && request.resource.data.trialEndsAt.toMillis()
+          <= request.time.toMillis() + 14 * 24 * 60 * 60 * 1000 + 300000
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      allow update: if isApprovedOperator()
+        && request.auth.uid == operatorId
+        && !('trialEndsAt' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'operatorId', 'trialStartedAt', 'trialEndsAt', 'updatedAt'
+        ])
+        && request.resource.data.operatorId == operatorId
+        && request.resource.data.trialStartedAt == request.time
+        && request.resource.data.trialEndsAt is timestamp
+        && request.resource.data.trialEndsAt > request.time
+        && request.resource.data.trialEndsAt.toMillis()
+          <= request.time.toMillis() + 14 * 24 * 60 * 60 * 1000 + 300000
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      // ADMIN trial set/reset/extend: at operator approval, or a reset
+      // from the admin panel. Trial end stays bounded (max 14 days
+      // from now for a reset; approval uses the same window).
+      allow create: if isAdmin()
+        && request.resource.data.operatorId == operatorId
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'trialStartedAt', 'trialEndsAt', 'updatedAt'
+        ])
+        && request.resource.data.trialStartedAt == request.time
+        && request.resource.data.trialEndsAt is timestamp
+        && request.resource.data.trialEndsAt > request.time
+        && request.resource.data.trialEndsAt.toMillis()
+          <= request.time.toMillis() + 14 * 24 * 60 * 60 * 1000 + 300000
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'operatorId', 'trialStartedAt', 'trialEndsAt', 'updatedAt'
+        ])
+        && request.resource.data.operatorId == operatorId
+        && request.resource.data.trialEndsAt is timestamp
+        && request.resource.data.trialEndsAt > request.time
+        && request.resource.data.trialEndsAt.toMillis()
+          <= request.time.toMillis() + 14 * 24 * 60 * 60 * 1000 + 300000
+        && (!('trialStartedAt' in request.resource.data.diff(resource.data).affectedKeys())
+          || request.resource.data.trialStartedAt == request.time)
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
       allow delete: if false;
+    }
+
+    // Per-trip publish fee records (16 Dec 2026): one doc per published
+    // trip, id {paymentId}_{tripId}, written in the SAME batch as the
+    // trip. PAID (amount 49) needs a Razorpay-shaped payment id
+    // (client-supplied friction, not verification — same as bookings);
+    // FREE (amount 0) is only for operators an admin marked
+    // freePublish; TRIAL (amount 0) only during the 14-day free trial.
+    // No update, no delete.
+    match /tripPayments/{paymentRecordId} {
+      allow get, list: if isAdmin()
+        || (signedIn() && resource.data.operatorId == request.auth.uid);
+      allow create: if isApprovedOperator()
+        && request.resource.data.operatorId == request.auth.uid
+        && paymentRecordId == request.resource.data.paymentId + '_' + request.resource.data.tripId
+        && request.resource.data.keys().hasOnly([
+          'tripId', 'operatorId', 'amount', 'paymentId',
+          'publishAttemptId', 'status', 'createdAt'
+        ])
+        && request.resource.data.tripId is string
+        && request.resource.data.publishAttemptId is string
+        && request.resource.data.publishAttemptId.size() >= 1
+        && request.resource.data.publishAttemptId.size() <= 64
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.operatorId == request.auth.uid
+        && (
+          (request.resource.data.status == 'PAID'
+            && request.resource.data.amount == 49
+            && isPaymentId(request.resource.data.paymentId))
+          || (request.resource.data.status == 'FREE'
+            && request.resource.data.amount == 0
+            && request.resource.data.paymentId == 'FREE_ADMIN'
+            && exists(/databases/$(database)/documents/operatorStatus/$(request.auth.uid))
+            && get(/databases/$(database)/documents/operatorStatus/$(request.auth.uid)).data.get('freePublish', false) == true)
+          // TRIAL: amount 0 only while the operator's one 14-day trial
+          // is running. getAfter covers the first-publish batch that
+          // sets trialEndsAt and the trip together.
+          || (request.resource.data.status == 'TRIAL'
+            && request.resource.data.amount == 0
+            && request.resource.data.paymentId == 'FREE_TRIAL'
+            && getAfter(/databases/$(database)/documents/operatorStatus/$(request.auth.uid)).data.trialEndsAt is timestamp
+            && getAfter(/databases/$(database)/documents/operatorStatus/$(request.auth.uid)).data.trialEndsAt > request.time)
+        );
+      allow update, delete: if false;
     }
 
     // v2.2: manual activation requests. An approved operator pays ₹49 via
@@ -572,7 +690,7 @@ service cloud.firestore {
           ))
         && request.resource.data.keys().hasOnly([
           'id', 'vehicleId', 'operatorId', 'operatorName', 'operatorPhoto', 'vehicleModel', 'regNo',
-          'vehicleColour', 'driverId', 'driverName', 'driverPhotoUrl',
+          'vehicleColour', 'driverId', 'driverName', 'driverPhone', 'driverPhotoUrl',
           'womenOnly',
           'originId', 'destinationId', 'boardingPoint', 'dropPoint',
           'departureTime', 'estimatedArrivalTime',
@@ -585,6 +703,9 @@ service cloud.firestore {
           || request.resource.data.driverId is string)
         && (!('driverName' in request.resource.data)
           || request.resource.data.driverName is string)
+        && (!('driverPhone' in request.resource.data)
+          || (request.resource.data.driverPhone is string
+            && request.resource.data.driverPhone.size() <= 20))
         && (!('driverPhotoUrl' in request.resource.data)
           || request.resource.data.driverPhotoUrl is string)
         && (!('womenOnly' in request.resource.data)
