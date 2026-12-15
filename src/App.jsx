@@ -841,7 +841,7 @@ function App() {
   const [resultAcOnly, setResultAcOnly] = useState(false);
   const [resultWomenOnly, setResultWomenOnly] = useState(false);
   const [resultTimeOfDay, setResultTimeOfDay] = useState("ALL");
-  // Per-trip publish fee (16 Dec 2026): ₹49 per trip, no 24h activation.
+  // Per-trip publish fee (16 Dec 2026): ₹49 per trip published.
   const [publishPayProcessing, setPublishPayProcessing] = useState(false);
   // A paid-but-not-yet-published attempt is remembered so a retry after a
   // failed trip write never charges the operator twice for the same trip.
@@ -2634,7 +2634,7 @@ const downloadTicketPdf = async () => {
 
   // Filter Available Trips with Segment-Based Availability & Group Size Criteria
   // Per-trip fee (16 Dec 2026): a published trip stays visible — there is
-  // no activation expiry hiding trips any more.
+  // published trips stay visible to passengers.
   const searchResults = useMemo(() => {
     if (isReverseTrip) return [];
 
@@ -7907,7 +7907,7 @@ const downloadTicketPdf = async () => {
                     <p className="text-sm text-slate-500 mt-1">
                       {t("operator.upiIdHint")}
                     </p>
-                    {operatorStatusMap[currentUser.id] ? (
+                    {(
                       <div className="flex flex-col sm:flex-row gap-2 mt-3">
                         <input
                           value={upiIdInput}
@@ -7926,10 +7926,6 @@ const downloadTicketPdf = async () => {
                           {t("operator.upiIdSave")}
                         </button>
                       </div>
-                    ) : (
-                      <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-3">
-                        {t("operator.upiIdActivateFirst")}
-                      </p>
                     )}
                   </div>
                 )}
@@ -8570,7 +8566,7 @@ const downloadTicketPdf = async () => {
             ========================================================================== */}
         {currentUser?.role === "OPERATOR" && currentView === "OPERATOR_DASH" && (
             <div className="space-y-6">
-              {/* Per-trip publish fee — ₹49 per trip, no activation */}
+              {/* Per-trip publish fee — ₹49 per trip */}
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-sm flex items-start gap-3">
                 <div className="w-11 h-11 shrink-0 rounded-xl flex items-center justify-center text-white bg-emerald-600 shadow-md shadow-emerald-500/30">
                   <i className="fa-solid fa-ticket text-lg"></i>
@@ -12052,7 +12048,7 @@ const downloadTicketPdf = async () => {
                     {L("4. Operator Trip Fee & Commercial Terms")}
                   </h4>
                   <p>
-                    {L("Publishing a trip costs ₹49 per trip (return trip ₹49 extra). Published trips stay visible to passengers; there is no 24-hour activation. Editing a trip is free and cancelling a trip does not refund the publish fee. Passenger booking stays completely zero-commission.")}
+                    {L("Publishing a trip costs ₹49 per trip (return trip ₹49 extra). Published trips stay visible to passengers. Editing a trip is free and cancelling a trip does not refund the publish fee. Passenger booking stays completely zero-commission.")}
                   </p>
                 </div>
 

@@ -3,9 +3,8 @@
 // Pure functions only (no Firebase) so unit tests run in plain Node.
 
 export const SEAT_LOCK_TTL_MS: number = 10 * 60 * 1000;
-// Per-trip publish fee (16 Dec 2026): ₹49 for EACH trip published,
-// replacing the old 24-hour activation. ACTIVATION_* constants remain only
-// so legacy records/tests keep compiling; no new activation is sold.
+// Per-trip publish fee (16 Dec 2026): ₹49 for EACH trip published.
+// Legacy constants below remain only so old records/tests keep compiling.
 export const TRIP_PUBLISH_FEE_RUPEES: number = 49;
 export const ACTIVATION_RECHARGE_RUPEES: number = 49;
 export const ACTIVATION_DURATION_MS: number = 24 * 60 * 60 * 1000;

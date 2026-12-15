@@ -1,6 +1,5 @@
 // ConfirmSeats — per-trip publish fee (16 Dec 2026).
-// Replaces the 24-hour ₹49 operator activation: an operator pays ₹49 for
-// EACH trip they publish (outward + return = 2 trips = ₹98). Editing an
+// An operator pays ₹49 for EACH trip they publish (outward + return = 2 trips = ₹98). Editing an
 // existing trip is free; cancelling a trip does not auto-refund the fee.
 // One tripPayments/{paymentId}_{tripId} record is written per trip in the
 // same Firestore batch as the trip itself, so a trip never exists without

@@ -149,7 +149,6 @@ export const STRINGS = {
     "operator.payment": "Payment",
     "operator.upiIdTitle": "UPI ID for direct payments",
     "operator.upiIdHint": "Passengers can pay your ₹20 advance directly via UPI. The QR shows at checkout.",
-    "operator.upiIdActivateFirst": "Activate your operator account first (₹49 recharge), then add your UPI ID.",
     "operator.upiIdSaved": "UPI ID saved.",
     "operator.upiIdInvalid": "Enter a valid UPI ID (for example name@okhdfc).",
     "operator.upiIdPlaceholder": "name@okhdfc",
@@ -278,72 +277,10 @@ export const STRINGS = {
     "why.title": "Why travellers choose",
     "why.sub":
       "Every seat is legal, verified and locked for you — no surprises at the boarding point.",
-    "activation.title": "Operator Activation",
-    "activation.checking": "Checking…",
-    "activation.checkingNote": "Checking your activation status…",
-    "activation.active": "Active",
-    "activation.inactive": "Inactive",
-    "activation.expired": "Activation Expired",
-    "activation.activeUntil": "Active until",
-    "activation.remaining": "Time remaining",
-    "activation.activeNote":
-      "Your trips are visible to passengers. Recharging again restarts the 24-hour countdown from that moment.",
-    "activation.inactiveNote":
-      "Your trips are hidden from passengers right now. Recharge ₹49 to stay active for 24 hours and receive bookings.",
-    "activation.expiredNote":
-      "Your 24-hour activation has expired. Recharge ₹49 to go live again.",
-    "activation.rechargeBtn": "₹49 Recharge — Stay Active 24 Hours",
-    "activation.processing": "Processing payment…",
-    "activation.success": "Activation successful! You are active until",
-    "activation.dismissed":
-      "Payment was not completed. Your activation is unchanged.",
-    "activation.demoNote":
-      "Demo payment — no Razorpay key configured. Recharge is simulated for this demo.",
-    "activation.extendNote":
-      "Already active? Recharging restarts the 24-hour countdown from the new recharge time.",
-    // v2.2: manual activation (operator pays ₹49 via UPI/cash, admin approves).
-    "activation.manualTitle": "Request activation manually",
-    "activation.manualNote":
-      "Pay ₹49 via UPI and an admin will activate your account for 24 hours.",
-    "activation.manualUpi": "Pay via UPI",
-    "activation.manualCash": "Pay cash",
-    "activation.manualUpiHint":
-      "Scan the QR or pay to the admin UPI ID below, then enter the UTR (transaction reference). Your UPI app may show the admin account holder's name — please check the UPI ID matches before paying.",
-    "activation.manualUtrLabel": "UTR / transaction reference",
-    "activation.manualUtrPlaceholder": "e.g. 123456789012",
-    "activation.manualNoteLabel": "Payment note",
-    "activation.manualNotePlaceholder":
-      "e.g. Paid ₹49 cash at the Lucknow office, 10 Dec 10:00",
-    "activation.manualSubmit": "Submit activation request",
-    "activation.manualSubmitting": "Submitting request…",
-    "activation.manualPending":
-      "Activation request pending — the admin will review it soon.",
-    "activation.manualRejected": "Your last activation request was rejected",
-    "activation.manualRejectedReason": "Reason",
-    "activation.manualSubmitted": "Activation request submitted.",
-    "activation.manualApproved":
-      "Activation request approved — the operator is active for 24 hours.",
-    "activation.manualRejectedToast": "Activation request rejected.",
-    "activation.manualNoAdminUpi":
-      "UPI is not set up yet — please pay cash or check back later.",
-    "activation.manualAdminTitle": "Activation Requests",
-    "activation.manualAdminNote":
-      "Operators who paid ₹49 via UPI or cash. Approve to activate them for 24 hours.",
-    "activation.manualAdminUpiTitle": "Admin UPI ID for activation payments",
-    "activation.manualAdminUpiHint":
-      "Operators pay the ₹49 activation fee to this UPI ID. The QR shows on their activation screen.",
-    "activation.manualAdminUpiSaved": "Admin UPI ID saved.",
-    "activation.manualAdminUpiInvalid":
-      "Enter a valid UPI ID (for example name@okhdfc).",
-    "activation.manualApprove": "Approve & activate 24h",
-    "activation.manualReject": "Reject",
-    "activation.manualRejectPrompt":
-      "Reason for rejecting this activation request (shown to the operator):",
-    "activation.manualNoPending": "No pending activation requests.",
-    // Per-trip publish fee (16 Dec 2026) — replaces 24h activation.
+    // Per-trip publish fee (16 Dec 2026).
     "tripFee.title": "Trip Publish Fee — ₹49 per trip",
     "tripFee.note":
-      "No 24-hour activation any more. You pay ₹49 only when you publish a trip, and that trip stays visible to passengers. Publishing the return trip too costs another ₹49 (₹98 total). Editing a published trip is free; cancelling a trip does not refund the publish fee.",
+      "You pay ₹49 only when you publish a trip, and that trip stays visible to passengers. Publishing the return trip too costs another ₹49 (₹98 total). Editing a published trip is free; cancelling a trip does not refund the publish fee.",
     "tripFee.freeNote":
       "Admin has given your account free publishing — you can publish trips without the ₹49 fee.",
     "tripFee.payBtn": "Pay ₹{amount} & Publish Trip",
@@ -548,7 +485,6 @@ export const STRINGS = {
     "operator.payment": "भुगतान",
     "operator.upiIdTitle": "सीधे भुगतान के लिए यूपीआई आईडी",
     "operator.upiIdHint": "यात्री आपका ₹20 अग्रिम सीधे यूपीआई से दे सकते हैं। क्यूआर चेकआउट पर दिखेगा।",
-    "operator.upiIdActivateFirst": "पहले अपना ऑपरेटर खाता एक्टिव करें (₹49 रिचार्ज), फिर अपनी यूपीआई आईडी जोड़ें।",
     "operator.upiIdSaved": "यूपीआई आईडी सहेजी गई।",
     "operator.upiIdInvalid": "सही यूपीआई आईडी दर्ज करें (जैसे name@okhdfc)।",
     "operator.upiIdPlaceholder": "name@okhdfc",
@@ -677,71 +613,9 @@ export const STRINGS = {
     "why.title": "यात्री क्यों चुनते हैं",
     "why.sub":
       "हर सीट कानूनी, सत्यापित और आपके लिए लॉक है — चढ़ने के स्थान पर कोई हैरानी नहीं।",
-    "activation.title": "ऑपरेटर एक्टिवेशन",
-    "activation.checking": "जाँच हो रही है…",
-    "activation.checkingNote": "आपके एक्टिवेशन की स्थिति जाँची जा रही है…",
-    "activation.active": "एक्टिव",
-    "activation.inactive": "इनएक्टिव",
-    "activation.expired": "एक्टिवेशन समाप्त",
-    "activation.activeUntil": "सक्रिय रहेगा",
-    "activation.remaining": "बचा हुआ समय",
-    "activation.activeNote":
-      "आपकी यात्राएं यात्रियों को दिख रही हैं। दोबारा रिचार्ज करने पर 24 घंटे की उलटी गिनती उसी पल से फिर शुरू होगी।",
-    "activation.inactiveNote":
-      "आपकी यात्राएं अभी यात्रियों को नहीं दिख रही हैं। ₹49 रिचार्ज करके 24 घंटे एक्टिव रहें और बुकिंग पाएं।",
-    "activation.expiredNote":
-      "आपका 24 घंटे का एक्टिवेशन समाप्त हो गया है। दोबारा लाइव होने के लिए ₹49 रिचार्ज करें।",
-    "activation.rechargeBtn": "₹49 रिचार्ज — 24 घंटे एक्टिव रहें",
-    "activation.processing": "भुगतान हो रहा है…",
-    "activation.success": "एक्टिवेशन सफल! आप सक्रिय हैं",
-    "activation.dismissed":
-      "भुगतान पूरा नहीं हुआ। आपका एक्टिवेशन पहले जैसा ही है।",
-    "activation.demoNote":
-      "डेमो भुगतान — रेज़रपे की अभी सेट नहीं है। इस डेमो के लिए रिचार्ज सिम्युलेटेड है।",
-    "activation.extendNote":
-      "पहले से एक्टिव हैं? रिचार्ज करने पर 24 घंटे की उलटी गिनती नए रिचार्ज के पल से फिर शुरू होगी।",
-    // v2.2: मैन्युअल एक्टिवेशन (ऑपरेटर ₹49 यूपीआई/नकद से दे, एडमिन अप्रूव करे)।
-    "activation.manualTitle": "मैन्युअल एक्टिवेशन का अनुरोध करें",
-    "activation.manualNote":
-      "₹49 यूपीआई या नकद से दें, एडमिन आपका खाता 24 घंटे के लिए एक्टिव कर देगा।",
-    "activation.manualUpi": "यूपीआई से दें",
-    "activation.manualCash": "नकद दें",
-    "activation.manualUpiHint":
-      "क्यूआर स्कैन करें या नीचे दी एडमिन यूपीआई आईडी पर भुगतान करें, फिर यूटीआर (लेन-देन संख्या) दर्ज करें। आपके यूपीआई ऐप में एडमिन खाताधारक का नाम दिख सकता है — भुगतान से पहले यूपीआई आईडी मिलाकर देखें।",
-    "activation.manualUtrLabel": "यूटीआर / लेन-देन संख्या",
-    "activation.manualUtrPlaceholder": "जैसे 123456789012",
-    "activation.manualNoteLabel": "भुगतान नोट",
-    "activation.manualNotePlaceholder":
-      "जैसे लखनऊ ऑफिस में ₹49 नकद दिए, 10 दिसंबर सुबह 10:00",
-    "activation.manualSubmit": "एक्टिवेशन अनुरोध भेजें",
-    "activation.manualSubmitting": "अनुरोध भेजा जा रहा है…",
-    "activation.manualPending":
-      "एक्टिवेशन अनुरोध लंबित है — एडमिन जल्द इसकी समीक्षा करेगा।",
-    "activation.manualRejected": "आपका पिछला एक्टिवेशन अनुरोध अस्वीकृत हुआ",
-    "activation.manualRejectedReason": "कारण",
-    "activation.manualSubmitted": "एक्टिवेशन अनुरोध भेजा गया।",
-    "activation.manualApproved":
-      "एक्टिवेशन अनुरोध स्वीकृत — ऑपरेटर 24 घंटे के लिए एक्टिव है।",
-    "activation.manualRejectedToast": "एक्टिवेशन अनुरोध अस्वीकृत हुआ।",
-    "activation.manualNoAdminUpi":
-      "यूपीआई अभी सेट नहीं है — कृपया नकद दें या बाद में देखें।",
-    "activation.manualAdminTitle": "एक्टिवेशन अनुरोध",
-    "activation.manualAdminNote":
-      "वे ऑपरेटर जिन्होंने ₹49 यूपीआई या नकद से दिए। अप्रूव करके उन्हें 24 घंटे के लिए एक्टिव करें।",
-    "activation.manualAdminUpiTitle": "एक्टिवेशन भुगतान के लिए एडमिन यूपीआई आईडी",
-    "activation.manualAdminUpiHint":
-      "ऑपरेटर ₹49 एक्टिवेशन शुल्क इसी यूपीआई आईडी पर देंगे। क्यूआर उनकी एक्टिवेशन स्क्रीन पर दिखेगा।",
-    "activation.manualAdminUpiSaved": "एडमिन यूपीआई आईडी सहेजी गई।",
-    "activation.manualAdminUpiInvalid":
-      "सही यूपीआई आईडी दर्ज करें (जैसे name@okhdfc)।",
-    "activation.manualApprove": "अप्रूव करें और 24 घंटे एक्टिव करें",
-    "activation.manualReject": "अस्वीकार करें",
-    "activation.manualRejectPrompt":
-      "इस एक्टिवेशन अनुरोध को अस्वीकार करने का कारण (ऑपरेटर को दिखेगा):",
-    "activation.manualNoPending": "कोई लंबित एक्टिवेशन अनुरोध नहीं है।",
     "tripFee.title": "यात्रा प्रकाशन शुल्क — हर यात्रा पर ₹49",
     "tripFee.note":
-      "अब 24 घंटे वाला एक्टिवेशन नहीं है। आप केवल यात्रा प्रकाशित करते समय ₹49 देते हैं, और वह यात्रा यात्रियों को दिखती रहती है। वापसी यात्रा भी प्रकाशित करने पर ₹49 और लगेगा (कुल ₹98)। प्रकाशित यात्रा बदलना मुफ़्त है; यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता।",
+      "आप केवल यात्रा प्रकाशित करते समय ₹49 देते हैं, और वह यात्रा यात्रियों को दिखती रहती है। वापसी यात्रा भी प्रकाशित करने पर ₹49 और लगेगा (कुल ₹98)। प्रकाशित यात्रा बदलना मुफ़्त है; यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता।",
     "tripFee.freeNote":
       "एडमिन ने आपके खाते को मुफ़्त प्रकाशन दिया है — आप बिना ₹49 शुल्क के यात्राएँ प्रकाशित कर सकते हैं।",
     "tripFee.payBtn": "₹{amount} दें और यात्रा प्रकाशित करें",
@@ -874,13 +748,11 @@ export const HI_TEXT = {
   "Accuracy of trip information": "यात्रा जानकारी की सटीकता",
   "Across all expressway segments": "एक्सप्रेसवे के सभी हिस्सों में",
   "Action": "कार्रवाई",
-  "Activation QR": "सक्रियण क्यूआर",
   "Active": "सक्रिय",
   "Active Trips": "सक्रिय यात्राएँ",
   "Active Vehicles": "सक्रिय वाहन",
   "Add Trip": "यात्रा जोड़ें",
   "Add Trip / Publish Availability": "यात्रा जोड़ें / उपलब्धता प्रकाशित करें",
-  "Add a reason for rejecting this activation request.": "इस सक्रियण अनुरोध को अस्वीकार करने का कारण जोड़ें।",
   "Add a response for the user (optional):": "उपयोगकर्ता के लिए जवाब जोड़ें (वैकल्पिक):",
   "Add a short note about the cash payment (where and when you paid).": "नकद भुगतान के बारे में एक छोटा नोट जोड़ें (आपने कहाँ और कब भुगतान किया)।",
   "Add expense": "खर्च जोड़ें",
@@ -1049,7 +921,6 @@ export const HI_TEXT = {
   "ConfirmSeats is an intermediary. Operators are independent businesses, and the journey itself is provided by the operator. Beyond the refund set out above, ConfirmSeats is not liable for delays, vehicle condition, or the operator's conduct.": "ConfirmSeats एक मध्यस्थ है। ऑपरेटर स्वतंत्र व्यवसाय हैं, और यात्रा स्वयं ऑपरेटर द्वारा प्रदान की जाती है। ऊपर बताए गए रिफंड के अलावा, ConfirmSeats देरी, वाहन की स्थिति या ऑपरेटर के आचरण के लिए ज़िम्मेदार नहीं है।",
   "ConfirmSeats lets you search scheduled passenger vehicles, reserve seats, hold seats while you complete a booking, pay the advance online or at boarding, track your trip, and rate completed trips. Seat availability and trip details are published by the operator and shown to you before you book.": "ConfirmSeats से आप निर्धारित यात्री वाहनों को खोज सकते हैं, सीटें आरक्षित कर सकते हैं, बुकिंग पूरी करते समय सीटें रोक सकते हैं, अग्रिम ऑनलाइन या बोर्डिंग पर दे सकते हैं, अपनी यात्रा को ट्रैक कर सकते हैं और पूरी हुई यात्राओं को रेटिंग दे सकते हैं। सीटों की उपलब्धता और यात्रा का विवरण ऑपरेटर द्वारा प्रकाशित किया जाता है और बुक करने से पहले आपको दिखाया जाता है।",
   "ConfirmSeats logo": "ConfirmSeats लोगो",
-  "ConfirmSeats operator activation — 24 hours": "ConfirmSeats ऑपरेटर सक्रियण — 24 घंटे",
   "ConfirmSeats user": "ConfirmSeats उपयोगकर्ता",
   "ConfirmSeats — live trip": "ConfirmSeats — लाइव यात्रा",
   "ConfirmSeats • Uttar Pradesh, India": "ConfirmSeats • उत्तर प्रदेश, भारत",
@@ -1079,7 +950,6 @@ export const HI_TEXT = {
   "Could not mark no-show.": "न आने के रूप में चिह्नित नहीं किया जा सका।",
   "Could not publish trip. Please try again.": "यात्रा प्रकाशित नहीं की जा सकी। कृपया पुनः प्रयास करें।",
   "Could not resend the verification email.": "सत्यापन ईमेल फिर नहीं भेजा जा सका।",
-  "Could not review the activation request.": "सक्रियण अनुरोध की समीक्षा नहीं की जा सकी।",
   "Could not save coupon.": "कूपन नहीं सहेजा जा सका।",
   "Could not save expense.": "खर्च नहीं सहेजा जा सका।",
   "Could not save staff.": "स्टाफ़ सहेजा नहीं जा सका।",
@@ -1098,7 +968,6 @@ export const HI_TEXT = {
   "Could not send the reset email. Check your connection and Firebase Authentication settings, then try again.": "रीसेट ईमेल नहीं भेजा जा सका। अपना कनेक्शन और फ़ायरबेस प्रमाणीकरण सेटिंग जाँचें, फिर फिर कोशिश करें।",
   "Could not sign in with Google.": "गूगल से साइन इन नहीं हो सका।",
   "Could not start trip. Check your connection and Firestore rules.": "यात्रा शुरू नहीं की जा सकी। अपना कनेक्शन और फ़ायरस्टोर नियम जाँचें।",
-  "Could not submit the activation request.": "सक्रियण अनुरोध जमा नहीं हो सका।",
   "Could not update delay.": "देरी अपडेट नहीं की जा सकी।",
   "Could not update trip.": "यात्रा अपडेट नहीं की जा सकी।",
   "Could not upload your profile photo.": "आपकी प्रोफ़ाइल फ़ोटो अपलोड नहीं हो सकी।",
@@ -1458,15 +1327,14 @@ export const HI_TEXT = {
   "Operator Revenue Escrow Notice:": "ऑपरेटर राजस्व एस्क्रो सूचना:",
   "Operator account submitted for admin review. Once approved, log in to the operator portal to add your vehicle and documents.": "ऑपरेटर खाता एडमिन समीक्षा के लिए जमा कर दिया गया है। मंज़ूरी मिलते ही, अपना वाहन और दस्तावेज़ जोड़ने के लिए ऑपरेटर पोर्टल में लॉगिन करें।",
   "Operator accounts cannot book tickets. Please use a passenger account.": "ऑपरेटर खाते टिकट बुक नहीं कर सकते। कृपया यात्री खाते का इस्तेमाल करें।",
-  "Publishing a trip costs ₹49 per trip (return trip ₹49 extra). Published trips stay visible to passengers; there is no 24-hour activation. Editing a trip is free and cancelling a trip does not refund the publish fee. Passenger booking stays completely zero-commission.": "यात्रा प्रकाशित करने का शुल्क हर यात्रा पर ₹49 है (वापसी यात्रा पर ₹49 अतिरिक्त)। प्रकाशित यात्राएँ यात्रियों को दिखती रहती हैं; 24 घंटे वाला एक्टिवेशन नहीं है। यात्रा बदलना मुफ़्त है और यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता। यात्री बुकिंग पूरी तरह शून्य-कमीशन रहती है।",
+  "Publishing a trip costs ₹49 per trip (return trip ₹49 extra). Published trips stay visible to passengers. Editing a trip is free and cancelling a trip does not refund the publish fee. Passenger booking stays completely zero-commission.": "यात्रा प्रकाशित करने का शुल्क हर यात्रा पर ₹49 है (वापसी यात्रा पर ₹49 अतिरिक्त)। प्रकाशित यात्राएँ यात्रियों को दिखती रहती हैं। यात्रा बदलना मुफ़्त है और यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता। यात्री बुकिंग पूरी तरह शून्य-कमीशन रहती है।",
   "Operator and vehicle verification reflects database records and documents at the time of checking. It is not a guarantee of the vehicle's condition, safety, roadworthiness or legal compliance on the day of travel.": "ऑपरेटर और वाहन सत्यापन जाँच के समय के डेटाबेस रिकॉर्ड और दस्तावेज़ों को दर्शाता है। यह यात्रा के दिन वाहन की स्थिति, सुरक्षा, सड़क पर चलने की योग्यता या कानूनी अनुपालन की गारंटी नहीं है।",
   "Operator or business name": "ऑपरेटर या व्यवसाय का नाम",
   "Operator or passenger misconduct": "ऑपरेटर या यात्री का दुर्व्यवहार",
   "Operator terms": "ऑपरेटर शर्तें",
   "Operator verification": "ऑपरेटर सत्यापन",
-  "Operator — Active (recharged)": "ऑपरेटर — सक्रिय (रिचार्ज किया गया)",
   "Operators must submit a valid driving licence with a PSV badge, an Aadhaar number, and the vehicle's RC, permit, fitness certificate and insurance before they can publish trips. Only the last 4 digits of an Aadhaar number are stored, and all details are used for verification only.": "ऑपरेटरों को यात्रा प्रकाशित करने से पहले पीएसवी बैज वाला वैध ड्राइविंग लाइसेंस, आधार नंबर, और वाहन की आरसी, परमिट, फ़िटनेस प्रमाणपत्र और बीमा जमा करना होगा। आधार नंबर के केवल अंतिम 4 अंक संग्रहीत किए जाते हैं, और सभी विवरण केवल सत्यापन के लिए उपयोग किए जाते हैं।",
-  "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Publishing a trip costs ₹49 per trip (return trip ₹49 extra); published trips stay visible to passengers and there is no 24-hour activation. Editing a trip is free; cancelling a trip does not refund the publish fee. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.": "ऑपरेटर पहचान, लाइसेंस, वाहन आरसी, परमिट, फ़िटनेस और बीमा के सत्यापन के बाद ही यात्राएँ प्रकाशित करते हैं। यात्रा प्रकाशित करने का शुल्क हर यात्रा पर ₹49 है (वापसी यात्रा पर ₹49 अतिरिक्त); प्रकाशित यात्राएँ यात्रियों को दिखती रहती हैं और 24 घंटे वाला एक्टिवेशन नहीं है। यात्रा बदलना मुफ़्त है; यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता। ऑपरेटरों को अपने दस्तावेज़ मान्य रखने होंगे, सही समय और किराया प्रकाशित करना होगा, और कन्फर्म बुकिंग का सम्मान करना होगा। ग़लत विवरण पर अस्वीकृति या हटाया जाना हो सकता है।",
+  "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Publishing a trip costs ₹49 per trip (return trip ₹49 extra); published trips stay visible to passengers. Editing a trip is free; cancelling a trip does not refund the publish fee. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.": "ऑपरेटर पहचान, लाइसेंस, वाहन आरसी, परमिट, फ़िटनेस और बीमा के सत्यापन के बाद ही यात्राएँ प्रकाशित करते हैं। यात्रा प्रकाशित करने का शुल्क हर यात्रा पर ₹49 है (वापसी यात्रा पर ₹49 अतिरिक्त); प्रकाशित यात्राएँ यात्रियों को दिखती रहती हैं। यात्रा बदलना मुफ़्त है; यात्रा रद्द करने पर प्रकाशन शुल्क वापस नहीं मिलता। ऑपरेटरों को अपने दस्तावेज़ मान्य रखने होंगे, सही समय और किराया प्रकाशित करना होगा, और कन्फर्म बुकिंग का सम्मान करना होगा। ग़लत विवरण पर अस्वीकृति या हटाया जाना हो सकता है।",
   "Other": "अन्य",
   "Our role": "हमारी भूमिका",
   "PASSENGER": "यात्री",
@@ -1496,7 +1364,6 @@ export const HI_TEXT = {
   "Payment methods": "भुगतान के तरीके",
   "Payment problem": "भुगतान समस्या",
   "Payment sent! Your seats are held while the operator confirms UTR {0}.": "भुगतान भेज दिया गया! ऑपरेटर द्वारा यूटीआर {0} कन्फर्म किए जाने तक आपकी सीटें रोकी गई हैं।",
-  "Payment {0} went through but activation could not be saved. Please contact support with this payment ID.": "भुगतान {0} हो गया लेकिन सक्रियण सहेजा नहीं जा सका। कृपया इस भुगतान आईडी के साथ सहायता से संपर्क करें।",
   "Payments to operators": "ऑपरेटरों को भुगतान",
   "Payout statement": "पेआउट विवरण",
   "Pending ₹": "लंबित ₹",
@@ -1533,11 +1400,9 @@ export const HI_TEXT = {
   "Please read this disclaimer carefully. It explains the limits of what ConfirmSeats provides and is responsible for.": "कृपया इस अस्वीकरण को ध्यान से पढ़ें। यह बताता है कि ConfirmSeats क्या प्रदान करता है और किसके लिए ज़िम्मेदार है, इसकी सीमाएँ क्या हैं।",
   "Please select a valid image.": "कृपया एक मान्य छवि चुनें।",
   "Please select exactly {0} seat(s) for your group.": "कृपया अपने समूह के लिए ठीक {0} सीटें चुनें।",
-  "Please sign in again before requesting activation.": "कृपया सक्रियण का अनुरोध करने से पहले पुनः साइन इन करें।",
   "Please sign in again before submitting the operator application.": "ऑपरेटर आवेदन जमा करने से पहले कृपया फिर साइन इन करें।",
   "Please sign in again before uploading.": "कृपया अपलोड करने से पहले पुनः साइन इन करें।",
   "Please sign in again.": "कृपया फिर से साइन इन करें।",
-  "Please sign in as an administrator to review activation requests.": "सक्रियण अनुरोधों की समीक्षा के लिए कृपया एडमिन के रूप में साइन इन करें।",
   "Please sign in as an administrator to review applications.": "आवेदन की समीक्षा के लिए कृपया एडमिनिस्ट्रेटर के रूप में साइन इन करें।",
   "Please sign in as an administrator to save the payment settings.": "भुगतान सेटिंग सहेजने के लिए कृपया एडमिन के रूप में साइन इन करें।",
   "Please sign in before changing your profile photo.": "कृपया अपनी प्रोफ़ाइल फ़ोटो बदलने से पहले साइन इन करें।",
@@ -1912,7 +1777,6 @@ export const HI_TEXT = {
   "Yes": "हाँ",
   "Yes, delete my account": "हाँ, मेरा खाता हटाएँ",
   "Yes, start trip": "हाँ, यात्रा शुरू करें",
-  "You already have a pending activation request.": "आपके पास पहले से ही एक लंबित सक्रियण अनुरोध है।",
   "You appear to be offline. Connect to the internet and try again.": "लगता है आप ऑफ़लाइन हैं। इंटरनेट से जुड़ें और फिर से कोशिश करें।",
   "You are not the assigned operator for this trip.": "आप इस यात्रा के नियुक्त ऑपरेटर नहीं हैं।",
   "You can cancel from My Bookings. The seats are released immediately so other passengers can book them. The 2-hour window is counted from the scheduled departure at": "आप मेरी बुकिंग से रद्द कर सकते हैं। सीटें तुरंत छोड़ दी जाती हैं ताकि अन्य यात्री उन्हें बुक कर सकें। 2 घंटे की अवधि निर्धारित प्रस्थान समय से गिनी जाती है —",
@@ -2073,7 +1937,6 @@ export const HI_TEXT = {
   // 15 Dec 2026 operator A–Z fixes
   "Collection": "कलेक्शन",
   "Add Vehicle": "वाहन जोड़ें",
-  "Your activation is not active. Until you activate, no passenger will be able to book your trips. Please recharge activation.": "आपका एक्टिवेशन चालू नहीं है। एक्टिव होने तक कोई यात्री आपकी यात्राएँ बुक नहीं कर पाएगा। कृपया एक्टिवेशन रिचार्ज करें।",
   "No booked passengers waiting.": "कोई बुक किया यात्री प्रतीक्षा में नहीं है।",
   "Loading…": "लोड हो रहा है…",
 };

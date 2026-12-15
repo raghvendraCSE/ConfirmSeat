@@ -301,7 +301,7 @@ export function TermsOfService() {
         <p>
           Publishing a trip costs &#8377;49 per trip (the return trip
           costs &#8377;49 extra). Published trips stay visible to
-          passengers; there is no 24-hour activation. Editing a trip is
+          passengers. Editing a trip is
           free, and cancelling a trip does not refund the publish fee.
         </p>
       </Section>
