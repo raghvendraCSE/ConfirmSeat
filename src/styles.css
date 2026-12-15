@@ -168,6 +168,45 @@
 .cs-splash-tag { animation: cs-fade-up 0.7s ease 1.05s both; }
 .cs-splash-shine { animation: cs-shine 1.15s ease 0.85s both; }
 
+/* Loading screen (16 Dec 2026): shown only while auth is still restoring
+   after the splash. Same ring language as the splash, but looping gently
+   so the wait never looks frozen. */
+@keyframes cs-loading-pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 18px 45px rgb(0 140 255 / 0.35); }
+  50% { transform: scale(1.06); box-shadow: 0 22px 60px rgb(0 140 255 / 0.55); }
+}
+@keyframes cs-loading-dot {
+  0%, 60%, 100% { opacity: 0.25; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+@keyframes cs-loading-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(320%); }
+}
+.cs-loading-logo { animation: cs-loading-pulse 1.8s ease-in-out infinite; }
+.cs-loading-ring { animation: cs-ring 1.8s ease-out infinite; }
+.cs-loading-dot { display: inline-block; animation: cs-loading-dot 1.2s ease-in-out infinite; }
+.cs-loading-bar {
+  width: 160px;
+  height: 4px;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: rgb(56 189 248 / 0.18);
+}
+.cs-loading-bar-fill {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #008CFF, #38BDF8, #F59E0B);
+  animation: cs-loading-slide 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-splash, .cs-splash-logo, .cs-splash-ring, .cs-splash-name,
+  .cs-splash-tag, .cs-splash-shine, .cs-loading-logo, .cs-loading-ring,
+  .cs-loading-dot, .cs-loading-bar-fill { animation: none; }
+}
+
 /* Track Bus map (13 Dec 2026, phone LOW fixes): 38vh fallback first —
    old iOS (before 15.4) does not understand dvh and would collapse the
    map to zero height. Shorter than the old 50dvh so the page still has

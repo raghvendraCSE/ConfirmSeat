@@ -4900,13 +4900,23 @@ const downloadTicketPdf = async () => {
   if (authInitializing && splashDone) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[radial-gradient(640px_340px_at_50%_32%,#123A6B,#050B1F_68%)] text-white px-6 text-center">
-        <img src="/confirmseats-logo.svg" alt={L("ConfirmSeats logo")} className="w-20 h-20 rounded-[1.4rem] bg-white shadow-2xl" />
-        <div className="text-2xl font-black tracking-tight">
+        <div className="relative">
+          <span aria-hidden="true" className="cs-loading-ring absolute inset-0 rounded-[1.4rem] border-2 border-[#38BDF8]" />
+          <span aria-hidden="true" className="cs-loading-ring absolute inset-0 rounded-[1.4rem] border border-[#F59E0B]" style={{ animationDelay: "0.9s" }} />
+          <img src="/confirmseats-logo.svg" alt={L("ConfirmSeats logo")} className="cs-loading-logo relative w-20 h-20 rounded-[1.4rem] bg-white shadow-2xl" />
+        </div>
+        <div className="cs-splash-name text-2xl font-black tracking-tight">
           Confirm<span className="text-[#38BDF8]">Seats</span>
         </div>
         <p className="text-sm font-semibold text-slate-300" role="status">
-          {L("Loading…")}
+          {L("Loading…").replace(/…|\.\.\./g, "")}
+          <span aria-hidden="true" className="cs-loading-dot">.</span>
+          <span aria-hidden="true" className="cs-loading-dot" style={{ animationDelay: "0.2s" }}>.</span>
+          <span aria-hidden="true" className="cs-loading-dot" style={{ animationDelay: "0.4s" }}>.</span>
         </p>
+        <div aria-hidden="true" className="cs-loading-bar">
+          <span className="cs-loading-bar-fill" />
+        </div>
       </div>
     );
   }
