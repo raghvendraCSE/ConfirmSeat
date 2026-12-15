@@ -9,6 +9,8 @@ import {
   formatActivationRemaining,
   computeNewActiveUntil,
   ACTIVATION_DURATION_MS,
+  TRIP_PUBLISH_FEE_RUPEES,
+  publishFeeRupees,
   passwordChecks,
   isStrongPassword,
 } from "../src/lib/coreLogic.ts";
@@ -54,6 +56,13 @@ test("activation: remaining and label", () => {
 
 test("activation: recharge sets expiry exactly 24h ahead", () => {
   assert.equal(computeNewActiveUntil(5000), 5000 + ACTIVATION_DURATION_MS);
+});
+
+test("per-trip fee: ₹49 per trip, return trip counts as second trip", () => {
+  assert.equal(TRIP_PUBLISH_FEE_RUPEES, 49);
+  assert.equal(publishFeeRupees(1), 49);
+  assert.equal(publishFeeRupees(2), 98);
+  assert.equal(publishFeeRupees(0), 0);
 });
 
 // --- Route order / search direction / boarding points / master list ---
@@ -342,11 +351,11 @@ test("manifest empty state: everyone-checked-in only when true", () => {
 test("operator Hindi labels and Buses & Cars wording are present", () => {
   assert.equal(HI_TEXT["Collection"], "कलेक्शन");
   assert.equal(HI_TEXT["Add Vehicle"], "वाहन जोड़ें");
-  assert.ok(HI_TEXT["Your activation is not active. Until you activate, no passenger will be able to book your trips. Please recharge activation."]);
+  assert.ok(STRINGS.hi["tripFee.title"].includes("₹49"));
   assert.equal(STRINGS.en["track.title"], "Track Your Bus or Car — Live");
   assert.equal(STRINGS.en["hero.titleC"], "Buses & Cars");
   assert.equal(STRINGS.hi["hero.titleB"], "बसों और कारों");
-  assert.ok(STRINGS.hi["activation.checking"]);
+  assert.ok(STRINGS.hi["tripFee.payBtn"]);
   const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
   assert.ok(app.includes("Lucknow to Ghazipur Bus & Car Booking"));
   assert.ok(app.includes("Purvanchal Express buses & cars"));

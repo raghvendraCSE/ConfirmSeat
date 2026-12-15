@@ -297,11 +297,12 @@ export function TermsOfService() {
           is limited to the advance amount paid for that booking.
         </p>
       </Section>
-      <Section title="10. Operator activation">
+      <Section title="10. Operator trip fee">
         <p>
-          Operators activate their account with a &#8377;30 recharge,
-          which keeps the account active for 24 hours. An inactive
-          operator&rsquo;s trips are not shown to passengers.
+          Publishing a trip costs &#8377;49 per trip (the return trip
+          costs &#8377;49 extra). Published trips stay visible to
+          passengers; there is no 24-hour activation. Editing a trip is
+          free, and cancelling a trip does not refund the publish fee.
         </p>
       </Section>
       <Section title="11. Governing law">

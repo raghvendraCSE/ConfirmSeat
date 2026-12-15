@@ -253,7 +253,8 @@ service cloud.firestore {
         && trip.status in ['SCHEDULED', 'IN_PROGRESS']
         && trip.get('operatorId', '') == b.operatorId
         && trip.get('vehicleId', '') == b.vehicleId
-        && operatorIsActive(b.operatorId)
+        // Per-trip fee (16 Dec 2026): no activation gate on booking —
+        // a published trip stays bookable.
         && seatMap.lastBookingId == bookingId
         && seatMap.claims[firstKey] == bookingId
         && seatMap.claims[lastKey] == bookingId;
@@ -455,7 +456,57 @@ service cloud.firestore {
         && request.resource.data.approvedBy == request.auth.uid
         && request.resource.data.approvedAt == request.time
         && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      // Per-trip fee (16 Dec 2026): ADMIN free-publishing toggle. Only an
+      // admin may set freePublish; the operator's own rules above never
+      // include it in their allowlists, so an operator cannot exempt
+      // themselves. Merge writes touch only freePublish/updatedAt.
+      allow create: if isAdmin()
+        && request.resource.data.operatorId == operatorId
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'freePublish', 'updatedAt'
+        ])
+        && request.resource.data.freePublish is bool
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'freePublish', 'updatedAt'
+        ])
+        && request.resource.data.freePublish is bool
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
       allow delete: if false;
+    }
+
+    // Per-trip publish fee records (16 Dec 2026): one doc per published
+    // trip, id {paymentId}_{tripId}, written in the SAME batch as the
+    // trip. PAID needs a Razorpay-shaped payment id (client-supplied
+    // friction, not verification — same as bookings); FREE is only for
+    // operators an admin marked freePublish. No update, no delete.
+    match /tripPayments/{paymentRecordId} {
+      allow get, list: if isAdmin()
+        || (signedIn() && resource.data.operatorId == request.auth.uid);
+      allow create: if isApprovedOperator()
+        && request.resource.data.operatorId == request.auth.uid
+        && paymentRecordId == request.resource.data.paymentId + '_' + request.resource.data.tripId
+        && request.resource.data.keys().hasOnly([
+          'tripId', 'operatorId', 'amount', 'paymentId',
+          'publishAttemptId', 'status', 'createdAt'
+        ])
+        && request.resource.data.amount == 49
+        && request.resource.data.tripId is string
+        && request.resource.data.publishAttemptId is string
+        && request.resource.data.publishAttemptId.size() >= 1
+        && request.resource.data.publishAttemptId.size() <= 64
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.operatorId == request.auth.uid
+        && (
+          (request.resource.data.status == 'PAID'
+            && isPaymentId(request.resource.data.paymentId))
+          || (request.resource.data.status == 'FREE'
+            && request.resource.data.paymentId == 'FREE_ADMIN'
+            && exists(/databases/$(database)/documents/operatorStatus/$(request.auth.uid))
+            && get(/databases/$(database)/documents/operatorStatus/$(request.auth.uid)).data.get('freePublish', false) == true)
+        );
+      allow update, delete: if false;
     }
 
     // v2.2: manual activation requests. An approved operator pays ₹49 via
@@ -572,7 +623,7 @@ service cloud.firestore {
           ))
         && request.resource.data.keys().hasOnly([
           'id', 'vehicleId', 'operatorId', 'operatorName', 'operatorPhoto', 'vehicleModel', 'regNo',
-          'vehicleColour', 'driverId', 'driverName', 'driverPhotoUrl',
+          'vehicleColour', 'driverId', 'driverName', 'driverPhone', 'driverPhotoUrl',
           'womenOnly',
           'originId', 'destinationId', 'boardingPoint', 'dropPoint',
           'departureTime', 'estimatedArrivalTime',
@@ -585,6 +636,9 @@ service cloud.firestore {
           || request.resource.data.driverId is string)
         && (!('driverName' in request.resource.data)
           || request.resource.data.driverName is string)
+        && (!('driverPhone' in request.resource.data)
+          || (request.resource.data.driverPhone is string
+            && request.resource.data.driverPhone.size() <= 20))
         && (!('driverPhotoUrl' in request.resource.data)
           || request.resource.data.driverPhotoUrl is string)
         && (!('womenOnly' in request.resource.data)
