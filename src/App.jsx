@@ -902,6 +902,8 @@ function App() {
   const razorpayPaymentIdRef = useRef(null);
   const [supportTickets, setSupportTickets] = useState([]);
   const [supportForm, setSupportForm] = useState({
+    guestName: "",
+    guestPhone: "",
     category: "Booking problem",
     priority: "Normal",
     subject: "",
@@ -1176,7 +1178,9 @@ function App() {
       console.error("Booking cloud sync failed:", error));
   }, [bookings, currentUser?.id, currentUser?.role]);
   useEffect(() => {
-    if (!cloudReadyRef.current) return;
+    // Guests: cloudReadyRef stays false (no account sync), but guest
+    // support tickets must still reach Firestore/admin.
+    if (currentUser?.id && !cloudReadyRef.current) return;
     const hash = JSON.stringify(supportTickets);
     if (cloudHashesRef.current.supportTickets === hash) return;
     cloudHashesRef.current.supportTickets = hash;
@@ -3539,9 +3543,11 @@ const downloadTicketPdf = async () => {
   // Support Center: tickets live in Firestore (see the cloud write-through effect).
   const handleSupportSubmit = (event) => {
     event.preventDefault();
-    if (!currentUser) {
-      openAuth("login");
-      showToast(L("Please log in to contact support."), "info");
+    // Anyone can get help without login (15 Dec 2026): guests give
+    // only name + phone; Firestore rules allow size-limited guest
+    // ticket creation (userId "guest").
+    if (!currentUser && (!supportForm.guestName.trim() || supportForm.guestPhone.replace(/\D/g, "").length < 10)) {
+      showToast(L("Please enter your name and a valid phone number."), "error");
       return;
     }
     const subject = supportForm.subject.trim();
@@ -3552,15 +3558,15 @@ const downloadTicketPdf = async () => {
     }
     const ticket = {
       id: "CS-HELP-" + Date.now().toString().slice(-8),
-      userId: currentUser.id,
+      userId: currentUser?.id || "guest",
       userName:
-        currentUser.fullName || currentUser.businessName || L("ConfirmSeats user"),
-      userEmail: currentUser.email || "",
-      userPhone: currentUser.phone || "",
+        currentUser?.fullName || currentUser?.businessName || supportForm.guestName.trim() || L("ConfirmSeats user"),
+      userEmail: currentUser?.email || "",
+      userPhone: currentUser?.phone || supportForm.guestPhone.trim(),
       userRole:
-        currentUser.role === "OPERATOR"
+        currentUser?.role === "OPERATOR"
           ? "OPERATOR"
-          : currentUser.email?.toLowerCase() === ADMIN_EMAIL
+          : currentUser?.email?.toLowerCase() === ADMIN_EMAIL
             ? "ADMIN"
             : "PASSENGER",
       category: supportForm.category,
@@ -3576,6 +3582,8 @@ const downloadTicketPdf = async () => {
     const next = [ticket, ...supportTickets];
     setSupportTickets(next);
     setSupportForm({
+      guestName: "",
+      guestPhone: "",
       category: "Booking problem",
       priority: "Normal",
       subject: "",
@@ -4996,17 +5004,8 @@ const downloadTicketPdf = async () => {
             >
               <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
             </button>
-            <button
-              onClick={() => {
-                if (!currentUser) {
-                  openAuth("login");
-                  showToast(L("Please log in to contact support."), "info");
-                } else setCurrentView("SUPPORT");
-              }}
-              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "SUPPORT" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
-            >
-              <i className="fa-solid fa-circle-question mr-1.5"></i> {t("nav.help")}
-            </button>
+            {/* Help & Support lives in the floating pill (bottom-right),
+                not the header nav — saves header space (15 Dec 2026). */}
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("TRACK")}
@@ -5232,10 +5231,7 @@ const downloadTicketPdf = async () => {
               </button>
               <button
                 onClick={() => {
-                  if (!currentUser) {
-                    openAuth("login");
-                    showToast(L("Please log in to contact support."), "info");
-                  } else setCurrentView("SUPPORT");
+                  setCurrentView("SUPPORT");
                   setMobileMenuOpen(false);
                 }}
                 className={`text-left py-3 border-b border-slate-100 hover:text-teal-300 transition-colors ${currentView === "SUPPORT" ? "text-brand-teal" : ""}`}
@@ -7723,7 +7719,7 @@ const downloadTicketPdf = async () => {
         )}
 
         {/* PROFILE VIEW */}
-        {currentView === "SUPPORT" && currentUser && (
+        {currentView === "SUPPORT" && (
           <section className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
             <div className="bg-slate-900 text-white rounded-2xl p-6 sm:p-8">
               <div className="flex items-center gap-3">
@@ -7751,6 +7747,37 @@ const downloadTicketPdf = async () => {
                 <h2 className="font-extrabold text-brand-navy text-lg">
                   {L("Create a support request")}
                 </h2>
+                {!currentUser && (
+                  <>
+                    <div>
+                      <label className="block text-sm font-bold text-slate-700 mb-1">
+                        {L("Your name")}
+                      </label>
+                      <input
+                        value={supportForm.guestName}
+                        onChange={(e) => setSupportForm((p) => ({ ...p, guestName: e.target.value }))}
+                        maxLength={80}
+                        required
+                        placeholder={L("Full name")}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-bold text-slate-700 mb-1">
+                        {L("Phone number")}
+                      </label>
+                      <input
+                        value={supportForm.guestPhone}
+                        onChange={(e) => setSupportForm((p) => ({ ...p, guestPhone: e.target.value }))}
+                        maxLength={15}
+                        required
+                        inputMode="tel"
+                        placeholder={L("10-digit mobile number")}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
+                      />
+                    </div>
+                  </>
+                )}
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-1">
                     {L("Problem type")}
@@ -7863,13 +7890,13 @@ const downloadTicketPdf = async () => {
                   </h2>
                   <span className="text-xs text-slate-500">
                     {
-                      supportTickets.filter((t) => t.userId === currentUser.id)
+                      supportTickets.filter((t) => t.userId === (currentUser?.id || "guest"))
                         .length
                     }{" "}
                     {L("total")}
                   </span>
                 </div>
-                {supportTickets.filter((t) => t.userId === currentUser.id)
+                {supportTickets.filter((t) => t.userId === (currentUser?.id || "guest"))
                   .length === 0 ? (
                   <div className="text-center py-10 text-slate-500">
                     <i className="fa-regular fa-message text-3xl mb-3"></i>
@@ -7881,7 +7908,7 @@ const downloadTicketPdf = async () => {
                 ) : (
                   <div className="space-y-3">
                     {supportTickets
-                      .filter((t) => t.userId === currentUser.id)
+                      .filter((t) => t.userId === (currentUser?.id || "guest"))
                       .map((t) => (
                         <article
                           key={t.id}
@@ -12556,6 +12583,23 @@ const downloadTicketPdf = async () => {
       </nav>
       )}
 
+      {/* Floating Help & Support pill (Razorpay-style, bottom-right).
+          Replaces the header nav item to save header space; opens the
+          same support view, guests included (no login needed).
+          Sits above the mobile bottom nav; SOS stacks above it. */}
+      {currentView !== "SUPPORT" && (
+        <button
+          type="button"
+          onClick={() => setCurrentView("SUPPORT")}
+          aria-label={t("nav.help")}
+          className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-[70] flex items-center gap-2 rounded-full bg-slate-900 hover:bg-black text-white text-sm font-bold pl-4 pr-5 py-3 shadow-2xl shadow-slate-900/40 border border-white/20 focus:outline-none focus:ring-4 focus:ring-slate-400/50"
+          style={{ marginBottom: "env(safe-area-inset-bottom)" }}
+        >
+          <i className="fa-solid fa-headset text-base" aria-hidden="true"></i>
+          <span>{t("nav.help")}</span>
+        </button>
+      )}
+
       {/* Floating trip SOS quick action appears only while a relevant trip is in progress. */}
       {(() => {
         if (!currentUser) return null;
@@ -12577,7 +12621,7 @@ const downloadTicketPdf = async () => {
         }
         if (!activeTrip || currentView === "SOS") return null;
         return (
-          <div className="fixed bottom-20 md:bottom-6 right-3 sm:right-6 z-[80] max-w-[calc(100vw-1.5rem)]">
+          <div className="fixed bottom-40 md:bottom-24 right-3 sm:right-6 z-[80] max-w-[calc(100vw-1.5rem)]">
             <button
               type="button"
               onClick={() => openTripSOS(activeTrip.id)}
