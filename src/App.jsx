@@ -4926,7 +4926,7 @@ const downloadTicketPdf = async () => {
 
       {/* MAIN APP HEADER */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b border-slate-200 shadow-sm before:block before:h-[3px] before:bg-gradient-to-r before:from-[#008CFF] before:via-[#38BDF8] before:to-[#F59E0B]">
-        <div className="w-full max-w-full px-4 sm:px-6 xl:px-10 2xl:px-14 h-16 flex items-center justify-between gap-2 xl:gap-3 overflow-hidden">
+        <div className="w-full max-w-full px-4 sm:px-6 xl:px-6 2xl:px-8 min-h-16 py-2 xl:py-0 flex flex-wrap items-center justify-between gap-x-2 gap-y-2 xl:gap-x-3">
           {/* Brand Logo & Tagline */}
           <motion.div
             className="flex items-center space-x-3 cursor-pointer group shrink-0 min-w-0"
@@ -4938,7 +4938,7 @@ const downloadTicketPdf = async () => {
               <div className="font-extrabold text-lg sm:text-xl tracking-tight text-[#0F172A] flex items-center">
                 Confirm<span className="text-brand-teal ml-0.5">Seats</span>
               </div>
-              <div className="text-xs text-slate-500 font-medium -mt-0.5 tracking-wide hidden sm:block">
+              <div className="text-xs text-slate-500 font-medium -mt-0.5 tracking-wide hidden min-[1800px]:block whitespace-nowrap">
                 {isOperatorAccount
                   ? currentUser?.businessName || L("Operator Portal")
                   : L("Your Journey. Your Seat. Confirmed.")}
@@ -4947,11 +4947,11 @@ const downloadTicketPdf = async () => {
           </motion.div>
 
           {/* Navigation Links for Desktop */}
-          <nav className="hidden xl:flex items-center gap-1 2xl:gap-3 text-sm font-semibold text-slate-700 mx-auto min-w-0">
+          <nav className="hidden xl:flex items-center gap-0.5 2xl:gap-1.5 text-[13px] font-semibold text-slate-700 shrink-0">
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("HOME")}
-              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "HOME" || currentView === "SEARCH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-compass mr-1.5"></i> {t("nav.findTrips")}
             </button>
@@ -4962,7 +4962,7 @@ const downloadTicketPdf = async () => {
                 if (!currentUser) openAuth("login");
                 else setCurrentView("MY_BOOKINGS");
               }}
-              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "MY_BOOKINGS" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-ticket mr-1.5"></i> {t("nav.myBookings")} (
               {currentUser
@@ -4977,7 +4977,7 @@ const downloadTicketPdf = async () => {
                   setCurrentRole("OPERATOR");
                   setCurrentView("OPERATOR_DASH");
                 }}
-                className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+                className={`nav-link whitespace-nowrap px-2 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "OPERATOR_DASH" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
               >
                 <i className="fa-solid fa-gauge mr-1.5"></i> {L("Dashboard")}
               </button>
@@ -4985,7 +4985,7 @@ const downloadTicketPdf = async () => {
             {isOperatorAccount && (
               <button
                 onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("COLLECTION"); }}
-                className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "COLLECTION" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+                className={`nav-link whitespace-nowrap px-2 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "COLLECTION" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
               >
                 <i className="fa-solid fa-indian-rupee-sign mr-1.5"></i> {L("Collection")}
               </button>
@@ -4993,14 +4993,14 @@ const downloadTicketPdf = async () => {
             {isOperatorAccount && (
               <button
                 onClick={() => { setCurrentRole("OPERATOR"); setCurrentView("VEHICLES"); }}
-                className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "VEHICLES" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+                className={`nav-link whitespace-nowrap px-2 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "VEHICLES" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
               >
                 <i className="fa-solid fa-van-shuttle mr-1.5"></i> {L("Add Vehicle")}
               </button>
             )}
             <button
               onClick={() => setCurrentView("SOS")}
-              className={`whitespace-nowrap px-2.5 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
+              className={`whitespace-nowrap px-2 py-2 rounded-full font-bold transition-colors ${currentView === "SOS" ? "bg-rose-50 text-rose-600" : "text-rose-500 hover:bg-rose-50 hover:text-rose-700"}`}
             >
               <i className="fa-solid fa-triangle-exclamation mr-1.5"></i> {t("nav.sos")}
             </button>
@@ -5009,7 +5009,7 @@ const downloadTicketPdf = async () => {
 {!isOperatorAccount && (
             <button
               onClick={() => setCurrentView("TRACK")}
-              className={`nav-link whitespace-nowrap px-2.5 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
+              className={`nav-link whitespace-nowrap px-2 py-2 rounded-full hover:bg-[#EAF4FF] hover:text-[#008CFF] transition-colors ${currentView === "TRACK" ? "bg-[#EAF4FF] text-[#008CFF]" : ""}`}
             >
               <i className="fa-solid fa-location-dot mr-1.5"></i> {t("nav.trackBus")}
             </button>
@@ -5132,7 +5132,7 @@ const downloadTicketPdf = async () => {
                   }}
                   className="text-xs font-bold text-[#008CFF] border border-[#008CFF]/40 rounded-full px-3 py-2 hover:bg-[#EAF4FF]"
                 >
-                  <span className="w-6 h-6 rounded-full bg-[#008CFF] text-white text-[11px] font-extrabold inline-flex items-center justify-center mr-1.5 align-middle">{(currentUser.fullName || "U").charAt(0).toUpperCase()}</span><span className="max-w-24 truncate inline-block align-middle">{currentUser.fullName || "Profile"}</span>
+                  <span className="w-6 h-6 rounded-full bg-[#008CFF] text-white text-[11px] font-extrabold inline-flex items-center justify-center mr-1.5 align-middle">{(currentUser.fullName || "U").charAt(0).toUpperCase()}</span><span className="max-w-16 2xl:max-w-20 truncate inline-block align-middle">{currentUser.fullName || "Profile"}</span>
                 </button>
                 <button
                   onClick={handleLogout}

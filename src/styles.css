@@ -221,7 +221,7 @@
 }
 .cs-switch-btn {
   min-height: 36px;
-  padding: 0 14px;
+  padding: 0 11px;
   border-radius: 9999px;
   font-size: 12px;
   font-weight: 700;
@@ -263,7 +263,7 @@
     inset 0 1px 0 rgb(255 255 255 / 0.35);
 }
 .cs-switch-btn.is-active-operator:hover { color: #fff; }
-.cs-switch-btn-lang { min-width: 54px; padding: 0 12px; }
+.cs-switch-btn-lang { min-width: 48px; padding: 0 10px; }
 .dark .cs-switch { background: #0b1220; border-color: #334155; }
 .dark .cs-switch-btn { color: #94a3b8; }
 .dark .cs-switch-btn:hover { color: #f1f5f9; background: rgb(51 65 85 / 0.8); }
