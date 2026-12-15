@@ -5433,7 +5433,7 @@ const downloadTicketPdf = async () => {
                     {L("Your Journey. Your Seat. Confirmed.")}
                   </p>
                   <p className="text-slate-600 text-sm mt-1.5 leading-relaxed">
-                    {L("Reserve legitimate seats in Purvanchal Express buses & cars.")}
+                    {L("Book confirmed seats on Purvanchal Expressway buses & cars.")}
                   </p>
                 </div>
                 <div className="relative z-10 space-y-3 text-sm">
@@ -5453,7 +5453,7 @@ const downloadTicketPdf = async () => {
                     <span className="w-8 h-8 shrink-0 rounded-lg bg-[#EAF4FF] flex items-center justify-center text-[#008CFF]">
                       <i className="fa-solid fa-route"></i>
                     </span>
-                    {L("341 km • 10 authorized stops")}
+                    {L("8 cities • Lucknow ↔ Ghazipur")}
                   </div>
                 </div>
               </div>
@@ -5887,6 +5887,10 @@ const downloadTicketPdf = async () => {
                   {t("hero.titleC")}
                 </motion.h1>
 
+                <motion.p initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, delay: 0.2, ease: [0.22, 1, 0.36, 1] }} className="mt-4 max-w-xl text-sm sm:text-base font-medium text-white/85">
+                  {t("hero.sub")}
+                </motion.p>
+
                 {/* Hero CTAs */}
                 <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, delay: 0.3, ease: [0.22, 1, 0.36, 1] }} className="mt-7 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
                   <motion.button
@@ -5908,7 +5912,7 @@ const downloadTicketPdf = async () => {
                     transition={{ type: "spring", stiffness: 400, damping: 20 }}
                     className="bg-white/10 backdrop-blur-md border border-white/40 text-white font-extrabold px-7 py-3.5 rounded-2xl text-sm sm:text-base flex items-center justify-center gap-2 w-full sm:w-auto order-2"
                   >
-                    <i className="fa-solid fa-location-dot"></i> {t("nav.trackBus")}
+                    <i className="fa-solid fa-location-dot"></i> {t("hero.track")}
                   </motion.button>
                 </motion.div>
 
@@ -5918,7 +5922,7 @@ const downloadTicketPdf = async () => {
                     <span className="flex items-center gap-1.5 text-white">
                       <span className="w-2 h-2 rounded-full bg-teal-400 shadow-[0_0_10px_2px_rgba(45,212,191,0.9)]"></span> {L("Lucknow")}
                     </span>
-                    <span className="text-amber-300">{L("341 km • Eastbound")}</span>
+                    <span className="text-amber-300">{L("Lucknow ↔ Ghazipur")}</span>
                     <span className="flex items-center gap-1.5 text-white">
                       {L("Ghazipur")} <span className="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_10px_2px_rgba(251,191,36,0.9)]"></span>
                     </span>
@@ -5931,15 +5935,14 @@ const downloadTicketPdf = async () => {
                 {/* Floating glass stat chips */}
                 <motion.div variants={staggerContainer} initial="hidden" animate="show" className="mt-6 flex flex-wrap gap-2.5">
                   {[
-                    { icon: "fa-route", value: "341 km", label: t("hero.statExpressway") },
-                    { icon: "fa-location-dot", value: "10 Stops", label: t("hero.statStops") },
-                    { icon: "fa-indian-rupee-sign", value: "₹20", label: t("hero.statAdvance") },
-                    { icon: "fa-circle-check", value: "100%", label: t("hero.statVerified") },
+                    { icon: "fa-location-dot", value: t("hero.chipCities") },
+                    { icon: "fa-circle-check", value: t("hero.chipVerified") },
+                    { icon: "fa-indian-rupee-sign", value: t("hero.chipAdvance") },
+                    { icon: "fa-satellite-dish", value: t("hero.chipGps") },
                   ].map((s) => (
-                    <motion.div key={s.label} variants={staggerItem} className="stat-chip-dark">
+                    <motion.div key={s.value} variants={staggerItem} className="stat-chip-dark">
                       <i className={`fa-solid ${s.icon} text-white`}></i>
                       <span className="font-extrabold text-white">{s.value}</span>
-                      <span className="text-white/80">{s.label}</span>
                     </motion.div>
                   ))}
                 </motion.div>
