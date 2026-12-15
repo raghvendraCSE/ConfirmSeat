@@ -31,7 +31,7 @@ export default function AppFooter({ onNavigate, onLegal, L = (s) => s }) {
           </div>
           <div className="hidden sm:flex flex-wrap justify-center md:justify-start gap-1.5">
             <span className="rounded-full bg-white border border-[#BFE0FF] text-[#0066CC] font-semibold px-2 py-0.5 sm:px-2.5 shadow-sm">
-              <i className="fa-solid fa-route mr-1"></i>{L("Purvanchal Expressway • 341 km • 10 stops")}
+              <i className="fa-solid fa-route mr-1"></i>{L("Purvanchal Expressway • 8 cities")}
             </span>
             <span className="rounded-full bg-white border border-[#BFE0FF] text-[#0066CC] font-semibold px-2 py-0.5 sm:px-2.5 shadow-sm">
               <i className="fa-solid fa-indian-rupee-sign mr-1"></i>{L("₹20 flat advance")}
