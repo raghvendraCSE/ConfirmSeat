@@ -135,6 +135,7 @@ import {
   mirrorActivationToFirestore,
 } from "./lib/activation.js";
 import { verifyVehicleRc } from "./lib/rcVerification.js";
+import { passwordChecks, isStrongPassword } from "./lib/coreLogic.ts";
 import { motion, AnimatePresence } from "framer-motion";
 import { staggerContainer, staggerItem } from "./motion.jsx";
 import "./styles.css";
@@ -799,6 +800,27 @@ function App() {
   const t = (key) => STRINGS[language.toLowerCase()]?.[key] ?? STRINGS.en[key] ?? key;
   // L("English text", ...vars) — Hindi mode looks the text up in HI_TEXT.
   const L = (text, ...vars) => translateText(language, text, vars);
+
+  // Live password checklist for signup (16 Dec 2026): ticks update as the
+  // user types so the rule is clear before they submit.
+  const renderPasswordChecklist = (password) => {
+    const checks = passwordChecks(password || "");
+    const items = [
+      [checks.length, L("At least 8 characters")],
+      [checks.letter, L("At least one letter (a-z)")],
+      [checks.number, L("At least one number (0-9)")],
+    ];
+    return (
+      <ul className="mt-1.5 space-y-0.5 text-[11px] leading-tight" aria-live="polite">
+        {items.map(([ok, label]) => (
+          <li key={label} className={ok ? "text-emerald-600 font-semibold" : "text-slate-400"}>
+            <i className={`fa-solid ${ok ? "fa-circle-check" : "fa-circle"} mr-1.5 text-[9px] align-middle`}></i>
+            {label}
+          </li>
+        ))}
+      </ul>
+    );
+  };
   // A booking is "mine" by passengerId (the account that booked it).
   // Email/phone match stays only as a fallback for legacy bookings made
   // before passengerId was stored — matching on email/phone alone hid
@@ -1748,8 +1770,8 @@ function App() {
     if (!authForm.fullName.trim()) return L("Enter your full name.");
     if (!/^\+?[0-9\s-]{10,15}$/.test(authForm.phone.trim()))
       return L("Enter a valid phone number.");
-    if (authForm.password.length < 8)
-      return L("Password must contain at least 8 characters.");
+    if (!isStrongPassword(authForm.password))
+      return L("Password must be at least 8 characters, with a letter and a number.");
     if (authForm.password !== authForm.confirmPassword)
       return L("Passwords do not match.");
     if (!opForm.consent)
@@ -2261,8 +2283,10 @@ function App() {
         return;
       }
     }
-    if (password.length < 8) {
-      setAuthError(L("Password must contain at least 8 characters."));
+    if (authMode === "signup" && !isStrongPassword(password)) {
+      setAuthError(
+        L("Password must be at least 8 characters, with a letter and a number."),
+      );
       return;
     }
 
@@ -2339,7 +2363,7 @@ function App() {
           L("An account with this email already exists. Please log in."),
         );
       } else if (err.code === "auth/weak-password")
-        setAuthError(L("Choose a stronger password with at least 8 characters."));
+        setAuthError(L("Choose a stronger password: at least 8 characters, with a letter and a number."));
       else if (
         err.code === "auth/invalid-credential" ||
         err.code === "auth/wrong-password" ||
@@ -4822,7 +4846,7 @@ const downloadTicketPdf = async () => {
             "password",
             showPassword,
             setShowPassword,
-            L("At least 8 characters"),
+            L("At least 8 characters, with a letter and a number"),
           )}
           {passwordField(
             L("Confirm password"),
@@ -4832,6 +4856,7 @@ const downloadTicketPdf = async () => {
             L("Re-enter password"),
           )}
         </div>
+        {renderPasswordChecklist(authForm.password)}
 
         <label className="flex items-start gap-3 text-xs text-slate-600 leading-relaxed cursor-pointer">
           <input
@@ -5684,7 +5709,7 @@ const downloadTicketPdf = async () => {
                                   ? "new-password"
                                   : "current-password"
                               }
-                              minLength={8}
+                              minLength={authMode === "signup" ? 8 : undefined}
                               value={authForm.password}
                               onChange={(e) =>
                                 setAuthForm((p) => ({
@@ -5693,7 +5718,7 @@ const downloadTicketPdf = async () => {
                                 }))
                               }
                               className="w-full border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow pr-10"
-                              placeholder={L("At least 8 characters")}
+                              placeholder={L("At least 8 characters, with a letter and a number")}
                             />
                               <button
                                 type="button"
@@ -5741,6 +5766,8 @@ const downloadTicketPdf = async () => {
                           </div>
                         )}
                         </div>
+                        {authMode === "signup" &&
+                          renderPasswordChecklist(authForm.password)}
                         {authError && (
                           <div
                             role="alert"

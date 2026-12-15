@@ -78,3 +78,29 @@ export function formatActivationRemaining(
 export function computeNewActiveUntil(now: number = Date.now()): number {
   return now + ACTIVATION_DURATION_MS;
 }
+
+// Password policy for NEW accounts (16 Dec 2026): at least 8 characters with
+// at least one letter and one number. Deliberately no uppercase/special-char
+// requirement — rural users often type on shared phones; 8+letter+number
+// blocks the common weak choices (12345678, abcdefgh, phone number alone)
+// without making signup frustrating. Login never uses this check, so
+// existing weaker passwords keep working.
+export interface PasswordChecks {
+  length: boolean;
+  letter: boolean;
+  number: boolean;
+}
+
+export function passwordChecks(password: string): PasswordChecks {
+  const value = typeof password === "string" ? password : "";
+  return {
+    length: value.length >= 8,
+    letter: /[A-Za-z]/.test(value),
+    number: /[0-9]/.test(value),
+  };
+}
+
+export function isStrongPassword(password: string): boolean {
+  const checks = passwordChecks(password);
+  return checks.length && checks.letter && checks.number;
+}

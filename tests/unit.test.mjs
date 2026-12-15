@@ -9,6 +9,8 @@ import {
   formatActivationRemaining,
   computeNewActiveUntil,
   ACTIVATION_DURATION_MS,
+  passwordChecks,
+  isStrongPassword,
 } from "../src/lib/coreLogic.ts";
 
 test("seatClaimKeys: one key per seat per segment", () => {
@@ -355,4 +357,15 @@ test("operator Hindi labels and Buses & Cars wording are present", () => {
   const index = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.ok(index.includes("Lucknow to Ghazipur Bus &amp; Car Booking"));
   assert.ok(!manifest.includes("bus booking. Search buses,"));
+});
+
+test("password policy: 8+ chars with a letter and a number", () => {
+  assert.equal(isStrongPassword("ram12345"), true);
+  assert.equal(isStrongPassword("Ram@2026"), true);
+  assert.equal(isStrongPassword("12345678"), false); // no letter
+  assert.equal(isStrongPassword("abcdefgh"), false); // no number
+  assert.equal(isStrongPassword("ram123"), false); // too short
+  assert.equal(isStrongPassword(""), false);
+  assert.deepEqual(passwordChecks("ram12345"), { length: true, letter: true, number: true });
+  assert.deepEqual(passwordChecks("123"), { length: false, letter: false, number: true });
 });
