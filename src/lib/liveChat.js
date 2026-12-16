@@ -31,9 +31,21 @@ import {
   updateDoc,
   writeBatch,
 } from "firebase/firestore";
-import { db } from "./firebase.js";
+import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { db, storage } from "./firebase.js";
 
 export const CHAT_MAX_TEXT = 1000;
+export const CHAT_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+// Admin quick replies (editable): one tap fills the reply box.
+export const QUICK_REPLIES = [
+  { en: "Namaste! We are checking this for you.", hi: "नमस्ते! हम आपके लिए यह जाँच रहे हैं।" },
+  { en: "Your refund will arrive in 3-5 working days.", hi: "आपका रिफ़ंड 3-5 कार्य दिवसों में आ जाएगा।" },
+  { en: "Please share your booking ID or a screenshot.", hi: "कृपया अपनी बुकिंग आईडी या स्क्रीनशॉट भेजें।" },
+  { en: "The operator has been informed. We will update you here.", hi: "ऑपरेटर को बता दिया गया है। हम आपको यहीं अपडेट देंगे।" },
+  { en: "Sorry for the trouble. This is now fixed — please try again.", hi: "परेशानी के लिए क्षमा करें। यह अब ठीक हो गया है — कृपया फिर कोशिश करें।" },
+  { en: "Thank you! Is there anything else we can help with?", hi: "धन्यवाद! क्या हम और किसी बात में मदद कर सकते हैं?" },
+];
 
 export const SUPPORT_CATEGORIES = [
   "Booking problem",
@@ -128,22 +140,23 @@ export async function startChatWithMessage({ chatId, identity, text, category, p
 
 // Send a message in an existing thread + update the thread summary
 // (last message, unread counter for the other side) atomically.
-export async function sendChatMessage({ chatId, senderId, senderRole, text }) {
+export async function sendChatMessage({ chatId, senderId, senderRole, text, imageUrl }) {
   const clean = String(text || "").trim().slice(0, CHAT_MAX_TEXT);
-  if (!clean) return;
+  if (!clean && !imageUrl) return;
   const batch = writeBatch(db);
   const msgRef = doc(collection(db, "supportChats", chatId, "messages"));
   batch.set(msgRef, {
     senderId,
     senderRole,
     text: clean,
+    ...(imageUrl ? { imageUrl: String(imageUrl).slice(0, 1000) } : {}),
     createdAt: serverTimestamp(),
   });
   batch.update(doc(db, "supportChats", chatId), {
     // Ticket-style status: user message (re)opens, admin reply means
     // the request is being handled. Admin closes explicitly.
     status: senderRole === "ADMIN" ? "IN_PROGRESS" : "OPEN",
-    lastMessage: clean.slice(0, 200),
+    lastMessage: (clean || "Photo").slice(0, 200),
     lastMessageAt: serverTimestamp(),
     lastSender: senderRole,
     updatedAt: serverTimestamp(),
@@ -231,4 +244,57 @@ export async function setTyping(chatId, side) {
   } catch {
     /* best-effort */
   }
+}
+
+// Photo in chat: upload to Storage under the thread id, then the
+// message carries the download URL. Only for an existing thread, so
+// storage rules can check thread ownership (owner/admin; guest thread
+// id is the credential, same as the chat itself).
+export async function uploadChatImage(chatId, file) {
+  if (!file || !String(file.type || "").startsWith("image/")) {
+    throw new Error("not-image");
+  }
+  if (file.size > CHAT_MAX_IMAGE_BYTES) throw new Error("too-big");
+  const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "jpg";
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  const name = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("") + "." + ext;
+  const fileRef = ref(storage, `support-chat-images/${chatId}/${name}`);
+  await uploadBytes(fileRef, file, { contentType: file.type });
+  return getDownloadURL(fileRef);
+}
+
+// Admin presence: supportPresence/admin heartbeat. Passenger side only
+// reads online/offline; only an admin can write it (rules).
+export function subscribeAdminPresence(onData, onError) {
+  return onSnapshot(
+    doc(db, "supportPresence", "admin"),
+    (snap) => onData(snap.exists() ? snap.data() : null),
+    onError,
+  );
+}
+
+export async function setAdminPresence(adminId, online) {
+  const { setDoc } = await import("firebase/firestore");
+  await setDoc(doc(db, "supportPresence", "admin"), {
+    online: Boolean(online),
+    lastSeenAt: serverTimestamp(),
+    updatedBy: adminId,
+  });
+}
+
+export function isAdminOnline(presence) {
+  if (!presence?.online) return false;
+  const date = presence.lastSeenAt?.toDate ? presence.lastSeenAt.toDate() : null;
+  return Boolean(date && Date.now() - date.getTime() < 90000);
+}
+
+// Satisfaction rating after the chat is closed (1-5 stars + comment).
+export async function rateChat(chatId, rating, comment) {
+  await updateDoc(doc(db, "supportChats", chatId), {
+    rating: Math.min(5, Math.max(1, Math.round(rating))),
+    ratingComment: String(comment || "").trim().slice(0, 300),
+    ratingAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
 }

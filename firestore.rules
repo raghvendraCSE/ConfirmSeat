@@ -1531,7 +1531,8 @@ service cloud.firestore {
           'category', 'priority',
           'status', 'lastMessage', 'lastMessageAt', 'lastSender',
           'unreadForAdmin', 'unreadForUser', 'typingUserAt',
-          'typingAdminAt', 'createdAt', 'updatedAt'
+          'typingAdminAt', 'createdAt', 'updatedAt',
+          'rating', 'ratingComment', 'ratingAt'
         ]);
       }
       function validChatSummary() {
@@ -1564,7 +1565,15 @@ service cloud.firestore {
           && request.resource.data.unreadForAdmin <= 1000
           && request.resource.data.unreadForUser is int
           && request.resource.data.unreadForUser >= 0
-          && request.resource.data.unreadForUser <= 1000;
+          && request.resource.data.unreadForUser <= 1000
+          // Satisfaction rating (optional, after close).
+          && (!('rating' in request.resource.data)
+              || (request.resource.data.rating is int
+                && request.resource.data.rating >= 1
+                && request.resource.data.rating <= 5))
+          && (!('ratingComment' in request.resource.data)
+              || (request.resource.data.ratingComment is string
+                && request.resource.data.ratingComment.size() <= 300));
       }
       allow get: if isAdmin()
         || (signedIn() && resource.data.userId == request.auth.uid)
@@ -1601,7 +1610,8 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'status', 'category', 'priority', 'lastMessage',
                 'lastMessageAt', 'lastSender', 'unreadForAdmin',
-                'unreadForUser', 'typingUserAt', 'updatedAt'
+                'unreadForUser', 'typingUserAt', 'updatedAt',
+                'rating', 'ratingComment', 'ratingAt'
               ]))
           || (signedIn() && resource.data.userId == request.auth.uid
               && (request.resource.data.lastSender == resource.data.lastSender
@@ -1609,7 +1619,8 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'status', 'category', 'priority', 'lastMessage',
                 'lastMessageAt', 'lastSender', 'unreadForAdmin',
-                'unreadForUser', 'typingUserAt', 'updatedAt'
+                'unreadForUser', 'typingUserAt', 'updatedAt',
+                'rating', 'ratingComment', 'ratingAt'
               ])));
       allow delete: if false;
 
@@ -1621,11 +1632,16 @@ service cloud.firestore {
           || parentChat().userId == 'guest'
           || (signedIn() && parentChat().userId == request.auth.uid);
         allow create: if request.resource.data.keys().hasOnly([
-              'senderId', 'senderRole', 'text', 'createdAt'
+              'senderId', 'senderRole', 'text', 'imageUrl', 'createdAt'
             ])
           && request.resource.data.text is string
-          && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 1000
+          && (request.resource.data.text.size() > 0
+              || 'imageUrl' in request.resource.data)
+          && (!('imageUrl' in request.resource.data)
+              || (request.resource.data.imageUrl is string
+                && request.resource.data.imageUrl.size() <= 1000
+                && request.resource.data.imageUrl.matches('https://firebasestorage[.]googleapis[.]com/.*')))
           && request.resource.data.createdAt == request.time
           // Thread summary must move in the same batch (unread/last).
           && getAfter(/databases/$(database)/documents/supportChats/$(chatId)).data.lastMessageAt == request.time
@@ -1640,6 +1656,19 @@ service cloud.firestore {
                       && request.resource.data.senderId == request.auth.uid))));
         allow update, delete: if false;
       }
+    }
+
+    // Admin presence for live chat: anyone may read online/offline
+    // (only that), only an admin writes the heartbeat.
+    match /supportPresence/{docId} {
+      allow get: if docId == 'admin';
+      allow list: if false;
+      allow create, update: if docId == 'admin' && isAdmin()
+        && request.resource.data.keys().hasOnly(['online', 'lastSeenAt', 'updatedBy'])
+        && request.resource.data.online is bool
+        && request.resource.data.lastSeenAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
     }
 
     // Guest ticket rate limit (batch 4): one stamp doc per phone number.

@@ -29,6 +29,28 @@ service firebase.storage {
           || request.resource.contentType == 'application/pdf');
     }
 
+    // Live chat photos: support-chat-images/{chatId}/{file}. The
+    // thread owner or an admin can read/write; a guest thread's
+    // unguessable chatId is the credential (same as the chat itself),
+    // so guest-thread photos follow the thread. Images only, 5 MB.
+    // Note: download URLs are anyone-with-link, like operator docs.
+    match /support-chat-images/{chatId}/{fileName} {
+      function chatOwner() {
+        return firestore.exists(/databases/(default)/documents/supportChats/$(chatId))
+          ? firestore.get(/databases/(default)/documents/supportChats/$(chatId)).data.userId
+          : '';
+      }
+      allow read: if isAdmin()
+        || (request.auth != null && chatOwner() == request.auth.uid)
+        || chatOwner() == 'guest';
+      allow write: if (isAdmin()
+          || (request.auth != null && chatOwner() == request.auth.uid)
+          || chatOwner() == 'guest')
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if isAdmin();
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }
