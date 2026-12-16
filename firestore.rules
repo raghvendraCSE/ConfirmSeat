@@ -1552,17 +1552,17 @@ service cloud.firestore {
           && request.resource.data.unreadForUser <= 1000;
       }
       allow get: if isAdmin()
-        || (verifiedUser() && resource.data.userId == request.auth.uid)
+        || (signedIn() && resource.data.userId == request.auth.uid)
         || resource.data.userId == 'guest';
       allow list: if isAdmin()
-        || (verifiedUser() && resource.data.userId == request.auth.uid);
+        || (signedIn() && resource.data.userId == request.auth.uid);
       allow create: if validChatSummary()
         && request.resource.data.status == 'OPEN'
         && request.resource.data.lastSender == 'USER'
         && request.resource.data.lastMessageAt == request.time
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
-        && ((isOwner(request.resource.data.userId)
+        && ((signedIn() && request.auth.uid == request.resource.data.userId
               && chatId == 'user_' + request.auth.uid)
             || (request.resource.data.userId == 'guest'
               && chatId.matches('guest_[0-9a-f]{32}')
@@ -1600,7 +1600,7 @@ service cloud.firestore {
         }
         allow get, list: if isAdmin()
           || parentChat().userId == 'guest'
-          || (verifiedUser() && parentChat().userId == request.auth.uid);
+          || (signedIn() && parentChat().userId == request.auth.uid);
         allow create: if request.resource.data.keys().hasOnly([
               'senderId', 'senderRole', 'text', 'createdAt'
             ])
@@ -1616,7 +1616,7 @@ service cloud.firestore {
               || (request.resource.data.senderRole == 'USER'
                 && ((getAfter(/databases/$(database)/documents/supportChats/$(chatId)).data.userId == 'guest'
                       && request.resource.data.senderId == 'guest')
-                    || (verifiedUser()
+                    || (signedIn()
                       && getAfter(/databases/$(database)/documents/supportChats/$(chatId)).data.userId == request.auth.uid
                       && request.resource.data.senderId == request.auth.uid))));
         allow update, delete: if false;

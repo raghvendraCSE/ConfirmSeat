@@ -50,9 +50,9 @@ function MessageList({ messages, mineRole, language, L, emptyText }) {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length]);
   return (
-    <div className="h-72 sm:h-80 overflow-y-auto rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+    <div className={`${messages.length === 0 ? "h-28" : "h-72 sm:h-80"} overflow-y-auto rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2`}>
       {messages.length === 0 && (
-        <p className="text-sm text-slate-500 text-center py-8">{emptyText}</p>
+        <p className="text-sm text-slate-500 text-center py-4">{emptyText}</p>
       )}
       {messages.map((m) => {
         const mine = m.senderRole === mineRole;
@@ -128,6 +128,7 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [sendError, setSendError] = useState("");
   const openedAtRef = useRef(Date.now());
   const lastTypingRef = useRef(0);
   const lastSentRef = useRef(0);
@@ -203,6 +204,7 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
       }
     }
     setSending(true);
+    setSendError("");
     try {
       if (!started) {
         const id = currentUser ? userChatId(currentUser.id) : newGuestChatId();
@@ -227,12 +229,12 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
       setDraft("");
     } catch (error) {
       console.error("Live chat send failed:", error);
-      showToast(
+      const msg =
         error?.code === "permission-denied" && !currentUser && !started
           ? L("Please wait a minute before sending another request from this phone number.")
-          : L("Message could not be sent. Check your connection, or use the form below."),
-        "error",
-      );
+          : L("Message could not be sent. Check your connection, or use the form below.");
+      setSendError(msg);
+      showToast(msg, "error");
     } finally {
       setSending(false);
     }
@@ -301,6 +303,9 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
           {L("This chat was closed. Send a message to reopen it.")}
         </p>
       )}
+      {sendError && (
+        <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">{sendError}</p>
+      )}
       <Composer
         value={draft}
         onChange={onDraft}
@@ -320,6 +325,7 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
 export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
   const [chats, setChats] = useState([]);
   const [state, setState] = useState("loading");
+  const [reloadKey, setReloadKey] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
@@ -335,7 +341,7 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
         },
         () => setState("error"),
       ),
-    [],
+    [reloadKey],
   );
 
   useEffect(() => {
@@ -395,6 +401,13 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
             </span>
           )}
         </h3>
+        <button
+          type="button"
+          onClick={() => { setState("loading"); setReloadKey((k) => k + 1); }}
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+        >
+          <i className="fa-solid fa-rotate-right mr-1"></i>{L("Refresh chats")}
+        </button>
       </div>
       {state === "error" ? (
         <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
@@ -403,7 +416,10 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
       ) : state === "loading" ? (
         <p className="text-sm text-slate-500">{L("Loading chats…")}</p>
       ) : chats.length === 0 ? (
-        <p className="text-sm text-slate-500">{L("No live chats yet. New chats will appear here instantly.")}</p>
+        <div className="text-sm text-slate-500 space-y-1">
+          <p>{L("No live chats yet. New chats will appear here instantly.")}</p>
+          <p>{L("Chats start from the live chat box at the top of the Help & Support page. Support tickets from the form below appear in the ticket list, not here.")}</p>
+        </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
           <div className="lg:col-span-2 space-y-2 max-h-96 overflow-y-auto pr-1">

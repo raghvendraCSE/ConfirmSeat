@@ -1074,6 +1074,20 @@ describe("live chat (17 Dec 2026)", () => {
     await assertFails(fake.commit());
   });
 
+  it("unverified-email signed-in user can still start own chat (17 Dec fix)", async () => {
+    const uDb = testEnv.authenticatedContext("passenger3",
+      { sub: "passenger3", email: "p3@example.com", email_verified: false }).firestore();
+    const batch = writeBatch(uDb);
+    batch.set(doc(uDb, "supportChats", "user_passenger3"),
+      thread({ userId: "passenger3", userEmail: "p3@example.com" }));
+    batch.set(doc(uDb, "supportChats", "user_passenger3", "messages", "m1"),
+      msg({ senderId: "passenger3" }));
+    await assertSucceeds(batch.commit());
+    await assertSucceeds(getDoc(doc(uDb, "supportChats", "user_passenger3")));
+    // Still cannot read someone else's thread or list the inbox.
+    await assertFails(getDocs(collection(uDb, "supportChats")));
+  });
+
   it("guest chat needs unguessable id + rate stamp; guest threads cannot be listed", async () => {
     const gDb = testEnv.unauthenticatedContext().firestore();
     const chatId = "guest_0123456789abcdef0123456789abcdef";

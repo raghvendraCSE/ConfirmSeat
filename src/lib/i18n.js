@@ -2084,6 +2084,8 @@ export const HI_TEXT = {
   "Reopen chat": "चैट दोबारा खोलें",
   "Closed": "बंद",
   "You: ": "आप: ",
+  "Refresh chats": "चैट रिफ़्रेश करें",
+  "Chats start from the live chat box at the top of the Help & Support page. Support tickets from the form below appear in the ticket list, not here.": "चैट Help & Support पेज के सबसे ऊपर वाले लाइव चैट बॉक्स से शुरू होती है। नीचे वाले फ़ॉर्म की टिकट यहाँ नहीं, टिकट सूची में दिखती हैं।",
 };
 
 export function translateText(language, text, vars) {
