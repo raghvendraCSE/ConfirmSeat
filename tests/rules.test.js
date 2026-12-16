@@ -790,3 +790,97 @@ describe("vehicle document privacy (16 Dec 2026)", () => {
 });
 
 // CI rerun marker: vehicle document privacy rules.
+
+describe("admin batch 2 (16 Dec 2026)", () => {
+  it("admin can suspend and unsuspend an approved operator; operator cannot", async () => {
+    const adminDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(updateDoc(doc(adminDb, "operatorApplications", "op1"), {
+      status: "SUSPENDED", rejectionReason: "test", reviewedAt: serverTimestamp(), reviewedBy: "admin1",
+    }));
+    const opDb = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertFails(updateDoc(doc(opDb, "operatorApplications", "op1"), {
+      status: "APPROVED", rejectionReason: "", reviewedAt: serverTimestamp(), reviewedBy: "op1",
+    }));
+    await assertSucceeds(updateDoc(doc(adminDb, "operatorApplications", "op1"), {
+      status: "APPROVED", rejectionReason: "", reviewedAt: serverTimestamp(), reviewedBy: "admin1",
+    }));
+  });
+
+  it("suspended operator cannot publish a trip or add a driver", async () => {
+    const adminDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(updateDoc(doc(adminDb, "operatorApplications", "op1"), {
+      status: "SUSPENDED", rejectionReason: "test", reviewedAt: serverTimestamp(), reviewedBy: "admin1",
+    }));
+    const opDb = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertFails(setDoc(doc(opDb, "trips", "TRIP-NEW"), { ...TRIP, id: "TRIP-NEW" }));
+    await assertFails(setDoc(doc(opDb, "driverApplications", "DRV-1"), {
+      operatorId: "op1", name: "Driver", status: "PENDING", identityApproved: false,
+    }));
+  });
+
+  it("admin can hide and restore a suspended operator's trip", async () => {
+    const adminDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(updateDoc(doc(adminDb, "trips", "TRIP1"), {
+      status: "SUSPENDED", suspendedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(doc(adminDb, "trips", "TRIP1"), {
+      status: "SCHEDULED", suspendedAt: null,
+    }));
+    const opDb = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertFails(updateDoc(doc(opDb, "trips", "TRIP1"), {
+      status: "SUSPENDED", suspendedAt: serverTimestamp(),
+    }));
+  });
+
+  it("rejected operator can re-apply but cannot self-approve", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "operatorApplications", "op2"), {
+        uid: "op2", fullName: "Op Two", email: "op2@example.com", phone: "9876543210",
+        operatorProfile: { businessName: "Op Two Travels" },
+        status: "REJECTED", rejectionReason: "documents unclear",
+        createdAt: serverTimestamp(), reviewedAt: serverTimestamp(), reviewedBy: "admin1",
+      });
+    });
+    const opDb = testEnv.authenticatedContext(OPERATOR_PENDING.sub, OPERATOR_PENDING).firestore();
+    await assertFails(updateDoc(doc(opDb, "operatorApplications", "op2"), {
+      status: "APPROVED", rejectionReason: "", reviewedAt: null,
+    }));
+    await assertSucceeds(updateDoc(doc(opDb, "operatorApplications", "op2"), {
+      fullName: "Op Two", email: "op2@example.com", phone: "9876543210",
+      operatorProfile: { businessName: "Op Two Travels" },
+      status: "PENDING", rejectionReason: "", createdAt: serverTimestamp(), reviewedAt: null,
+    }));
+  });
+
+  it("operator cannot approve their own driver; admin can", async () => {
+    const opDb = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertSucceeds(setDoc(doc(opDb, "driverApplications", "DRV-2"), {
+      operatorId: "op1", name: "Driver Two", status: "PENDING", identityApproved: false,
+    }));
+    await assertFails(updateDoc(doc(opDb, "driverApplications", "DRV-2"), {
+      status: "APPROVED", identityApproved: true,
+    }));
+    const adminDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(updateDoc(doc(adminDb, "driverApplications", "DRV-2"), {
+      status: "APPROVED", identityApproved: true,
+    }));
+    // Operator can read back their own approved driver (filtered list).
+    const snap = await getDoc(doc(opDb, "driverApplications", "DRV-2"));
+    assert.equal(snap.data().status, "APPROVED");
+  });
+
+  it("admin can list all SOS incidents; passenger only their own", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "sosIncidents", "SOS-1"), {
+        userId: "passenger1", userName: "P", userPhone: "9876543210", userEmail: "p@example.com",
+        userRole: "PASSENGER", type: "Safety concern", description: "help", tripId: "", location: "",
+        status: "OPEN", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      });
+    });
+    const adminDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    const adminSnap = await getDocs(collection(adminDb, "sosIncidents"));
+    assert.equal(adminSnap.size, 1);
+    const passengerDb = testEnv.authenticatedContext(PASSENGER2.sub, PASSENGER2).firestore();
+    await assertFails(getDocs(collection(passengerDb, "sosIncidents")));
+  });
+});

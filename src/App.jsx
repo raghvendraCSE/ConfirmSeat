@@ -45,8 +45,11 @@ import {
 import {
   doc,
   getDoc,
+  getDocs,
   setDoc,
   collection,
+  query,
+  where,
   onSnapshot,
   updateDoc,
   writeBatch,
@@ -56,6 +59,7 @@ import {
 import {
   getOperatorApplication,
   reviewOperatorApplication,
+  setOperatorSuspension,
   submitOperatorApplication,
   subscribeOperatorApplications,
 } from "./lib/operatorApplications.js";
@@ -897,13 +901,9 @@ function App() {
       getOperatorStaff(currentUser.id).then(setOperatorStaffList).catch(() => {});
     }
   }, [currentView, currentUser?.id]);
-  useEffect(() => {
-    if (!currentUser?.id) return;
-    const unsub = onSnapshot(collection(db, "driverApplications"), (snap) => {
-      setDriverApplications(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
-    }, () => setDriverApplications([]));
-    return unsub;
-  }, [currentUser?.id]);
+  // driverApplications subscription lives below, after admin verification:
+  // an unfiltered collection query is denied by rules for operators
+  // (list requires operatorId == uid), which hid every approval.
   const [openTripPassengers, setOpenTripPassengers] = useState(null);
   const [manifestFilter, setManifestFilter] = useState("BOOKED");
   const [openPastManifestTrips, setOpenPastManifestTrips] = useState([]);
@@ -934,6 +934,12 @@ function App() {
   });
   const [supportFilter, setSupportFilter] = useState("ALL");
   const [sosIncidents, setSosIncidents] = useState([]);
+  // Admin SOS feed: realtime, all incidents. adminSosState keeps loading /
+  // error honest — the dashboard must never show a false "0 open" when the
+  // subscription failed.
+  const [adminSosIncidents, setAdminSosIncidents] = useState([]);
+  const [adminSosState, setAdminSosState] = useState("idle"); // idle|loading|ready|error
+  const adminSosKnownIdsRef = useRef(null);
   // Persistent in-view feedback for the last SOS report submit (11 Dec 2026):
   // the old code only fired a 4-second toast the moment the report was added
   // to local state — before the cloud write finished, and with no failure
@@ -1368,6 +1374,75 @@ function App() {
     );
     return unsubscribe;
   }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
+  // Driver applications: admin sees all; an operator sees only their own
+  // (the where() filter is what the rules require for list). This is the
+  // single source of truth for driver approval.
+  useEffect(() => {
+    if (!currentUser?.id || adminCheckLoading) return undefined;
+    const source = isAdminVerified
+      ? collection(db, "driverApplications")
+      : query(
+          collection(db, "driverApplications"),
+          where("operatorId", "==", currentUser.id),
+        );
+    return onSnapshot(
+      source,
+      (snap) => setDriverApplications(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+      (error) => {
+        console.error("Could not load driver applications:", error);
+        setDriverApplications([]);
+      },
+    );
+  }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
+
+  // Admin SOS realtime feed with new-incident alert (banner + sound).
+  useEffect(() => {
+    if (!currentUser?.id || !isAdminVerified || adminCheckLoading) {
+      setAdminSosState("idle");
+      adminSosKnownIdsRef.current = null;
+      return undefined;
+    }
+    setAdminSosState("loading");
+    return onSnapshot(
+      collection(db, "sosIncidents"),
+      (snap) => {
+        const records = snap.docs
+          .map((d) => ({ ...d.data(), id: d.id }))
+          .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+        const openIds = records.filter((r) => r.status !== "RESOLVED").map((r) => r.id);
+        if (adminSosKnownIdsRef.current === null) {
+          adminSosKnownIdsRef.current = new Set(openIds);
+        } else {
+          const fresh = openIds.filter((id) => !adminSosKnownIdsRef.current.has(id));
+          fresh.forEach((id) => adminSosKnownIdsRef.current.add(id));
+          if (fresh.length > 0) {
+            showToast(L("New SOS alert received. Open the admin dashboard to review it."), "error");
+            try {
+              const Ctx = window.AudioContext || window.webkitAudioContext;
+              if (Ctx) {
+                const ctx = new Ctx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.frequency.value = 880;
+                gain.gain.value = 0.08;
+                osc.connect(gain).connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.6);
+              }
+            } catch { /* sound is best-effort; banner still shows */ }
+          }
+        }
+        setAdminSosIncidents(records);
+        setAdminSosState("ready");
+      },
+      (error) => {
+        console.error("Could not load SOS incidents:", error);
+        setAdminSosState("error");
+      },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
+
   const [authMode, setAuthMode] = useState("login");
   const [authPurpose, setAuthPurpose] = useState("PASSENGER"); // PASSENGER or OPERATOR
   const [authForm, setAuthForm] = useState({
@@ -1613,6 +1688,9 @@ function App() {
               role,
               businessName:
                 operatorApplication?.operatorProfile?.businessName || "",
+              operatorStatus: operatorApplication?.status || "",
+              operatorRejectionReason:
+                operatorApplication?.rejectionReason || "",
             };
 
             setCurrentUser(session);
@@ -1979,20 +2057,33 @@ function App() {
         : operatorApplication?.status === "PENDING"
           ? "OPERATOR_PENDING"
           : "PASSENGER";
-    if (authPurpose === "OPERATOR" && role !== "OPERATOR") {
+    if (
+      authPurpose === "OPERATOR" &&
+      role !== "OPERATOR" &&
+      operatorApplication?.status !== "REJECTED" &&
+      operatorApplication?.status !== "SUSPENDED"
+    ) {
       await signOut(auth);
       setAuthError(
         role === "OPERATOR_PENDING"
           ? L("Your operator access request is pending admin approval.")
-          : operatorApplication?.status === "REJECTED"
-            ? L(
-                "Your operator request was not approved: {0}",
-                operatorApplication.rejectionReason ||
-                  L("Please contact support to apply again."),
-              )
-            : L("This account is not approved for operator access. Use Passenger Login or request operator access."),
+          : L("This account is not approved for operator access. Use Passenger Login or request operator access."),
       );
       return;
+    }
+    // REJECTED operators stay signed in as passengers so they can
+    // re-apply from the banner; SUSPENDED operators likewise see why.
+    if (authPurpose === "OPERATOR" && operatorApplication?.status === "REJECTED") {
+      showToast(
+        L("Your operator request was not approved: {0}", operatorApplication.rejectionReason || L("You can apply again.")),
+        "error",
+      );
+    }
+    if (authPurpose === "OPERATOR" && operatorApplication?.status === "SUSPENDED") {
+      showToast(
+        L("Your operator account is suspended: {0}", operatorApplication.rejectionReason || L("Please contact support.")),
+        "error",
+      );
     }
     if (authPurpose === "PASSENGER" && role !== "PASSENGER" && role !== "ADMIN") {
       await signOut(auth);
@@ -2031,6 +2122,8 @@ function App() {
         firebaseUser.photoURL ||
         "",
       businessName: operatorApplication?.operatorProfile?.businessName || "",
+      operatorStatus: operatorApplication?.status || "",
+      operatorRejectionReason: operatorApplication?.rejectionReason || "",
       role,
     };
     setCurrentUser(session);
@@ -3638,13 +3731,20 @@ const downloadTicketPdf = async () => {
     });
   };
 
-  const handleSosStatusUpdate = (incidentId, status) => {
-    const next = sosIncidents.map((item) =>
-      item.id === incidentId
-        ? { ...item, status, updatedAt: new Date().toISOString() }
-        : item,
+  const handleSosStatusUpdate = async (incidentId, status) => {
+    try {
+      await updateDoc(doc(db, "sosIncidents", incidentId), {
+        status,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("SOS status update failed:", error);
+      showToast(L("Could not update the SOS incident. Please try again."), "error");
+      return;
+    }
+    setAdminSosIncidents((prev) =>
+      prev.map((item) => (item.id === incidentId ? { ...item, status } : item)),
     );
-    setSosIncidents(next);
     setAuditLogs((prev) => [
       {
         id: "LOG-" + Date.now(),
@@ -4325,6 +4425,66 @@ const downloadTicketPdf = async () => {
       type: approved ? "success" : "info",
     });
     setCurrentView("ADMIN_DASH");
+  };
+
+  // Admin suspend / unsuspend an approved operator. Suspending hides
+  // their scheduled trips (status SUSPENDED) and blocks publishing
+  // (rules require APPROVED); unsuspending restores both.
+  const handleOperatorSuspension = async (operator, suspended) => {
+    const operatorId = operator.uid || operator.id;
+    let reason = "";
+    if (suspended) {
+      reason = (window.prompt(L("Reason for suspending this operator (shown to the operator):")) || "").trim();
+      if (!reason) return;
+    }
+    try {
+      await setOperatorSuspension(operatorId, suspended, reason);
+      const tripsSnap = await getDocs(
+        query(collection(db, "trips"), where("operatorId", "==", operatorId)),
+      );
+      const batch = writeBatch(db);
+      let changed = 0;
+      tripsSnap.docs.forEach((tripDoc) => {
+        const status = tripDoc.data().status;
+        if (suspended && status === "SCHEDULED") {
+          batch.update(tripDoc.ref, { status: "SUSPENDED", suspendedAt: serverTimestamp() });
+          changed += 1;
+        } else if (!suspended && status === "SUSPENDED") {
+          batch.update(tripDoc.ref, { status: "SCHEDULED", suspendedAt: null });
+          changed += 1;
+        }
+      });
+      if (changed > 0) await batch.commit();
+      showToast(
+        suspended
+          ? L("Operator suspended. Their scheduled trips are hidden and they cannot publish new trips.")
+          : L("Operator unsuspended. Their trips are visible again."),
+        "success",
+      );
+    } catch (error) {
+      console.error("Operator suspension failed:", error);
+      showToast(L("Could not save the suspension change. Please try again."), "error");
+    }
+  };
+
+  // Rejected operator re-applies from the banner.
+  const handleOperatorReapply = async () => {
+    if (!currentUser?.id) return;
+    try {
+      await submitOperatorApplication(currentUser.id, {
+        fullName: currentUser.fullName,
+        email: currentUser.email,
+        phone: currentUser.phone,
+        operatorProfile: currentUser.businessName
+          ? { businessName: currentUser.businessName }
+          : {},
+      });
+      setCurrentUser((prev) => (prev ? { ...prev, operatorStatus: "PENDING", operatorRejectionReason: "" } : prev));
+      showToast(L("Operator application submitted again. It is pending admin approval."), "success");
+    } catch (error) {
+      console.error("Operator re-apply failed:", error);
+      showToast(L(error?.message || "Could not submit the application again. Please try again."), "error");
+    }
   };
 
   // RC verification for the vehicle form: runs the verifyVehicleRc
@@ -5322,6 +5482,38 @@ const downloadTicketPdf = async () => {
           </div>
         )}
       </header>
+
+      {isAdminVerified && adminSosState === "ready" &&
+        adminSosIncidents.some((i) => i.status !== "RESOLVED") && (
+          <button
+            type="button"
+            onClick={() => { setCurrentRole("ADMIN"); setCurrentView("ADMIN_DASH"); }}
+            className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-rose-700 text-white font-extrabold text-sm px-5 py-3 rounded-full shadow-2xl animate-pulse"
+          >
+            <i className="fa-solid fa-triangle-exclamation mr-2"></i>
+            {L("Open SOS alerts")}: {adminSosIncidents.filter((i) => i.status !== "RESOLVED").length}
+          </button>
+        )}
+      {currentUser?.operatorStatus === "REJECTED" && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 text-center text-sm text-amber-900">
+          <span className="font-bold">{L("Your operator request was not approved.")}</span>{" "}
+          {currentUser.operatorRejectionReason}{" "}
+          <button type="button" onClick={handleOperatorReapply} className="ml-2 bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-1.5 rounded-full">
+            {L("Apply again")}
+          </button>
+        </div>
+      )}
+      {currentUser?.operatorStatus === "SUSPENDED" && (
+        <div className="bg-rose-50 border-b border-rose-200 px-4 py-3 text-center text-sm font-bold text-rose-800">
+          {L("Your operator account is suspended. You cannot publish trips and your scheduled trips are hidden.")}
+          {currentUser.operatorRejectionReason ? ` ${currentUser.operatorRejectionReason}` : ""}
+        </div>
+      )}
+      {currentUser?.operatorStatus === "PENDING" && currentUser?.role === "PASSENGER" && (
+        <div className="bg-sky-50 border-b border-sky-200 px-4 py-3 text-center text-sm font-bold text-sky-800">
+          {L("Your operator access request is pending admin approval.")}
+        </div>
+      )}
 
       {/* TOAST ALERTS */}
       {toastMsg && (
@@ -8825,7 +9017,9 @@ const downloadTicketPdf = async () => {
                 // here. The driver identity-approval flow is still to be
                 // built; until then this list stays empty and the field is
                 // optional so trip publishing is not blocked.
-                const approvedDrivers = [...operatorStaffList.filter((x) => x.identityApproved === true && /driver/i.test(x.role || "")), ...driverApplications.filter((x) => x.operatorId === currentUser?.id && x.status === "APPROVED" && x.identityApproved === true)];
+                // Approval source of truth is driverApplications only —
+                // staff-list fields are operator-writable and never count.
+                const approvedDrivers = driverApplications.filter((x) => x.operatorId === currentUser?.id && x.status === "APPROVED" && x.identityApproved === true);
                 const approvedDriverKey = (d) => String(d.id || d.phone || d.name || "");
                 const selectedApprovedDriver = approvedDrivers.find(
                   (d) => approvedDriverKey(d) === tripForm.driverId,
@@ -9278,7 +9472,7 @@ const downloadTicketPdf = async () => {
                             ))}
                           </select>
                           {approvedDrivers.length === 0 && (
-                            <span className="block mt-1 font-normal text-slate-400">{L("Only identity-approved drivers will appear here. Driver identity approval coming soon.")}</span>
+                            <span className="block mt-1 font-normal text-slate-400">{L("Only identity-approved drivers will appear here. Add a driver from the Vehicles page and wait for admin approval.")}</span>
                           )}
                         </label>
                         <label className="text-xs font-bold text-slate-600">
@@ -11396,7 +11590,7 @@ const downloadTicketPdf = async () => {
                       {d.photo && <img src={d.photo} alt={d.name} className="w-12 h-12 rounded-full object-cover mb-2" />}
                       <div className="font-bold text-sm text-slate-800">{d.name}</div>
                       <div className="text-xs text-slate-500">{d.phone}{d.licenceNo ? " · " + d.licenceNo : ""}</div>
-                      {(() => { const app = driverApplications.find((x) => x.id === d.applicationId); const approved = d.identityApproved || app?.status === "APPROVED"; const rejected = app?.status === "REJECTED"; return (
+                      {(() => { const app = driverApplications.find((x) => x.id === d.applicationId); const approved = app?.status === "APPROVED" && app?.identityApproved === true; const rejected = app?.status === "REJECTED"; return (
                       <span className={`inline-block mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${approved ? "bg-emerald-100 text-emerald-800" : rejected ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>
                         {approved ? L("Identity approved") : rejected ? L("Identity rejected") : L("Identity approval pending")}
                       </span> ); })()}
@@ -11431,7 +11625,11 @@ const downloadTicketPdf = async () => {
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <p className="text-xs text-slate-500">{L("Open SOS incidents")}</p>
                   <p className="text-2xl font-black text-rose-700">
-                    {sosIncidents.filter((i) => i.status !== "RESOLVED").length}
+                    {adminSosState === "ready"
+                      ? adminSosIncidents.filter((i) => i.status !== "RESOLVED").length
+                      : adminSosState === "error"
+                        ? L("Could not load")
+                        : "…"}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -11710,6 +11908,13 @@ const downloadTicketPdf = async () => {
                             </button>
                             <button
                               type="button"
+                              onClick={() => handleOperatorSuspension(r, true)}
+                              className="rounded-full font-bold text-xs px-4 py-2.5 text-white bg-rose-600 hover:bg-rose-700"
+                            >
+                              {L("Suspend operator")}
+                            </button>
+                            <button
+                              type="button"
                               onClick={() =>
                                 handleToggleFreePublish(operatorId, !free)
                               }
@@ -11726,21 +11931,48 @@ const downloadTicketPdf = async () => {
                 })()}
               </div>
 
+              {/* Suspended operators */}
+              {firestoreOperatorRequests.some((r) => r.status === "SUSPENDED") && (
+                <div className="bg-white rounded-2xl border border-rose-200 p-5 shadow-sm">
+                  <h3 className="text-lg font-extrabold text-rose-700">{L("Suspended operators")}</h3>
+                  <p className="text-xs text-slate-500 mt-1 mb-4">
+                    {L("Suspended operators cannot publish trips and their scheduled trips are hidden from passengers.")}
+                  </p>
+                  <div className="space-y-3">
+                    {firestoreOperatorRequests.filter((r) => r.status === "SUSPENDED").map((r) => (
+                      <div key={r.uid || r.id} className="flex flex-wrap items-center justify-between gap-3 border border-rose-100 rounded-xl p-4">
+                        <div>
+                          <div className="font-bold text-sm text-slate-800">{r.operatorProfile?.businessName || r.fullName || r.uid || r.id}</div>
+                          <div className="text-xs text-slate-500">{r.fullName} · {r.email}{r.rejectionReason ? ` · ${r.rejectionReason}` : ""}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleOperatorSuspension(r, false)}
+                          className="rounded-full font-bold text-xs px-4 py-2.5 text-white bg-emerald-600 hover:bg-emerald-700"
+                        >
+                          {L("Unsuspend operator")}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Admin Header */}
               <div className="bg-slate-900 text-white rounded-2xl p-6 shadow-md flex justify-between items-center">
                 <div>
                   <span className="bg-amber-500/20 text-amber-400 font-bold px-2 py-0.5 rounded text-xs uppercase border border-amber-500/30">
-                    {L("Regulatory & Enforcement Console")}
+                    {L("ConfirmSeats Admin Console")}
                   </span>
                   <h2 className="text-2xl font-black mt-1">
-                    {L("UP State Transport Safety Authority")}
+                    {L("ConfirmSeats Admin")}
                   </h2>
                   <p className="text-xs text-slate-400">
-                    {L("Verifying commercial vehicles, permits, and enforcing zero illegal carriageway pickup points.")}
+                    {L("Review operator vehicles and documents before they can publish trips.")}
                   </p>
                 </div>
                 <span className="text-xs bg-slate-800 text-slate-300 px-3 py-1 rounded font-mono">
-                  {L("Admin: RTO_LKO_SEC_4")}
+                  {L("Admin")}
                 </span>
               </div>
 
@@ -11912,27 +12144,38 @@ const downloadTicketPdf = async () => {
                         </div>
                       )}
 
-                      {/* Decision Buttons */}
-                      <div className="pt-2 flex space-x-2">
-                        <button
-                          onClick={() =>
-                            handleAdminVehicleDecision(veh.id, true)
-                          }
-                          disabled={vehicleDecisionBusyId === veh.id}
-                          className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold py-1.5 rounded text-xs"
-                        >
-                          {L("Approve")}
-                        </button>
-                        <button
-                          onClick={() =>
-                            handleAdminVehicleDecision(veh.id, false)
-                          }
-                          disabled={vehicleDecisionBusyId === veh.id}
-                          className="flex-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold py-1.5 rounded text-xs"
-                        >
-                          {L("Reject")}
-                        </button>
-                      </div>
+                      {/* Decision Buttons: pending gets Approve/Reject;
+                          approved only Revoke; rejected shows status. */}
+                      {veh.status === "PENDING" ? (
+                        <div className="pt-2 flex space-x-2">
+                          <button
+                            onClick={() => handleAdminVehicleDecision(veh.id, true)}
+                            disabled={vehicleDecisionBusyId === veh.id}
+                            className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold py-1.5 rounded text-xs"
+                          >
+                            {L("Approve")}
+                          </button>
+                          <button
+                            onClick={() => handleAdminVehicleDecision(veh.id, false)}
+                            disabled={vehicleDecisionBusyId === veh.id}
+                            className="flex-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold py-1.5 rounded text-xs"
+                          >
+                            {L("Reject")}
+                          </button>
+                        </div>
+                      ) : veh.status === "APPROVED" ? (
+                        <div className="pt-2">
+                          <button
+                            onClick={() => handleAdminVehicleDecision(veh.id, false)}
+                            disabled={vehicleDecisionBusyId === veh.id}
+                            className="w-full bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-50 font-bold py-1.5 rounded text-xs"
+                          >
+                            {L("Revoke approval")}
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="pt-2 text-xs font-bold text-rose-700">{L("Rejected — operator must submit the vehicle again.")}</p>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -12003,17 +12246,28 @@ const downloadTicketPdf = async () => {
                     </p>
                   </div>
                   <span className="rounded-full bg-rose-50 text-rose-700 px-3 py-1 text-xs font-extrabold">
-                    {sosIncidents.filter((i) => i.status !== "RESOLVED").length}{" "}
-                    {L("open")}
+                    {adminSosState === "ready"
+                      ? `${adminSosIncidents.filter((i) => i.status !== "RESOLVED").length} ${L("open")}`
+                      : adminSosState === "error"
+                        ? L("Could not load SOS incidents")
+                        : L("Loading SOS incidents…")}
                   </span>
                 </div>
-                {sosIncidents.length === 0 ? (
+                {adminSosState === "error" ? (
+                  <p className="rounded-xl bg-rose-50 p-6 text-center text-sm font-bold text-rose-700">
+                    {L("SOS incidents could not be loaded. Check your connection and refresh — do not assume there are none.")}
+                  </p>
+                ) : adminSosState !== "ready" ? (
+                  <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">
+                    {L("Loading SOS incidents…")}
+                  </p>
+                ) : adminSosIncidents.length === 0 ? (
                   <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">
                     {L("No SOS reports yet.")}
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {sosIncidents.map((item) => (
+                    {adminSosIncidents.map((item) => (
                       <article
                         key={item.id}
                         className="border border-rose-100 rounded-xl p-4 space-y-2"

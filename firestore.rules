@@ -272,6 +272,11 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/utrClaims/$(b.operatorId + '_' + b.utr)))
         )
         && trip.status in ['SCHEDULED', 'IN_PROGRESS']
+        // Suspended operators: existing trips are hidden (status
+        // SUSPENDED) and no new booking may be created for them.
+        && (b.operatorId == ''
+          || !exists(/databases/$(database)/documents/operatorApplications/$(b.operatorId))
+          || get(/databases/$(database)/documents/operatorApplications/$(b.operatorId)).data.status != 'SUSPENDED')
         && trip.get('operatorId', '') == b.operatorId
         && trip.get('vehicleId', '') == b.vehicleId
         // Per-trip fee (16 Dec 2026): no activation gate on booking —
@@ -674,13 +679,34 @@ service cloud.firestore {
         && request.resource.data.uid == uid
         && request.resource.data.status == 'PENDING'
         && request.resource.data.operatorProfile is map;
+      // Admin transitions: PENDING -> APPROVED/REJECTED,
+      // APPROVED -> SUSPENDED, SUSPENDED -> APPROVED (unsuspend).
       allow update: if isAdmin()
-        && resource.data.status == 'PENDING'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'rejectionReason', 'reviewedAt', 'reviewedBy'
         ])
-        && request.resource.data.status in ['APPROVED', 'REJECTED']
+        && ((resource.data.status == 'PENDING'
+              && request.resource.data.status in ['APPROVED', 'REJECTED'])
+            || (resource.data.status == 'APPROVED'
+              && request.resource.data.status == 'SUSPENDED')
+            || (resource.data.status == 'SUSPENDED'
+              && request.resource.data.status == 'APPROVED'))
         && request.resource.data.reviewedBy == request.auth.uid;
+      // Re-apply: a REJECTED applicant may reset their own application
+      // to PENDING. They cannot approve/suspend themselves or stamp a
+      // reviewer.
+      allow update: if isOwner(uid)
+        && request.auth.token.email_verified == true
+        && resource.data.status == 'REJECTED'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'fullName', 'email', 'phone', 'operatorProfile',
+          'status', 'rejectionReason', 'createdAt', 'reviewedAt'
+        ])
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.rejectionReason == ''
+        && request.resource.data.reviewedAt == null
+        && request.resource.data.uid == uid
+        && request.resource.data.operatorProfile is map;
       allow delete: if false;
     }
 
@@ -737,6 +763,17 @@ service cloud.firestore {
         && (!('dropPoint' in request.resource.data)
           || (request.resource.data.dropPoint is string
             && request.resource.data.dropPoint.size() <= 120));
+      // Admin suspend/unsuspend of an operator's trips: SCHEDULED ->
+      // SUSPENDED hides the trip from passenger search/booking;
+      // SUSPENDED -> SCHEDULED restores it. Nothing else may change.
+      allow update: if isAdmin()
+        && ((resource.data.status == 'SCHEDULED'
+              && request.resource.data.status == 'SUSPENDED')
+            || (resource.data.status == 'SUSPENDED'
+              && request.resource.data.status == 'SCHEDULED'))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'suspendedAt'
+        ]);
       allow update: if verifiedUser()
         && resource.data.operatorId == request.auth.uid
         && (
@@ -1131,7 +1168,7 @@ service cloud.firestore {
     // admin approves/rejects after checking licence photos.
     match /driverApplications/{applicationId} {
       allow get, list: if isAdmin() || (signedIn() && resource.data.operatorId == request.auth.uid);
-      allow create: if signedIn()
+      allow create: if isApprovedOperator()
         && request.resource.data.operatorId == request.auth.uid
         && request.resource.data.status == 'PENDING'
         && request.resource.data.identityApproved == false;

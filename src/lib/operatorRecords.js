@@ -33,9 +33,20 @@ export async function getOperatorStaff(uid) {
 export async function getOperatorExpenses(uid) {
   return (await load(uid)).expenses;
 }
+// Driver approval lives ONLY in driverApplications (admin-written).
+// Strip any approval-shaped fields from staff entries so an operator can
+// never self-approve a driver by writing their own staff list.
+export function sanitizeStaffEntry(entry) {
+  const clean = { ...(entry || {}) };
+  delete clean.identityApproved;
+  delete clean.approved;
+  delete clean.status;
+  return clean;
+}
+
 export async function addOperatorStaff(uid, entry) {
   const { staff } = await load(uid);
-  const next = [...staff, entry];
+  const next = [...staff.map(sanitizeStaffEntry), sanitizeStaffEntry(entry)];
   await setDoc(doc(db, "userSettings", uid), { operatorStaff: next }, { merge: true });
   return next;
 }
