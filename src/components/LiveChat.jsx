@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  CHAT_MAX_IMAGE_BYTES,
   CHAT_MAX_TEXT,
+  QUICK_REPLIES,
+  isAdminOnline,
+  rateChat,
+  setAdminPresence,
+  subscribeAdminPresence,
+  uploadChatImage,
   SUPPORT_CATEGORIES,
   SUPPORT_PRIORITIES,
   chatThreadExists,
@@ -46,6 +53,49 @@ function isTyping(ts) {
   return Boolean(date && Date.now() - date.getTime() < 6000);
 }
 
+// New-message sound: short WebAudio beep, only after the user has
+// interacted with the page (browser autoplay rule), with a mute
+// toggle remembered on the device.
+const SOUND_KEY = "confirmseat_chat_sound";
+let audioCtx = null;
+function playChatSound() {
+  try {
+    if (localStorage.getItem(SOUND_KEY) === "off") return;
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.35);
+  } catch { /* sound is best-effort */ }
+}
+
+function SoundToggle({ L }) {
+  const [off, setOff] = useState(() => {
+    try { return localStorage.getItem(SOUND_KEY) === "off"; } catch { return false; }
+  });
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        const next = !off;
+        setOff(next);
+        try { localStorage.setItem(SOUND_KEY, next ? "off" : "on"); } catch { /* ignore */ }
+        if (!next) playChatSound();
+      }}
+      className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+      aria-label={L(off ? "Turn chat sound on" : "Turn chat sound off")}
+      title={L(off ? "Turn chat sound on" : "Turn chat sound off")}
+    >
+      <i className={`fa-solid ${off ? "fa-volume-xmark" : "fa-volume-high"}`}></i>
+    </button>
+  );
+}
+
 export function chatStatusLabel(status, L) {
   if (status === "CLOSED") return L("Closed");
   if (status === "IN_PROGRESS") return L("In progress");
@@ -68,6 +118,7 @@ function StatusChip({ status, L }) {
 
 function MessageList({ messages, mineRole, language, L, emptyText }) {
   const endRef = useRef(null);
+  const [zoom, setZoom] = useState(null);
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length]);
@@ -92,7 +143,12 @@ function MessageList({ messages, mineRole, language, L, emptyText }) {
                   {m.senderRole === "ADMIN" ? L("ConfirmSeats Support") : L("Passenger")}
                 </p>
               )}
-              <p className="whitespace-pre-wrap break-words">{m.text}</p>
+              {m.imageUrl && (
+                <button type="button" onClick={() => setZoom(m.imageUrl)} className="block mb-1">
+                  <img src={m.imageUrl} alt={L("Photo")} className="rounded-lg max-h-48 w-auto object-cover" loading="lazy" />
+                </button>
+              )}
+              {m.text ? <p className="whitespace-pre-wrap break-words">{m.text}</p> : null}
               <p className={`text-[10px] mt-1 text-right ${mine ? "text-teal-100" : "text-slate-400"}`}>
                 {timeLabel(m.createdAt, language)}
               </p>
@@ -101,11 +157,22 @@ function MessageList({ messages, mineRole, language, L, emptyText }) {
         );
       })}
       <div ref={endRef} />
+      {zoom && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setZoom(null)}
+          role="button"
+          aria-label={L("Close")}
+        >
+          <img src={zoom} alt={L("Photo")} className="max-h-[90vh] max-w-full rounded-xl" />
+        </div>
+      )}
     </div>
   );
 }
 
-function Composer({ value, onChange, onSend, sending, L, placeholder }) {
+function Composer({ value, onChange, onSend, sending, L, placeholder, onPhoto, photoDisabled }) {
+  const fileRef = useRef(null);
   return (
     <form
       onSubmit={(e) => {
@@ -114,6 +181,31 @@ function Composer({ value, onChange, onSend, sending, L, placeholder }) {
       }}
       className="flex items-end gap-2"
     >
+      {onPhoto && (
+        <>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) onPhoto(file);
+            }}
+          />
+          <button
+            type="button"
+            disabled={sending || photoDisabled}
+            onClick={() => fileRef.current?.click()}
+            className="rounded-xl border border-slate-300 text-slate-600 font-extrabold px-3.5 py-3 text-sm disabled:opacity-50 shrink-0"
+            aria-label={L("Send a photo")}
+            title={L(photoDisabled ? "Send a message first, then you can send a photo." : "Send a photo")}
+          >
+            <i className="fa-solid fa-camera"></i>
+          </button>
+        </>
+      )}
       <textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -154,6 +246,11 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
   const [category, setCategory] = useState("Booking problem");
   const [priority, setPriority] = useState("Normal");
   const [honeypot, setHoneypot] = useState("");
+  const [presence, setPresence] = useState(null);
+  const [rating, setRating] = useState(0);
+  const [ratingComment, setRatingComment] = useState("");
+  const [ratingSaved, setRatingSaved] = useState(false);
+  const prevMsgCountRef = useRef(null);
   const openedAtRef = useRef(Date.now());
   const lastTypingRef = useRef(0);
   const lastSentRef = useRef(0);
@@ -194,6 +291,55 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
   useEffect(() => {
     if (chatId && thread?.unreadForUser > 0) markChatRead(chatId, "USER");
   }, [chatId, thread?.unreadForUser]);
+
+  useEffect(() => subscribeAdminPresence(setPresence, () => setPresence(null)), []);
+
+  // Sound when a new admin reply arrives (not on first load).
+  useEffect(() => {
+    const count = messages.length;
+    if (prevMsgCountRef.current !== null && count > prevMsgCountRef.current) {
+      if (messages[count - 1]?.senderRole === "ADMIN") playChatSound();
+    }
+    prevMsgCountRef.current = count;
+  }, [messages]);
+
+  useEffect(() => {
+    if (thread?.rating) { setRating(thread.rating); setRatingSaved(true); }
+  }, [thread?.rating]);
+
+  const sendPhoto = async (file) => {
+    if (!chatId || !started || sending) return;
+    if (!String(file.type || "").startsWith("image/") || file.size > CHAT_MAX_IMAGE_BYTES) {
+      showToast(L("Please choose an image up to 5 MB."), "error");
+      return;
+    }
+    setSending(true);
+    setSendError("");
+    try {
+      const imageUrl = await uploadChatImage(chatId, file);
+      await sendChatMessage({ chatId, senderId: identity.userId, senderRole: "USER", text: draft.trim(), imageUrl });
+      setDraft("");
+      lastSentRef.current = Date.now();
+    } catch (error) {
+      console.error("Chat photo failed:", error);
+      const msg = L("Photo could not be sent. Check your connection and try again.");
+      setSendError(msg);
+      showToast(msg, "error");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const submitRating = async () => {
+    if (!chatId || !rating) return;
+    try {
+      await rateChat(chatId, rating, ratingComment);
+      setRatingSaved(true);
+      showToast(L("Thank you for your feedback!"), "success");
+    } catch {
+      showToast(L("Could not save this right now. Please try again."), "error");
+    }
+  };
 
   useEffect(() => {
     if (thread?.category) setCategory(thread.category);
@@ -293,12 +439,23 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
           <i className="fa-solid fa-comments text-brand-teal mr-2"></i>
           {L("Live chat with support")}
         </h2>
-        {thread?.unreadForUser > 0 && (
-          <span className="text-xs font-extrabold rounded-full bg-rose-600 text-white px-2.5 py-1">
-            {thread.unreadForUser} {L("new")}
-          </span>
-        )}
+        <span className="flex items-center gap-2">
+          {thread?.unreadForUser > 0 && (
+            <span className="text-xs font-extrabold rounded-full bg-rose-600 text-white px-2.5 py-1">
+              {thread.unreadForUser} {L("new")}
+            </span>
+          )}
+          <SoundToggle L={L} />
+        </span>
       </div>
+      <p className="text-xs font-bold flex items-center gap-1.5">
+        <span className={`inline-block w-2.5 h-2.5 rounded-full ${isAdminOnline(presence) ? "bg-emerald-500" : "bg-slate-300"}`}></span>
+        <span className={isAdminOnline(presence) ? "text-emerald-700" : "text-slate-500"}>
+          {isAdminOnline(presence)
+            ? L("Support is online — replies usually come within a few minutes.")
+            : L("Support is offline right now — leave your message and we will reply here.")}
+        </span>
+      </p>
       <p className="text-sm text-slate-500">
         {L("Chat with the ConfirmSeats team here. Replies appear instantly on this screen. If nobody is online, leave your message and we will reply here.")}
       </p>
@@ -393,6 +550,49 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
       {sendError && (
         <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">{sendError}</p>
       )}
+      {thread?.status === "CLOSED" && (
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+          <p className="text-sm font-bold text-slate-700">
+            {ratingSaved ? L("Thank you for your feedback!") : L("How was our support?")}
+          </p>
+          <div className="flex items-center gap-1">
+            {[1, 2, 3, 4, 5].map((star) => (
+              <button
+                key={star}
+                type="button"
+                disabled={ratingSaved}
+                onClick={() => setRating(star)}
+                className={`text-2xl leading-none ${star <= rating ? "text-amber-500" : "text-slate-300"}`}
+                aria-label={`${star}`}
+              >
+                <i className="fa-solid fa-star"></i>
+              </button>
+            ))}
+          </div>
+          {!ratingSaved && (
+            <>
+              <input
+                value={ratingComment}
+                onChange={(e) => setRatingComment(e.target.value)}
+                maxLength={300}
+                placeholder={L("Anything else? (optional)")}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+              />
+              <button
+                type="button"
+                disabled={!rating}
+                onClick={submitRating}
+                className="rounded-xl bg-brand-teal text-white font-extrabold px-4 py-2.5 text-sm disabled:opacity-50"
+              >
+                {L("Submit feedback")}
+              </button>
+            </>
+          )}
+          {ratingSaved && thread?.ratingComment ? (
+            <p className="text-sm text-slate-600">{thread.ratingComment}</p>
+          ) : null}
+        </div>
+      )}
       <Composer
         value={draft}
         onChange={onDraft}
@@ -400,6 +600,8 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
         sending={sending}
         L={L}
         placeholder={L("Type your message…")}
+        onPhoto={sendPhoto}
+        photoDisabled={!started}
       />
       <p className="text-xs text-slate-500">
         {L("Do not include passwords, OTPs, full Aadhaar numbers or payment card details.")}
@@ -419,7 +621,20 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
   const [sending, setSending] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [online, setOnline] = useState(true);
+  const prevUnreadRef = useRef(null);
   const lastTypingRef = useRef(0);
+
+  // Presence heartbeat while the inbox is open; toggle to go offline.
+  useEffect(() => {
+    if (!currentUser?.id) return undefined;
+    setAdminPresence(currentUser.id, online).catch(() => {});
+    if (!online) return undefined;
+    const timer = setInterval(() => {
+      setAdminPresence(currentUser.id, true).catch(() => {});
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [currentUser?.id, online]);
 
   useEffect(
     () =>
@@ -439,6 +654,12 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
       showToast(L("Chat could not be loaded. Check your connection and refresh."), "error"),
     );
   }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const total = chats.reduce((sum, c) => sum + (Number(c.unreadForAdmin) || 0), 0);
+    if (prevUnreadRef.current !== null && total > prevUnreadRef.current) playChatSound();
+    prevUnreadRef.current = total;
+  }, [chats]);
 
   const visibleChats = chats.filter(
     (c) =>
@@ -474,6 +695,25 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
     }
   };
 
+  const sendPhoto = async (file) => {
+    if (!selectedId || sending) return;
+    if (!String(file.type || "").startsWith("image/") || file.size > CHAT_MAX_IMAGE_BYTES) {
+      showToast(L("Please choose an image up to 5 MB."), "error");
+      return;
+    }
+    setSending(true);
+    try {
+      const imageUrl = await uploadChatImage(selectedId, file);
+      await sendChatMessage({ chatId: selectedId, senderId: currentUser.id, senderRole: "ADMIN", text: draft.trim(), imageUrl });
+      setDraft("");
+    } catch (error) {
+      console.error("Admin chat photo failed:", error);
+      showToast(L("Photo could not be sent. Check your connection and try again."), "error");
+    } finally {
+      setSending(false);
+    }
+  };
+
   const toggleStatus = async () => {
     if (!selected) return;
     try {
@@ -495,6 +735,17 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
             </span>
           )}
         </h3>
+        <span className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setOnline((v) => !v)}
+            className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${online ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-slate-300 text-slate-600"}`}
+            title={L(online ? "You appear online to passengers. Tap to go offline." : "You appear offline to passengers. Tap to go online.")}
+          >
+            <span className={`inline-block w-2 h-2 rounded-full mr-1.5 ${online ? "bg-emerald-500" : "bg-slate-300"}`}></span>
+            {L(online ? "Online" : "Offline")}
+          </button>
+          <SoundToggle L={L} />
         <button
           type="button"
           onClick={() => { setState("loading"); setReloadKey((k) => k + 1); }}
@@ -502,6 +753,7 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
         >
           <i className="fa-solid fa-rotate-right mr-1"></i>{L("Refresh chats")}
         </button>
+        </span>
       </div>
       <div className="flex flex-wrap gap-2">
         <select
@@ -575,6 +827,11 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
                     {L("{0} priority", L(chat.priority || "Normal"))}
                   </span>
                   <StatusChip status={chat.status} L={L} />
+                  {chat.rating ? (
+                    <span className="text-[11px] font-bold rounded-full bg-amber-50 text-amber-700 px-2 py-0.5">
+                      <i className="fa-solid fa-star mr-0.5"></i>{chat.rating}/5
+                    </span>
+                  ) : null}
                 </span>
                 <span className="block text-sm text-slate-600 truncate mt-1">
                   {chat.lastSender === "ADMIN" ? L("You: ") : ""}
@@ -604,6 +861,12 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
                         {L("{0} priority", L(selected.priority || "Normal"))}
                       </span>
                       <StatusChip status={selected.status} L={L} />
+                      {selected.rating ? (
+                        <span className="text-[11px] font-bold rounded-full bg-amber-50 text-amber-700 px-2 py-0.5">
+                          <i className="fa-solid fa-star mr-0.5"></i>{selected.rating}/5
+                          {selected.ratingComment ? ` · ${selected.ratingComment}` : ""}
+                        </span>
+                      ) : null}
                     </span>
                   </p>
                   <button
@@ -624,6 +887,19 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
                 {isTyping(selected.typingUserAt) && (
                   <p className="text-xs text-slate-500 italic">{L("Passenger is typing…")}</p>
                 )}
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_REPLIES.map((qr) => (
+                    <button
+                      key={qr.en}
+                      type="button"
+                      onClick={() => setDraft(language === "HI" ? qr.hi : qr.en)}
+                      className="rounded-full border border-teal-200 bg-teal-50 text-teal-800 px-2.5 py-1 text-[11px] font-bold hover:bg-teal-100 text-left"
+                      title={L("Tap to insert, then press Send")}
+                    >
+                      {language === "HI" ? qr.hi : qr.en}
+                    </button>
+                  ))}
+                </div>
                 <Composer
                   value={draft}
                   onChange={(value) => {
@@ -637,6 +913,7 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
                   sending={sending}
                   L={L}
                   placeholder={L("Reply to the passenger…")}
+                  onPhoto={sendPhoto}
                 />
               </>
             )}

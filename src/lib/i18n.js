@@ -987,7 +987,6 @@ export const HI_TEXT = {
   "Choose seats (": "सीटें चुनें (",
   "Choose today or a future departure date.": "आज या भविष्य की प्रस्थान तारीख चुनें।",
   "Class": "श्रेणी",
-  "Close": "बंद करें",
   "Close scanner": "स्कैनर बंद करें",
   "Close settings": "सेटिंग बंद करें",
   "Cloud migration failed. Check Firestore rules and your connection; local backups are preserved.": "क्लाउड माइग्रेशन विफल रहा। फ़ायरस्टोर नियम और अपना कनेक्शन जाँचें; स्थानीय बैकअप सुरक्षित हैं।",
@@ -2097,6 +2096,25 @@ export const HI_TEXT = {
   "These are old tickets from before live chat. New help requests come through the chat above.": "ये लाइव चैट से पहले की पुरानी टिकट हैं। नई सहायता माँग ऊपर वाली चैट से आती है।",
   "Open old support tickets": "खुली पुरानी सहायता टिकट",
   "Chats start from the Help & Support page. Old support tickets are in the legacy section below.": "चैट Help & Support पेज से शुरू होती है। पुरानी सहायता टिकट नीचे पुराने वाले हिस्से में हैं।",
+  // Live chat enhancements (17 Dec 2026): photo, presence, quick
+  // replies, sound, satisfaction rating.
+  "Photo": "फ़ोटो",
+  "Send a photo": "फ़ोटो भेजें",
+  "Send a message first, then you can send a photo.": "पहले संदेश भेजें, फिर फ़ोटो भेज सकते हैं।",
+  "Please choose an image up to 5 MB.": "कृपया 5 MB तक की तस्वीर चुनें।",
+  "Photo could not be sent. Check your connection and try again.": "फ़ोटो नहीं भेजी जा सकी। अपना कनेक्शन जाँचकर फिर कोशिश करें।",
+  "Support is online — replies usually come within a few minutes.": "सहायता टीम ऑनलाइन है — जवाब आमतौर पर कुछ मिनटों में आ जाता है।",
+  "Support is offline right now — leave your message and we will reply here.": "सहायता टीम अभी ऑफ़लाइन है — अपना संदेश छोड़ दें, हम यहीं जवाब देंगे।",
+  "Offline": "ऑफ़लाइन",
+  "You appear online to passengers. Tap to go offline.": "आप यात्रियों को ऑनलाइन दिख रहे हैं। ऑफ़लाइन होने के लिए दबाएँ।",
+  "You appear offline to passengers. Tap to go online.": "आप यात्रियों को ऑफ़लाइन दिख रहे हैं। ऑनलाइन होने के लिए दबाएँ।",
+  "Tap to insert, then press Send": "डालने के लिए दबाएँ, फिर भेजें दबाएँ",
+  "Turn chat sound on": "चैट की आवाज़ चालू करें",
+  "Turn chat sound off": "चैट की आवाज़ बंद करें",
+  "How was our support?": "हमारी सहायता कैसी रही?",
+  "Anything else? (optional)": "कुछ और? (वैकल्पिक)",
+  "Submit feedback": "राय भेजें",
+  "Thank you for your feedback!": "आपकी राय के लिए धन्यवाद!",
 };
 
 export function translateText(language, text, vars) {

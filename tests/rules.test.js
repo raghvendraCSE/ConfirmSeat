@@ -1160,4 +1160,52 @@ it("unified support: category/priority required and validated on create", async 
     await assertSucceeds(getDoc(doc(gDb, "supportChats", chatId)));
     await assertFails(getDocs(collection(gDb, "supportChats")));
   });
+  it("chat enhancements: photo message, presence, rating", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "supportChats", "user_passenger1"),
+        thread({ status: "CLOSED" }));
+    });
+    const pDb = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    const aDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    const gDb = testEnv.unauthenticatedContext().firestore();
+    // Photo-only message with a Firebase Storage URL is accepted.
+    const photo = writeBatch(pDb);
+    photo.set(doc(pDb, "supportChats", "user_passenger1", "messages", "mp"),
+      msg({ text: "", imageUrl: "https://firebasestorage.googleapis.com/v0/b/x/o/y?alt=media" }));
+    photo.update(doc(pDb, "supportChats", "user_passenger1"), {
+      status: "OPEN", lastMessage: "Photo", lastMessageAt: serverTimestamp(),
+      lastSender: "USER", unreadForAdmin: 1, unreadForUser: 0,
+      updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(photo.commit());
+    // Non-storage image URL is refused.
+    const badPhoto = writeBatch(pDb);
+    badPhoto.set(doc(pDb, "supportChats", "user_passenger1", "messages", "mb"),
+      msg({ text: "", imageUrl: "https://evil.example/x.png" }));
+    badPhoto.update(doc(pDb, "supportChats", "user_passenger1"), {
+      lastMessage: "Photo", lastMessageAt: serverTimestamp(),
+      lastSender: "USER", updatedAt: serverTimestamp(),
+    });
+    await assertFails(badPhoto.commit());
+    // Presence: guest can read, only admin can write.
+    await assertSucceeds(getDoc(doc(gDb, "supportPresence", "admin")));
+    await assertFails(setDoc(doc(pDb, "supportPresence", "admin"),
+      { online: true, lastSeenAt: serverTimestamp(), updatedBy: "passenger1" }));
+    await assertSucceeds(setDoc(doc(aDb, "supportPresence", "admin"),
+      { online: true, lastSeenAt: serverTimestamp(), updatedBy: "admin1" }));
+    // Rating: owner rates own closed thread; bad rating refused.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "supportChats", "user_passenger1"),
+        thread({ status: "CLOSED" }));
+    });
+    const { updateDoc } = await import("firebase/firestore");
+    await assertSucceeds(updateDoc(doc(pDb, "supportChats", "user_passenger1"), {
+      rating: 5, ratingComment: "great", ratingAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(pDb, "supportChats", "user_passenger1"), {
+      rating: 9, ratingAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+  });
+
 });
