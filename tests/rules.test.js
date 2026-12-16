@@ -922,3 +922,101 @@ describe("admin batch 3 — permanent audit log (17 Dec 2026)", () => {
     await assertFails(deleteDoc(doc(adminDb, "adminAuditLog", "LOG-5")));
   });
 });
+
+describe("admin batch 4 — trip/booking control, passenger block, guest spam guard (17 Dec 2026)", () => {
+  const adminDb = () => testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+  const guestTicket = (overrides = {}) => ({
+    userId: "guest",
+    userName: "Guest One",
+    userEmail: "",
+    userPhone: "9876543210",
+    userRole: "PASSENGER",
+    category: "Booking problem",
+    priority: "Normal",
+    subject: "Help needed",
+    description: "My booking is not showing.",
+    bookingId: "",
+    status: "OPEN",
+    adminReply: "",
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ...overrides,
+  });
+
+  it("admin can hide, restore and cancel a trip; operator cannot hide", async () => {
+    const db = adminDb();
+    await assertSucceeds(updateDoc(doc(db, "trips", "TRIP1"), {
+      status: "SUSPENDED", suspendedAt: serverTimestamp(),
+      adminHidden: true, adminHiddenReason: "check", adminHiddenBy: "admin1",
+    }));
+    await assertSucceeds(updateDoc(doc(db, "trips", "TRIP1"), {
+      status: "SCHEDULED", adminHidden: false, adminHiddenReason: "",
+    }));
+    await assertSucceeds(updateDoc(doc(db, "trips", "TRIP1"), {
+      status: "CANCELLED", cancelledAt: serverTimestamp(),
+      cancelReason: "fraud", cancelledByAdmin: "admin1",
+    }));
+    const opDb = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertFails(updateDoc(doc(opDb, "trips", "TRIP2"), {
+      status: "SUSPENDED", suspendedAt: serverTimestamp(), adminHidden: true,
+    }));
+  });
+
+  it("admin can cancel a booking and release its seat claims in one batch", async () => {
+    const db = adminDb();
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "seatMaps", "TRIP1"), seatMapFor("CS-SEED"));
+    });
+    const batch = writeBatch(db);
+    batch.update(doc(db, "bookings", "CS-SEED"), {
+      status: "CANCELLED", refundAmount: 20, cancelledAt: serverTimestamp(),
+      cancelReason: "admin check", cancelledByAdmin: "admin1", updatedAt: serverTimestamp(),
+    });
+    const { deleteField } = await import("firebase/firestore");
+    batch.update(doc(db, "seatMaps", "TRIP1"), {
+      "claims.1_0": deleteField(), lastBookingId: "CS-SEED", updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(batch.commit());
+  });
+
+  it("blocked passenger cannot book; only admin writes the block", async () => {
+    const db = adminDb();
+    await assertSucceeds(setDoc(doc(db, "blockedUsers", "passenger1"), {
+      uid: "passenger1", blocked: true, reason: "abuse",
+      passengerName: "Test", passengerPhone: "9876543210",
+      updatedBy: "admin1", updatedAt: serverTimestamp(),
+    }));
+    const pDb = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    await assertFails(createBookingTx(pDb, validBooking()));
+    // Passenger can read own block record, cannot lift it.
+    await assertSucceeds(getDoc(doc(pDb, "blockedUsers", "passenger1")));
+    await assertFails(updateDoc(doc(pDb, "blockedUsers", "passenger1"), { blocked: false }));
+    // Unblock restores booking.
+    await assertSucceeds(setDoc(doc(db, "blockedUsers", "passenger1"), {
+      uid: "passenger1", blocked: false, reason: "",
+      passengerName: "Test", passengerPhone: "9876543210",
+      updatedBy: "admin1", updatedAt: serverTimestamp(),
+    }, { merge: true }));
+    await assertSucceeds(createBookingTx(pDb, validBooking()));
+  });
+
+  it("guest ticket needs the rate-limit stamp and respects 60s spacing", async () => {
+    const guestDb = testEnv.unauthenticatedContext().firestore();
+    // No stamp -> refused.
+    await assertFails(setDoc(doc(guestDb, "supportTickets", "CS-HELP-1"), guestTicket()));
+    // Ticket + stamp in one batch -> accepted.
+    const batch = writeBatch(guestDb);
+    batch.set(doc(guestDb, "supportTickets", "CS-HELP-2"), guestTicket());
+    batch.set(doc(guestDb, "guestTicketLimits", "9876543210"), {
+      lastTicketAt: serverTimestamp(), ticketId: "CS-HELP-2",
+    }, { merge: true });
+    await assertSucceeds(batch.commit());
+    // Immediate second ticket from same phone -> refused.
+    const batch2 = writeBatch(guestDb);
+    batch2.set(doc(guestDb, "supportTickets", "CS-HELP-3"), guestTicket());
+    batch2.set(doc(guestDb, "guestTicketLimits", "9876543210"), {
+      lastTicketAt: serverTimestamp(), ticketId: "CS-HELP-3",
+    }, { merge: true });
+    await assertFails(batch2.commit());
+  });
+});

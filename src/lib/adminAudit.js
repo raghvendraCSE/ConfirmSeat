@@ -29,6 +29,12 @@ export const ADMIN_AUDIT_ACTIONS = [
   "FREE_PUBLISHING_ON",
   "FREE_PUBLISHING_OFF",
   "TRIAL_RESET",
+  "TRIP_HIDDEN",
+  "TRIP_RESTORED",
+  "TRIP_CANCELLED_BY_ADMIN",
+  "BOOKING_CANCELLED_BY_ADMIN",
+  "PASSENGER_BLOCKED",
+  "PASSENGER_UNBLOCKED",
 ];
 
 // Fire-and-forget from the caller's point of view: the admin action itself

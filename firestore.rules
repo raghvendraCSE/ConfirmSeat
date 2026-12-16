@@ -272,6 +272,9 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/utrClaims/$(b.operatorId + '_' + b.utr)))
         )
         && trip.status in ['SCHEDULED', 'IN_PROGRESS']
+        // Admin-blocked passengers cannot create bookings (batch 4).
+        && (!exists(/databases/$(database)/documents/blockedUsers/$(request.auth.uid))
+          || get(/databases/$(database)/documents/blockedUsers/$(request.auth.uid)).data.get('blocked', false) != true)
         // Suspended operators: existing trips are hidden (status
         // SUSPENDED) and no new booking may be created for them.
         && (b.operatorId == ''
@@ -374,6 +377,15 @@ service cloud.firestore {
             && delta.removedKeys().size() == expected
             && claimsBefore()[firstKey] == after.lastBookingId
             && claimsBefore()[lastKey] == after.lastBookingId
+          ) || (
+            // Admin release (batch 4): cancelling a booking/trip frees
+            // its claims in the same batch. Removal only, and the named
+            // booking must end CANCELLED in this write.
+            isAdmin()
+            && exists(bookingPath)
+            && bk.status == 'CANCELLED'
+            && delta.affectedKeys() == delta.removedKeys()
+            && delta.removedKeys().size() > 0
           )
         );
     }
@@ -763,17 +775,31 @@ service cloud.firestore {
         && (!('dropPoint' in request.resource.data)
           || (request.resource.data.dropPoint is string
             && request.resource.data.dropPoint.size() <= 120));
-      // Admin suspend/unsuspend of an operator's trips: SCHEDULED ->
-      // SUSPENDED hides the trip from passenger search/booking;
-      // SUSPENDED -> SCHEDULED restores it. Nothing else may change.
+      // Admin trip control (batch 4): hide (SCHEDULED -> SUSPENDED with
+      // adminHidden markers), restore an admin-hidden trip, or cancel a
+      // SCHEDULED/IN_PROGRESS trip with a reason. Operator-suspension
+      // hide/restore (status + suspendedAt only) keeps working.
       allow update: if isAdmin()
         && ((resource.data.status == 'SCHEDULED'
               && request.resource.data.status == 'SUSPENDED')
             || (resource.data.status == 'SUSPENDED'
-              && request.resource.data.status == 'SCHEDULED'))
+              && request.resource.data.status == 'SCHEDULED')
+            || (resource.data.status in ['SCHEDULED', 'IN_PROGRESS']
+              && request.resource.data.status == 'CANCELLED'))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'suspendedAt'
-        ]);
+          'status', 'suspendedAt', 'adminHidden', 'adminHiddenReason',
+          'adminHiddenBy', 'cancelledAt', 'cancelReason', 'cancelledByAdmin'
+        ])
+        && (!('adminHidden' in request.resource.data)
+          || request.resource.data.adminHidden is bool)
+        && (!('adminHiddenReason' in request.resource.data)
+          || (request.resource.data.adminHiddenReason is string
+            && request.resource.data.adminHiddenReason.size() <= 300))
+        && (!('cancelReason' in request.resource.data)
+          || (request.resource.data.cancelReason is string
+            && request.resource.data.cancelReason.size() <= 300))
+        && (request.resource.data.status != 'CANCELLED'
+          || request.resource.data.cancelledAt is timestamp);
       allow update: if verifiedUser()
         && resource.data.operatorId == request.auth.uid
         && (
@@ -1201,7 +1227,12 @@ service cloud.firestore {
             && request.resource.data.userName is string
             && request.resource.data.userName.size() < 100
             && request.resource.data.userPhone is string
-            && request.resource.data.userPhone.size() < 20))
+            && request.resource.data.userPhone.matches('[0-9]{10,15}')
+            // Spam guard (batch 4): the per-phone rate-limit stamp must
+            // be written in the SAME batch (see guestTicketLimits).
+            && existsAfter(/databases/$(database)/documents/guestTicketLimits/$(request.resource.data.userPhone))
+            && getAfter(/databases/$(database)/documents/guestTicketLimits/$(request.resource.data.userPhone)).data.lastTicketAt == request.time
+            && getAfter(/databases/$(database)/documents/guestTicketLimits/$(request.resource.data.userPhone)).data.ticketId == ticketId))
         && request.resource.data.keys().hasOnly([
           'userId', 'userName', 'userEmail', 'userPhone', 'userRole',
           'category', 'priority', 'subject', 'description', 'bookingId',
@@ -1448,7 +1479,10 @@ service cloud.firestore {
           'VEHICLE_APPROVED', 'VEHICLE_REJECTED', 'VEHICLE_REVOKED',
           'DRIVER_APPROVED', 'DRIVER_REJECTED',
           'SOS_STATUS_UPDATED', 'SUPPORT_TICKET_UPDATED',
-          'FREE_PUBLISHING_ON', 'FREE_PUBLISHING_OFF', 'TRIAL_RESET'
+          'FREE_PUBLISHING_ON', 'FREE_PUBLISHING_OFF', 'TRIAL_RESET',
+          'TRIP_HIDDEN', 'TRIP_RESTORED', 'TRIP_CANCELLED_BY_ADMIN',
+          'BOOKING_CANCELLED_BY_ADMIN',
+          'PASSENGER_BLOCKED', 'PASSENGER_UNBLOCKED'
         ]
         && request.resource.data.targetType is string
         && request.resource.data.targetType.size() < 50
@@ -1459,6 +1493,42 @@ service cloud.firestore {
         && request.resource.data.message.size() <= 500
         && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // Passenger block (batch 4): admin writes, the blocked passenger may
+    // read their own record (honest in-app message), nobody else.
+    match /blockedUsers/{uid} {
+      allow get: if isAdmin() || isOwner(uid);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'uid', 'blocked', 'reason', 'passengerName', 'passengerPhone',
+          'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.uid == uid
+        && request.resource.data.blocked is bool
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 300
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Guest ticket rate limit (batch 4): one stamp doc per phone number.
+    // A guest write must stamp server time and be >=60s after the last
+    // guest ticket from that phone. No reads for guests (the doc id is a
+    // phone number); admins may inspect.
+    match /guestTicketLimits/{phone} {
+      allow get, list: if isAdmin();
+      allow create: if request.resource.data.keys().hasOnly(['lastTicketAt', 'ticketId'])
+        && request.resource.data.lastTicketAt == request.time
+        && request.resource.data.ticketId is string
+        && phone.matches('[0-9]{10,15}');
+      allow update: if request.resource.data.keys().hasOnly(['lastTicketAt', 'ticketId'])
+        && request.resource.data.lastTicketAt == request.time
+        && request.resource.data.ticketId is string
+        && resource.data.lastTicketAt < request.time - duration.value(60, 's');
+      allow delete: if false;
     }
 
     // All other collections remain closed until a specific schema and workflow are defined.
