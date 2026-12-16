@@ -1636,7 +1636,6 @@ export const HI_TEXT = {
   "SOS emergency help": "एसओएस आपातकालीन मदद",
   "SOS incident status updated.": "एसओएस घटना स्थिति अपडेट की गई।",
   "SOS reports are saved securely and shown here for admin review. In a real emergency, call 112 first.": "एसओएस रिपोर्ट सुरक्षित रूप से सहेजी जाती हैं और एडमिन समीक्षा के लिए यहाँ दिखाई जाती हैं। वास्तविक आपात स्थिति में पहले 112 पर कॉल करें।",
-  "SOS reports are saved to the cloud and the admin can review them from any device. There is no automatic alert yet — reports wait in the admin SOS list until reviewed.": "एसओएस रिपोर्ट क्लाउड में सहेजी जाती हैं और एडमिन किसी भी डिवाइस से उनकी समीक्षा कर सकता है। अभी कोई स्वचालित अलर्ट नहीं है — रिपोर्ट समीक्षा होने तक एडमिन की एसओएस सूची में रहती हैं।",
   "SUV / MUV (6 seats)": "एसयूवी / एमयूवी (6 सीटें)",
   "SUV / MUV (7 seats)": "एसयूवी / एमयूवी (7 सीटें)",
   "Safety Policy": "सुरक्षा नीति",
