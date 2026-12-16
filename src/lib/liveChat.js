@@ -124,6 +124,18 @@ export async function sendChatMessage({ chatId, senderId, senderRole, text }) {
   await batch.commit();
 }
 
+// One-shot existence check. Rules deny reading a thread that does not
+// exist yet (resource is null), so a realtime listener attached before
+// the first message errors out and never recovers — callers must check
+// existence first and only subscribe once the thread is real.
+export async function chatThreadExists(chatId) {
+  try {
+    return (await getDoc(doc(db, "supportChats", chatId))).exists();
+  } catch {
+    return false;
+  }
+}
+
 export function subscribeChatThread(chatId, onData, onError) {
   return onSnapshot(
     doc(db, "supportChats", chatId),

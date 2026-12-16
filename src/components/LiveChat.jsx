@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   CHAT_MAX_TEXT,
+  chatThreadExists,
   markChatRead,
   newGuestChatId,
   sendChatMessage,
@@ -133,17 +134,36 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
 
   const chatId = currentUser ? userChatId(currentUser.id) : guest?.chatId || null;
   const started = Boolean(thread) || messages.length > 0;
+  // Only subscribe once the thread document exists: rules deny reading
+  // a not-yet-created thread, and a listener that errors is dead for
+  // good — that left first-time logged-in users sending into a chat
+  // that never showed their messages until a refresh.
+  const [activeChatId, setActiveChatId] = useState(null);
 
   useEffect(() => {
+    let cancelled = false;
+    setActiveChatId(null);
+    setThread(null);
+    setMessages([]);
     if (!chatId) return undefined;
+    chatThreadExists(chatId).then((exists) => {
+      if (!cancelled && exists) setActiveChatId(chatId);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [chatId]);
+
+  useEffect(() => {
+    if (!activeChatId) return undefined;
     setLoadError(false);
-    const offThread = subscribeChatThread(chatId, setThread, () => setLoadError(true));
-    const offMsgs = subscribeChatMessages(chatId, setMessages, () => setLoadError(true));
+    const offThread = subscribeChatThread(activeChatId, setThread, () => setLoadError(true));
+    const offMsgs = subscribeChatMessages(activeChatId, setMessages, () => setLoadError(true));
     return () => {
       offThread();
       offMsgs();
     };
-  }, [chatId]);
+  }, [activeChatId]);
 
   useEffect(() => {
     if (chatId && thread?.unreadForUser > 0) markChatRead(chatId, "USER");
@@ -187,6 +207,7 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
       if (!started) {
         const id = currentUser ? userChatId(currentUser.id) : newGuestChatId();
         await startChatWithMessage({ chatId: id, identity, text });
+        setActiveChatId(id);
         if (!currentUser) {
           const saved = { chatId: id, name: identity.userName, phone: identity.userPhone };
           try {
