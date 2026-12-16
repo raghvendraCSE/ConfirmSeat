@@ -1,5 +1,14 @@
 import React from 'react';
 
+const ROUTE_LINKS = [
+  { label: 'Lucknow to Ghazipur', href: '/lucknow-to-ghazipur-bus-booking' },
+  { label: 'Ghazipur to Lucknow', href: '/ghazipur-to-lucknow-bus-booking' },
+  { label: 'Lucknow to Ayodhya', href: '/lucknow-to-ayodhya-bus-booking' },
+  { label: 'Lucknow to Varanasi', href: '/lucknow-to-varanasi-bus-booking' },
+  { label: 'Lucknow to Gorakhpur', href: '/lucknow-to-gorakhpur-bus-booking' },
+  { label: 'All routes', href: '/purvanchal-expressway-bus-booking' },
+];
+
 const LEGAL_LINKS = [
   { label: 'Terms of Use', doc: 'terms-use' },
   { label: 'Terms of Service', doc: 'terms-service' },
@@ -41,6 +50,15 @@ export default function AppFooter({ onNavigate, onLegal, L = (s) => s }) {
             </span>
           </div>
         </div>
+
+        {/* Route pages: real links so search engines can crawl them */}
+        <nav aria-label={L("Popular routes")} className="flex flex-wrap justify-center md:justify-start gap-x-2.5 sm:gap-x-3 gap-y-0.5 sm:gap-y-1 md:col-span-2">
+          {ROUTE_LINKS.map((link) => (
+            <a key={link.href} href={link.href} className="font-semibold hover:text-[#008CFF]">
+              {L(link.label)}
+            </a>
+          ))}
+        </nav>
 
         {/* Right side: legal links + copyright */}
         <div className="flex flex-col items-center md:items-end gap-1 sm:gap-2">
