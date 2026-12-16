@@ -22,7 +22,9 @@ const STORAGE_RULES = readFileSync(
   new URL("../storage.rules", import.meta.url),
   "utf8",
 );
-const PROJECT_ID = "confirmseat-rules-test";
+// Distinct from tests/rules.test.js: node --test runs files in
+// parallel and that suite clears its Firestore between tests.
+const PROJECT_ID = "confirmseat-storage-rules-test";
 const GUEST_CHAT = "guest_0123456789abcdef0123456789abcdef";
 
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
