@@ -1025,6 +1025,7 @@ describe("live chat (17 Dec 2026)", () => {
   const thread = (overrides = {}) => ({
     userId: "passenger1", userName: "Test", userPhone: "9876543210",
     userEmail: "passenger@example.com", userRole: "PASSENGER",
+    category: "Booking problem", priority: "Normal",
     status: "OPEN", lastMessage: "hello", lastMessageAt: serverTimestamp(),
     lastSender: "USER", unreadForAdmin: 1, unreadForUser: 0,
     createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
@@ -1086,6 +1087,54 @@ describe("live chat (17 Dec 2026)", () => {
     await assertSucceeds(getDoc(doc(uDb, "supportChats", "user_passenger3")));
     // Still cannot read someone else's thread or list the inbox.
     await assertFails(getDocs(collection(uDb, "supportChats")));
+  });
+
+it("unified support: category/priority required and validated on create", async () => {
+    const pDb = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    const noCat = writeBatch(pDb);
+    const t = thread(); delete t.category;
+    noCat.set(doc(pDb, "supportChats", "user_passenger1"), t);
+    noCat.set(doc(pDb, "supportChats", "user_passenger1", "messages", "m1"), msg());
+    await assertFails(noCat.commit());
+    const badCat = writeBatch(pDb);
+    badCat.set(doc(pDb, "supportChats", "user_passenger1"),
+      thread({ category: "Hacked", priority: "Whenever" }));
+    badCat.set(doc(pDb, "supportChats", "user_passenger1", "messages", "m1"), msg());
+    await assertFails(badCat.commit());
+    const good = writeBatch(pDb);
+    good.set(doc(pDb, "supportChats", "user_passenger1"),
+      thread({ category: "Refund request", priority: "Urgent" }));
+    good.set(doc(pDb, "supportChats", "user_passenger1", "messages", "m1"), msg());
+    await assertSucceeds(good.commit());
+  });
+
+  it("admin reply moves status to IN_PROGRESS; unverified user can send follow-up", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "supportChats", "user_passenger3"),
+        thread({ userId: "passenger3", userEmail: "p3@example.com" }));
+    });
+    const aDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    const reply = writeBatch(aDb);
+    reply.set(doc(aDb, "supportChats", "user_passenger3", "messages", "m2"),
+      msg({ senderId: "admin1", senderRole: "ADMIN", text: "checking" }));
+    reply.update(doc(aDb, "supportChats", "user_passenger3"), {
+      status: "IN_PROGRESS", lastMessage: "checking",
+      lastMessageAt: serverTimestamp(), lastSender: "ADMIN",
+      unreadForUser: 1, unreadForAdmin: 0, updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(reply.commit());
+    const uDb = testEnv.authenticatedContext("passenger3",
+      { sub: "passenger3", email: "p3@example.com", email_verified: false }).firestore();
+    const follow = writeBatch(uDb);
+    follow.set(doc(uDb, "supportChats", "user_passenger3", "messages", "m3"),
+      msg({ senderId: "passenger3", text: "any update" }));
+    follow.update(doc(uDb, "supportChats", "user_passenger3"), {
+      status: "OPEN", category: "Payment problem", priority: "High",
+      lastMessage: "any update", lastMessageAt: serverTimestamp(),
+      lastSender: "USER", unreadForAdmin: 1, unreadForUser: 0,
+      updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(follow.commit());
   });
 
   it("guest chat needs unguessable id + rate stamp; guest threads cannot be listed", async () => {

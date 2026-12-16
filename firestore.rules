@@ -1522,10 +1522,13 @@ service cloud.firestore {
     // be enumerated, but a guest's name/phone are self-declared (no
     // OTP) and anyone holding the id can read that one thread. New
     // guest chats reuse the per-phone 60s rate-limit stamp.
+    // Unified support: category/priority on thread, status OPEN /
+    // IN_PROGRESS (admin replied) / CLOSED replaces ticket statuses.
     match /supportChats/{chatId} {
       function chatFields() {
         return request.resource.data.keys().hasOnly([
           'userId', 'userName', 'userPhone', 'userEmail', 'userRole',
+          'category', 'priority',
           'status', 'lastMessage', 'lastMessageAt', 'lastSender',
           'unreadForAdmin', 'unreadForUser', 'typingUserAt',
           'typingAdminAt', 'createdAt', 'updatedAt'
@@ -1540,7 +1543,19 @@ service cloud.firestore {
           && request.resource.data.userEmail is string
           && request.resource.data.userEmail.size() <= 120
           && request.resource.data.userRole in ['PASSENGER', 'OPERATOR']
-          && request.resource.data.status in ['OPEN', 'CLOSED']
+          // Unified support: category/priority on the thread. Optional
+          // in validChatSummary so pre-unification threads (without
+          // them) can still be updated; create requires them below.
+          && (!('category' in request.resource.data)
+              || request.resource.data.category in [
+                'Booking problem', 'Payment problem', 'Refund request',
+                'Login / account', 'Operator verification',
+                'Vehicle or trip publishing', 'Trip / passenger issue',
+                'Other'
+              ])
+          && (!('priority' in request.resource.data)
+              || request.resource.data.priority in ['Normal', 'High', 'Urgent'])
+          && request.resource.data.status in ['OPEN', 'IN_PROGRESS', 'CLOSED']
           && request.resource.data.lastMessage is string
           && request.resource.data.lastMessage.size() <= 200
           && request.resource.data.lastSender in ['USER', 'ADMIN']
@@ -1557,6 +1572,8 @@ service cloud.firestore {
       allow list: if isAdmin()
         || (signedIn() && resource.data.userId == request.auth.uid);
       allow create: if validChatSummary()
+        && 'category' in request.resource.data
+        && 'priority' in request.resource.data
         && request.resource.data.status == 'OPEN'
         && request.resource.data.lastSender == 'USER'
         && request.resource.data.lastMessageAt == request.time
@@ -1582,15 +1599,17 @@ service cloud.firestore {
               && (request.resource.data.lastSender == resource.data.lastSender
                 || request.resource.data.lastSender != 'ADMIN')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'status', 'lastMessage', 'lastMessageAt', 'lastSender',
-                'unreadForAdmin', 'unreadForUser', 'typingUserAt', 'updatedAt'
+                'status', 'category', 'priority', 'lastMessage',
+                'lastMessageAt', 'lastSender', 'unreadForAdmin',
+                'unreadForUser', 'typingUserAt', 'updatedAt'
               ]))
-          || (verifiedUser() && resource.data.userId == request.auth.uid
+          || (signedIn() && resource.data.userId == request.auth.uid
               && (request.resource.data.lastSender == resource.data.lastSender
                 || request.resource.data.lastSender != 'ADMIN')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'status', 'lastMessage', 'lastMessageAt', 'lastSender',
-                'unreadForAdmin', 'unreadForUser', 'typingUserAt', 'updatedAt'
+                'status', 'category', 'priority', 'lastMessage',
+                'lastMessageAt', 'lastSender', 'unreadForAdmin',
+                'unreadForUser', 'typingUserAt', 'updatedAt'
               ])));
       allow delete: if false;
 

@@ -41,7 +41,6 @@ import {
   adminCancelTrip,
   adminSetTripHidden,
   setPassengerBlocked,
-  submitGuestSupportTicket,
 } from "./lib/adminControl.js";
 import { getOperatorStaff, getOperatorExpenses, addOperatorStaff, addOperatorExpense } from "./lib/operatorRecords.js";
 import { uploadOperatorDoc } from "./lib/storageUpload.js";
@@ -76,7 +75,6 @@ import {
   DEMO_DATE,
   INITIAL_VEHICLES,
   INITIAL_TRIPS,
-  ADMIN_EMAIL,
   OP_VEHICLE_TYPES,
   OP_DL_TYPES,
   OP_DOC_LABELS,
@@ -964,20 +962,7 @@ function App() {
   const ownRemoteLockRef = useRef(null);
   const razorpayPaymentIdRef = useRef(null);
   const [supportTickets, setSupportTickets] = useState([]);
-  const [supportForm, setSupportForm] = useState({
-    guestName: "",
-    guestPhone: "",
-    category: "Booking problem",
-    priority: "Normal",
-    subject: "",
-    description: "",
-    bookingId: "",
-  });
   const [supportFilter, setSupportFilter] = useState("ALL");
-  // Guest-ticket spam guard: honeypot field (humans never see/fill it)
-  // + when the support form was opened (bots submit instantly).
-  const [supportHoneypot, setSupportHoneypot] = useState("");
-  const supportFormOpenedAtRef = useRef(Date.now());
   // Admin batch 4: trip/booking/passenger search + block records.
   const [adminTripSearch, setAdminTripSearch] = useState("");
   const [adminBookingSearch, setAdminBookingSearch] = useState("");
@@ -1529,7 +1514,6 @@ function App() {
     );
   }, [currentUser?.id]);
   useEffect(() => {
-    if (currentView === "SUPPORT") supportFormOpenedAtRef.current = Date.now();
   }, [currentView]);
   // Admin: all passenger-block records.
   useEffect(() => {
@@ -3689,110 +3673,6 @@ const downloadTicketPdf = async () => {
         : L("Booking cancelled. ₹{0} operator advance refund processed under pilot policy.", refundAmt),
       "info",
     );
-  };
-
-  // Support Center: tickets live in Firestore (see the cloud write-through effect).
-  const handleSupportSubmit = async (event) => {
-    event.preventDefault();
-    // Spam guard (guests): honeypot filled or submitted faster than a
-    // human can type = bot. Signed-in users are already accountable.
-    if (!currentUser && supportHoneypot) {
-      showToast(L("Could not submit. Please try again."), "error");
-      return;
-    }
-    if (!currentUser && Date.now() - supportFormOpenedAtRef.current < 3000) {
-      showToast(L("Please wait a few seconds and try again."), "error");
-      return;
-    }
-    if (!currentUser) {
-      // Device-side limit: at most 3 guest tickets per hour from here.
-      try {
-        const key = "confirmseat_guest_tickets";
-        const recent = JSON.parse(localStorage.getItem(key) || "[]")
-          .filter((at) => Date.now() - at < 3600000);
-        if (recent.length >= 3) {
-          showToast(
-            L("Too many requests from this device. Please wait and try again later, or log in."),
-            "error",
-          );
-          return;
-        }
-      } catch { /* storage unavailable: server rate limit still applies */ }
-    }
-    // Anyone can get help without login (15 Dec 2026): guests give
-    // only name + phone; Firestore rules allow size-limited guest
-    // ticket creation (userId "guest").
-    if (!currentUser && (!supportForm.guestName.trim() || supportForm.guestPhone.replace(/\D/g, "").length < 10)) {
-      showToast(L("Please enter your name and a valid phone number."), "error");
-      return;
-    }
-    const subject = supportForm.subject.trim();
-    const description = supportForm.description.trim();
-    if (!subject || !description) {
-      showToast(L("Enter a subject and describe the problem."), "error");
-      return;
-    }
-    const ticket = {
-      id: "CS-HELP-" + Date.now().toString().slice(-8),
-      userId: currentUser?.id || "guest",
-      userName:
-        currentUser?.fullName || currentUser?.businessName || supportForm.guestName.trim() || L("ConfirmSeats user"),
-      userEmail: currentUser?.email || "",
-      userPhone:
-        currentUser?.phone ||
-        supportForm.guestPhone.replace(/\D/g, "").slice(-10),
-      userRole:
-        currentUser?.role === "OPERATOR"
-          ? "OPERATOR"
-          : currentUser?.email?.toLowerCase() === ADMIN_EMAIL
-            ? "ADMIN"
-            : "PASSENGER",
-      category: supportForm.category,
-      priority: supportForm.priority,
-      subject,
-      description,
-      bookingId: supportForm.bookingId.trim(),
-      status: "OPEN",
-      adminReply: "",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    if (!currentUser) {
-      // Guest: ticket + per-phone rate-limit stamp in one batch. The
-      // rules refuse a second guest ticket from the same phone within
-      // 60 seconds — say so honestly instead of a false success.
-      try {
-        await submitGuestSupportTicket(ticket);
-      } catch (error) {
-        console.error("Guest support ticket failed:", error);
-        showToast(
-          error?.code === "permission-denied"
-            ? L("Please wait a minute before sending another request from this phone number.")
-            : L("Could not submit. Please check your connection and try again."),
-          "error",
-        );
-        return;
-      }
-      try {
-        const key = "confirmseat_guest_tickets";
-        const recent = JSON.parse(localStorage.getItem(key) || "[]")
-          .filter((at) => Date.now() - at < 3600000);
-        localStorage.setItem(key, JSON.stringify([...recent, Date.now()]));
-      } catch { /* ignore */ }
-    }
-    const next = [ticket, ...supportTickets];
-    setSupportTickets(next);
-    supportFormOpenedAtRef.current = Date.now();
-    setSupportForm({
-      guestName: "",
-      guestPhone: "",
-      category: "Booking problem",
-      priority: "Normal",
-      subject: "",
-      description: "",
-      bookingId: "",
-    });
-    showToast(L("Support request submitted: {0}", ticket.id), "success");
   };
 
   // Admin batch 4 handlers. Each awaits the Firestore write and only
@@ -8084,236 +7964,12 @@ const downloadTicketPdf = async () => {
                 </div>
               </div>
               <p className="text-sm text-slate-300 mt-3">
-                {L("Tell us what went wrong. The admin can review your request and reply here.")}
+                {L("Tell us what went wrong in the chat below. The admin will review and reply here.")}
               </p>
             </div>
             <SupportLiveChat currentUser={currentUser} language={language} L={L} showToast={showToast} />
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-              <form
-                onSubmit={handleSupportSubmit}
-                className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-sm"
-              >
-                <h2 className="font-extrabold text-brand-navy text-lg">
-                  {L("Create a support request")}
-                </h2>
-                {!currentUser && (
-                  <>
-                    <div>
-                      <label className="block text-sm font-bold text-slate-700 mb-1">
-                        {L("Your name")}
-                      </label>
-                      <input
-                        value={supportForm.guestName}
-                        onChange={(e) => setSupportForm((p) => ({ ...p, guestName: e.target.value }))}
-                        maxLength={80}
-                        required
-                        placeholder={L("Full name")}
-                        className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-bold text-slate-700 mb-1">
-                        {L("Phone number")}
-                      </label>
-                      <input
-                        value={supportForm.guestPhone}
-                        onChange={(e) => setSupportForm((p) => ({ ...p, guestPhone: e.target.value }))}
-                        maxLength={15}
-                        required
-                        inputMode="tel"
-                        placeholder={L("10-digit mobile number")}
-                        className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
-                      />
-                    </div>
-                  </>
-                )}
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-1">
-                    {L("Problem type")}
-                  </label>
-                  <select
-                    value={supportForm.category}
-                    onChange={(e) =>
-                      setSupportForm((p) => ({
-                        ...p,
-                        category: e.target.value,
-                      }))
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
-                  >
-                    <option value="Booking problem">{L("Booking problem")}</option>
-                    <option value="Payment problem">{L("Payment problem")}</option>
-                    <option value="Login / account">{L("Login / account")}</option>
-                    <option value="Operator verification">{L("Operator verification")}</option>
-                    <option value="Vehicle or trip publishing">{L("Vehicle or trip publishing")}</option>
-                    <option value="Trip / passenger issue">{L("Trip / passenger issue")}</option>
-                    <option value="Refund request">{L("Refund request")}</option>
-                    <option value="Other">{L("Other")}</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-1">
-                    {L("Priority")}
-                  </label>
-                  <select
-                    value={supportForm.priority}
-                    onChange={(e) =>
-                      setSupportForm((p) => ({
-                        ...p,
-                        priority: e.target.value,
-                      }))
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
-                  >
-                    <option value="Normal">{L("Normal")}</option>
-                    <option value="High">{L("High")}</option>
-                    <option value="Urgent">{L("Urgent")}</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-1">
-                    {L("Subject")}
-                  </label>
-                  <input
-                    value={supportForm.subject}
-                    onChange={(e) =>
-                      setSupportForm((p) => ({ ...p, subject: e.target.value }))
-                    }
-                    maxLength={120}
-                    required
-                    placeholder={L("Briefly describe the issue")}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-1">
-                    {L("Booking / Trip ID (optional)")}
-                  </label>
-                  <input
-                    value={supportForm.bookingId}
-                    onChange={(e) =>
-                      setSupportForm((p) => ({
-                        ...p,
-                        bookingId: e.target.value,
-                      }))
-                    }
-                    maxLength={80}
-                    placeholder={L("e.g. CS-BKG-1234")}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-1">
-                    {L("Describe the problem")}
-                  </label>
-                  <textarea
-                    value={supportForm.description}
-                    onChange={(e) =>
-                      setSupportForm((p) => ({
-                        ...p,
-                        description: e.target.value,
-                      }))
-                    }
-                    required
-                    minLength={10}
-                    maxLength={2000}
-                    rows={5}
-                    placeholder={L("Include what happened and what you expected.")}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm resize-y"
-                  />
-                </div>
-                {/* Honeypot: hidden from humans, bots fill every field. */}
-                <input
-                  type="text"
-                  name="website"
-                  value={supportHoneypot}
-                  onChange={(e) => setSupportHoneypot(e.target.value)}
-                  tabIndex={-1}
-                  autoComplete="off"
-                  aria-hidden="true"
-                  className="hidden"
-                />
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-extrabold py-3"
-                >
-                  <i className="fa-solid fa-paper-plane mr-2"></i>{L("Submit request")}
-                </button>
-                <p className="text-xs text-slate-500">
-                  {L("Do not include passwords, OTPs, full Aadhaar numbers or payment card details.")}
-                </p>
-              </form>
-              <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="font-extrabold text-brand-navy text-lg">
-                    {L("My support requests")}
-                  </h2>
-                  <span className="text-xs text-slate-500">
-                    {
-                      supportTickets.filter((t) => t.userId === (currentUser?.id || "guest"))
-                        .length
-                    }{" "}
-                    {L("total")}
-                  </span>
-                </div>
-                {supportTickets.filter((t) => t.userId === (currentUser?.id || "guest"))
-                  .length === 0 ? (
-                  <div className="text-center py-10 text-slate-500">
-                    <i className="fa-regular fa-message text-3xl mb-3"></i>
-                    <p className="font-bold">{L("No support requests yet")}</p>
-                    <p className="text-sm mt-1">
-                      {L("Your submitted requests and admin replies will appear here.")}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {supportTickets
-                      .filter((t) => t.userId === (currentUser?.id || "guest"))
-                      .map((t) => (
-                        <article
-                          key={t.id}
-                          className="border border-slate-200 rounded-xl p-4 space-y-2"
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <p className="font-extrabold text-slate-800">
-                                {t.subject}
-                              </p>
-                              <p className="text-xs text-slate-500">
-                                {t.id} ·{" "}
-                                {new Date(t.createdAt).toLocaleString(language === "HI" ? "hi-IN" : "en-IN")}
-                              </p>
-                            </div>
-                            <span
-                              className={`text-xs font-extrabold rounded-full px-2.5 py-1 ${t.status === "RESOLVED" ? "bg-emerald-100 text-emerald-800" : t.status === "IN_PROGRESS" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800"}`}
-                            >
-                              {t.status.replace("_", " ")}
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-600">
-                            {L(t.category)} · {L("{0} priority", L(t.priority))}
-                          </p>
-                          <p className="text-sm text-slate-700 whitespace-pre-wrap">
-                            {t.description}
-                          </p>
-                          {t.adminReply && (
-                            <div className="bg-teal-50 border border-teal-100 rounded-lg p-3">
-                              <p className="text-xs font-extrabold text-teal-800 mb-1">
-                                {L("Admin response")}
-                              </p>
-                              <p className="text-sm text-teal-900 whitespace-pre-wrap">
-                                {t.adminReply}
-                              </p>
-                            </div>
-                          )}
-                        </article>
-                      ))}
-                  </div>
-                )}
-              </div>
-            </div>
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
-              {L("Support tickets are saved securely in the cloud — the admin team can review them from any device.")}
+              {L("Your chat is saved securely in the cloud — the admin team can review and reply from any device.")}
             </div>
           </section>
         )}
@@ -11832,7 +11488,7 @@ const downloadTicketPdf = async () => {
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
-                  <p className="text-xs text-slate-500">{L("Open support tickets")}</p>
+                  <p className="text-xs text-slate-500">{L("Open old support tickets")}</p>
                   <p className="text-2xl font-black text-teal-700">
                     {
                       supportTickets.filter((t) => t?.status !== "RESOLVED")
@@ -12751,16 +12407,16 @@ const downloadTicketPdf = async () => {
 
               <AdminLiveChatInbox currentUser={currentUser} language={language} L={L} showToast={showToast} />
 
-              {/* Support Ticket Management */}
+              {/* Legacy support tickets: read/reply only, no new tickets are created (unified chat above). */}
               <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h3 className="text-lg font-extrabold text-brand-navy">
                       <i className="fa-solid fa-headset text-brand-teal mr-2"></i>
-                      {L("Passenger & Operator Support")}
+                      {L("Old support tickets (legacy)")}
                     </h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      {L("Review requests, update their status and send a response to the user.")}
+                      {L("Old tickets only — new help requests arrive in the live chat inbox above. You can still reply to and close these.")}
                     </p>
                   </div>
                   <select
@@ -12783,7 +12439,7 @@ const downloadTicketPdf = async () => {
                       {L("No support requests in this view")}
                     </p>
                     <p className="text-xs mt-1">
-                      {L("New passenger and operator requests will appear here.")}
+                      {L("No old tickets here. New requests appear in the live chat inbox above.")}
                     </p>
                   </div>
                 ) : (
@@ -12906,7 +12562,7 @@ const downloadTicketPdf = async () => {
                   </div>
                 )}
                 <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-                  {L("Tickets are saved to the cloud and sync between phones and browsers. The admin reviews and replies from the support dashboard.")}
+                  {L("These are old tickets from before live chat. New help requests come through the chat above.")}
                 </p>
               </div>
 
