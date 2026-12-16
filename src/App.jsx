@@ -36,6 +36,13 @@ import {
   submitTripRating,
   subscribeTripRatings,
 } from "./lib/cloudData.js";
+import {
+  adminCancelBooking,
+  adminCancelTrip,
+  adminSetTripHidden,
+  setPassengerBlocked,
+  submitGuestSupportTicket,
+} from "./lib/adminControl.js";
 import { getOperatorStaff, getOperatorExpenses, addOperatorStaff, addOperatorExpense } from "./lib/operatorRecords.js";
 import { uploadOperatorDoc } from "./lib/storageUpload.js";
 import {
@@ -966,6 +973,17 @@ function App() {
     bookingId: "",
   });
   const [supportFilter, setSupportFilter] = useState("ALL");
+  // Guest-ticket spam guard: honeypot field (humans never see/fill it)
+  // + when the support form was opened (bots submit instantly).
+  const [supportHoneypot, setSupportHoneypot] = useState("");
+  const supportFormOpenedAtRef = useRef(Date.now());
+  // Admin batch 4: trip/booking/passenger search + block records.
+  const [adminTripSearch, setAdminTripSearch] = useState("");
+  const [adminBookingSearch, setAdminBookingSearch] = useState("");
+  const [adminPassengerSearch, setAdminPassengerSearch] = useState("");
+  const [blockedUsersMap, setBlockedUsersMap] = useState({});
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [myBlock, setMyBlock] = useState(null);
   // Admin reply drafts, keyed by ticket id, kept separate from the saved
   // adminReply: typing or pressing Cancel can never erase the reply the
   // user already received. Only a status button saves the draft.
@@ -1200,7 +1218,7 @@ function App() {
         ];
         cloudReadyRef.current = true;
         if (currentUser.role === "ADMIN") {
-          unsubscribers.push(subscribe("users", () => {}));
+          unsubscribers.push(subscribe("users", setAdminUsers));
         }
       } catch (error) {
         console.error("ConfirmSeats legacy migration failed:", error);
@@ -1497,6 +1515,35 @@ function App() {
         console.error("Could not load admin audit log:", error);
         setAuditLogState("error");
       },
+    );
+  }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
+
+  // Own passenger-block record (batch 4): honest message + booking gate.
+  useEffect(() => {
+    if (!currentUser?.id) { setMyBlock(null); return undefined; }
+    return onSnapshot(
+      doc(db, "blockedUsers", currentUser.id),
+      (snap) => setMyBlock(snap.exists() ? snap.data() : null),
+      () => setMyBlock(null),
+    );
+  }, [currentUser?.id]);
+  useEffect(() => {
+    if (currentView === "SUPPORT") supportFormOpenedAtRef.current = Date.now();
+  }, [currentView]);
+  // Admin: all passenger-block records.
+  useEffect(() => {
+    if (!currentUser?.id || !isAdminVerified || adminCheckLoading) {
+      setBlockedUsersMap({});
+      return undefined;
+    }
+    return onSnapshot(
+      collection(db, "blockedUsers"),
+      (snap) => {
+        const map = {};
+        snap.docs.forEach((d) => { map[d.id] = { ...d.data(), id: d.id }; });
+        setBlockedUsersMap(map);
+      },
+      (error) => console.error("Could not load blocked users:", error),
     );
   }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
 
@@ -3368,6 +3415,14 @@ const downloadTicketPdf = async () => {
     saveFailedToast,
     successToast,
   ) => {
+    if (myBlock?.blocked === true) {
+      setPaymentSimState("FAILED");
+      showToast(
+        L("Your account is blocked from booking. Please contact support."),
+        "error",
+      );
+      return false;
+    }
     // A stale ID token can still say email_verified=false after the user
     // verified their email, and Firestore rules then reject the booking
     // with permission-denied. Refresh the token first; if the email is
@@ -3636,8 +3691,33 @@ const downloadTicketPdf = async () => {
   };
 
   // Support Center: tickets live in Firestore (see the cloud write-through effect).
-  const handleSupportSubmit = (event) => {
+  const handleSupportSubmit = async (event) => {
     event.preventDefault();
+    // Spam guard (guests): honeypot filled or submitted faster than a
+    // human can type = bot. Signed-in users are already accountable.
+    if (!currentUser && supportHoneypot) {
+      showToast(L("Could not submit. Please try again."), "error");
+      return;
+    }
+    if (!currentUser && Date.now() - supportFormOpenedAtRef.current < 3000) {
+      showToast(L("Please wait a few seconds and try again."), "error");
+      return;
+    }
+    if (!currentUser) {
+      // Device-side limit: at most 3 guest tickets per hour from here.
+      try {
+        const key = "confirmseat_guest_tickets";
+        const recent = JSON.parse(localStorage.getItem(key) || "[]")
+          .filter((at) => Date.now() - at < 3600000);
+        if (recent.length >= 3) {
+          showToast(
+            L("Too many requests from this device. Please wait and try again later, or log in."),
+            "error",
+          );
+          return;
+        }
+      } catch { /* storage unavailable: server rate limit still applies */ }
+    }
     // Anyone can get help without login (15 Dec 2026): guests give
     // only name + phone; Firestore rules allow size-limited guest
     // ticket creation (userId "guest").
@@ -3657,7 +3737,9 @@ const downloadTicketPdf = async () => {
       userName:
         currentUser?.fullName || currentUser?.businessName || supportForm.guestName.trim() || L("ConfirmSeats user"),
       userEmail: currentUser?.email || "",
-      userPhone: currentUser?.phone || supportForm.guestPhone.trim(),
+      userPhone:
+        currentUser?.phone ||
+        supportForm.guestPhone.replace(/\D/g, "").slice(-10),
       userRole:
         currentUser?.role === "OPERATOR"
           ? "OPERATOR"
@@ -3674,8 +3756,32 @@ const downloadTicketPdf = async () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
+    if (!currentUser) {
+      // Guest: ticket + per-phone rate-limit stamp in one batch. The
+      // rules refuse a second guest ticket from the same phone within
+      // 60 seconds — say so honestly instead of a false success.
+      try {
+        await submitGuestSupportTicket(ticket);
+      } catch (error) {
+        console.error("Guest support ticket failed:", error);
+        showToast(
+          error?.code === "permission-denied"
+            ? L("Please wait a minute before sending another request from this phone number.")
+            : L("Could not submit. Please check your connection and try again."),
+          "error",
+        );
+        return;
+      }
+      try {
+        const key = "confirmseat_guest_tickets";
+        const recent = JSON.parse(localStorage.getItem(key) || "[]")
+          .filter((at) => Date.now() - at < 3600000);
+        localStorage.setItem(key, JSON.stringify([...recent, Date.now()]));
+      } catch { /* ignore */ }
+    }
     const next = [ticket, ...supportTickets];
     setSupportTickets(next);
+    supportFormOpenedAtRef.current = Date.now();
     setSupportForm({
       guestName: "",
       guestPhone: "",
@@ -3686,6 +3792,76 @@ const downloadTicketPdf = async () => {
       bookingId: "",
     });
     showToast(L("Support request submitted: {0}", ticket.id), "success");
+  };
+
+  // Admin batch 4 handlers. Each awaits the Firestore write and only
+  // then audits + toasts success; failure keeps the old state visible.
+  const handleAdminTripHide = async (trip, hidden, reason) => {
+    try {
+      await adminSetTripHidden(trip, hidden, reason, currentUser.id);
+      recordAdminAudit(
+        hidden ? "TRIP_HIDDEN" : "TRIP_RESTORED",
+        "trip",
+        trip.id,
+        (hidden ? "Hid trip " : "Restored trip ") + trip.id +
+          (reason ? ": " + reason : "."),
+      );
+      showToast(hidden ? L("Trip hidden from passengers.") : L("Trip is visible again."), "success");
+    } catch (error) {
+      console.error("Admin trip hide/restore failed:", error);
+      showToast(L("Could not save this right now. Please try again."), "error");
+    }
+  };
+  const handleAdminTripCancel = async (trip, reason) => {
+    try {
+      const count = await adminCancelTrip(
+        trip,
+        bookings.filter((b) => b.tripId === trip.id),
+        reason,
+        currentUser.id,
+      );
+      recordAdminAudit(
+        "TRIP_CANCELLED_BY_ADMIN",
+        "trip",
+        trip.id,
+        "Cancelled trip " + trip.id + " (" + count + " booking(s) cancelled): " + reason,
+      );
+      showToast(L("Trip cancelled. {0} booking(s) were cancelled and seats released.", count), "success");
+    } catch (error) {
+      console.error("Admin trip cancel failed:", error);
+      showToast(L("Could not save this right now. Please try again."), "error");
+    }
+  };
+  const handleAdminBookingCancel = async (booking, reason) => {
+    try {
+      await adminCancelBooking(booking, reason, currentUser.id);
+      recordAdminAudit(
+        "BOOKING_CANCELLED_BY_ADMIN",
+        "booking",
+        booking.id,
+        "Cancelled booking " + booking.id + ": " + reason,
+      );
+      showToast(L("Booking cancelled and seats released."), "success");
+    } catch (error) {
+      console.error("Admin booking cancel failed:", error);
+      showToast(L("Could not save this right now. Please try again."), "error");
+    }
+  };
+  const handlePassengerBlock = async (passenger, blocked, reason) => {
+    try {
+      await setPassengerBlocked(passenger, blocked, reason, currentUser.id);
+      recordAdminAudit(
+        blocked ? "PASSENGER_BLOCKED" : "PASSENGER_UNBLOCKED",
+        "passenger",
+        passenger.id,
+        (blocked ? "Blocked passenger " : "Unblocked passenger ") +
+          (passenger.name || passenger.id) + (reason ? ": " + reason : "."),
+      );
+      showToast(blocked ? L("Passenger blocked from booking.") : L("Passenger unblocked."), "success");
+    } catch (error) {
+      console.error("Passenger block change failed:", error);
+      showToast(L("Could not save this right now. Please try again."), "error");
+    }
   };
 
   const handleSupportTicketUpdate = (ticketId, status) => {
@@ -5523,6 +5699,12 @@ const downloadTicketPdf = async () => {
         <div className="bg-rose-50 border-b border-rose-200 px-4 py-3 text-center text-sm font-bold text-rose-800">
           {L("Your operator account is suspended. You cannot publish trips and your scheduled trips are hidden.")}
           {currentUser.operatorRejectionReason ? ` ${currentUser.operatorRejectionReason}` : ""}
+        </div>
+      )}
+      {myBlock?.blocked === true && (
+        <div className="bg-rose-50 border-b border-rose-200 px-4 py-3 text-center text-sm font-bold text-rose-800">
+          {L("Your account is blocked from booking. Please contact support.")}
+          {myBlock.reason ? ` ${myBlock.reason}` : ""}
         </div>
       )}
       {currentUser?.operatorStatus === "PENDING" && currentUser?.role === "PASSENGER" && (
@@ -7878,7 +8060,7 @@ const downloadTicketPdf = async () => {
               )}
             </div>
             <p className="text-xs text-slate-500">
-              {L("SOS reports are saved to the cloud and the admin can review them from any device. There is no automatic alert yet — reports wait in the admin SOS list until reviewed.")}
+              {L("SOS reports are saved to the cloud and the admin is alerted immediately with a banner and sound. In a real emergency, call 112 first.")}
             </p>
           </section>
         )}
@@ -8038,6 +8220,17 @@ const downloadTicketPdf = async () => {
                     className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm resize-y"
                   />
                 </div>
+                {/* Honeypot: hidden from humans, bots fill every field. */}
+                <input
+                  type="text"
+                  name="website"
+                  value={supportHoneypot}
+                  onChange={(e) => setSupportHoneypot(e.target.value)}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  aria-hidden="true"
+                  className="hidden"
+                />
                 <button
                   type="submit"
                   className="w-full rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-extrabold py-3"
@@ -12222,6 +12415,157 @@ const downloadTicketPdf = async () => {
                 </div>
               </div>
 
+              {/* Trip control (batch 4): search, hide/restore, cancel. */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-lg font-extrabold text-brand-navy">
+                      <i className="fa-solid fa-route text-brand-teal mr-2"></i>
+                      {L("Trip Control")}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {L("Hide a trip from passengers, restore it, or cancel it with its bookings.")}
+                    </p>
+                  </div>
+                  <input
+                    value={adminTripSearch}
+                    onChange={(e) => setAdminTripSearch(e.target.value)}
+                    placeholder={L("Search trip, operator, vehicle…")}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                {(() => {
+                  const q = adminTripSearch.trim().toLowerCase();
+                  const list = trips
+                    .filter((tr) => !q || [tr.id, tr.operatorName, tr.regNo, tr.vehicleModel, tr.originId, tr.destinationId, tr.date, tr.status].join(" ").toLowerCase().includes(q))
+                    .slice(0, 30);
+                  if (list.length === 0) return <p className="text-sm text-slate-500">{L("No trips found.")}</p>;
+                  return (
+                    <div className="space-y-2">
+                      {list.map((tr) => {
+                        const liveBookings = bookings.filter((b) => b.tripId === tr.id && ["CONFIRMED", "PENDING_VERIFICATION"].includes(b.status)).length;
+                        return (
+                          <div key={tr.id} className="border border-slate-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="text-xs">
+                              <span className="font-mono font-bold">{tr.id}</span>{" "}
+                              <span className="font-bold">{tr.originId} → {tr.destinationId}</span>{" "}
+                              {tr.date} {tr.departureTime}
+                              <div className="text-slate-500">
+                                {tr.operatorName || tr.operatorId} · {tr.regNo} · {L(tr.status || "UNKNOWN")} · {liveBookings} {L("live booking(s)")}
+                                {tr.adminHidden ? ` · ${L("Hidden by admin")}` : ""}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {tr.status === "SCHEDULED" && (
+                                <button type="button" className="rounded-lg border border-amber-300 px-3 py-1.5 text-xs font-bold text-amber-800" onClick={() => askAdminConfirm({
+                                  title: L("Hide this trip?"),
+                                  message: L("Trip {0} will stop showing to passengers. Existing bookings stay as they are.", tr.id),
+                                  confirmLabel: L("Hide trip"),
+                                  reasonLabel: L("Reason (optional):"),
+                                  onConfirm: (reason) => handleAdminTripHide(tr, true, reason),
+                                })}>{L("Hide trip")}</button>
+                              )}
+                              {tr.status === "SUSPENDED" && tr.adminHidden && (
+                                <button type="button" className="rounded-lg border border-emerald-300 px-3 py-1.5 text-xs font-bold text-emerald-800" onClick={() => handleAdminTripHide(tr, false, "")}>{L("Restore trip")}</button>
+                              )}
+                              {["SCHEDULED", "IN_PROGRESS"].includes(tr.status) && (
+                                <button type="button" className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white" onClick={() => askAdminConfirm({
+                                  title: L("Cancel this trip?"),
+                                  message: L("Trip {0} and its {1} live booking(s) will be cancelled and seats released.", tr.id, liveBookings),
+                                  confirmLabel: L("Cancel trip"),
+                                  reasonLabel: L("Reason (shown to passengers):"),
+                                  reasonRequired: true,
+                                  onConfirm: (reason) => handleAdminTripCancel(tr, reason),
+                                })}>{L("Cancel trip")}</button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Passenger management (batch 4): block / unblock. */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-lg font-extrabold text-brand-navy">
+                      <i className="fa-solid fa-user-slash text-brand-teal mr-2"></i>
+                      {L("Passenger Management")}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {L("Blocked passengers cannot make new bookings.")}
+                    </p>
+                  </div>
+                  <input
+                    value={adminPassengerSearch}
+                    onChange={(e) => setAdminPassengerSearch(e.target.value)}
+                    placeholder={L("Search name, phone, email…")}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                {(() => {
+                  const byId = new Map();
+                  for (const u of adminUsers) {
+                    if (u?.id) byId.set(u.id, { id: u.id, name: u.fullName || "", phone: u.phone || "", email: u.email || "" });
+                  }
+                  for (const b of bookings) {
+                    if (b?.passengerId && !byId.has(b.passengerId)) {
+                      byId.set(b.passengerId, { id: b.passengerId, name: b.passengerName || "", phone: b.passengerPhone || "", email: b.passengerEmail || "" });
+                    }
+                  }
+                  for (const rec of Object.values(blockedUsersMap)) {
+                    if (rec?.id && !byId.has(rec.id)) {
+                      byId.set(rec.id, { id: rec.id, name: rec.passengerName || "", phone: rec.passengerPhone || "", email: "" });
+                    }
+                  }
+                  const q = adminPassengerSearch.trim().toLowerCase();
+                  const list = [...byId.values()]
+                    .filter((u) => !q || [u.name, u.phone, u.email, u.id].join(" ").toLowerCase().includes(q))
+                    .sort((a, b) => (blockedUsersMap[b.id]?.blocked === true) - (blockedUsersMap[a.id]?.blocked === true))
+                    .slice(0, 30);
+                  if (list.length === 0) return <p className="text-sm text-slate-500">{L("No passengers found.")}</p>;
+                  return (
+                    <div className="space-y-2">
+                      {list.map((u) => {
+                        const blocked = blockedUsersMap[u.id]?.blocked === true;
+                        return (
+                          <div key={u.id} className="border border-slate-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="text-xs">
+                              <span className="font-bold">{u.name || u.id}</span>
+                              {blocked && <span className="ml-2 bg-rose-100 text-rose-800 font-bold px-2 py-0.5 rounded-full">{L("Blocked")}</span>}
+                              <div className="text-slate-500">{u.phone}{u.email ? ` · ${u.email}` : ""}</div>
+                              {blocked && blockedUsersMap[u.id]?.reason && (
+                                <div className="text-rose-700">{blockedUsersMap[u.id].reason}</div>
+                              )}
+                            </div>
+                            {blocked ? (
+                              <button type="button" className="rounded-lg border border-emerald-300 px-3 py-1.5 text-xs font-bold text-emerald-800" onClick={() => askAdminConfirm({
+                                title: L("Unblock this passenger?"),
+                                message: L("{0} will be able to book again.", u.name || u.id),
+                                confirmLabel: L("Unblock"),
+                                onConfirm: () => handlePassengerBlock(u, false, ""),
+                              })}>{L("Unblock")}</button>
+                            ) : (
+                              <button type="button" className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white" onClick={() => askAdminConfirm({
+                                title: L("Block this passenger?"),
+                                message: L("{0} will not be able to make new bookings.", u.name || u.id),
+                                confirmLabel: L("Block passenger"),
+                                reasonLabel: L("Reason (shown to the passenger):"),
+                                reasonRequired: true,
+                                onConfirm: (reason) => handlePassengerBlock(u, true, reason),
+                              })}>{L("Block passenger")}</button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+
               {/* Booking overview for support and reconciliation; payment status is still demo-only. */}
               <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
                 <div>
@@ -12232,6 +12576,12 @@ const downloadTicketPdf = async () => {
                   <p className="text-xs text-slate-500 mt-1">
                     {L("Review bookings recorded in the cloud.")}
                   </p>
+                  <input
+                    value={adminBookingSearch}
+                    onChange={(e) => setAdminBookingSearch(e.target.value)}
+                    placeholder={L("Search booking, passenger, phone, trip…")}
+                    className="mt-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
                 </div>
                 {bookings.length === 0 ? (
                   <p className="text-sm text-slate-500">
@@ -12248,10 +12598,17 @@ const downloadTicketPdf = async () => {
                           <th className="p-2">{L("Seats")}</th>
                           <th className="p-2">{L("Fare")}</th>
                           <th className="p-2">{L("Status")}</th>
+                          <th className="p-2">{L("Action")}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {bookings.map((b) => (
+                        {bookings
+                          .filter((b) => {
+                            const q = adminBookingSearch.trim().toLowerCase();
+                            return !q || [b.id, b.passengerName, b.passengerPhone, b.tripId, b.status].join(" ").toLowerCase().includes(q);
+                          })
+                          .slice(0, 50)
+                          .map((b) => (
                           <tr key={b.id}>
                             <td className="p-2 font-mono font-bold">{b.id}</td>
                             <td className="p-2">
@@ -12266,6 +12623,18 @@ const downloadTicketPdf = async () => {
                             </td>
                             <td className="p-2">₹{b.totalFare ?? "—"}</td>
                             <td className="p-2">{L(b.status || "UNKNOWN")}</td>
+                            <td className="p-2">
+                              {["CONFIRMED", "PENDING_VERIFICATION"].includes(b.status) && (
+                                <button type="button" className="rounded-lg bg-rose-600 px-2 py-1 text-[11px] font-bold text-white" onClick={() => askAdminConfirm({
+                                  title: L("Cancel this booking?"),
+                                  message: L("Booking {0} for {1} will be cancelled and seats released.", b.id, b.passengerName || ""),
+                                  confirmLabel: L("Cancel booking"),
+                                  reasonLabel: L("Reason (shown to the passenger):"),
+                                  reasonRequired: true,
+                                  onConfirm: (reason) => handleAdminBookingCancel(b, reason),
+                                })}>{L("Cancel booking")}</button>
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
