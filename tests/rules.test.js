@@ -1048,6 +1048,10 @@ describe("live chat (17 Dec 2026)", () => {
   });
 
   it("admin reads inbox and replies; passenger cannot fake an admin message", async () => {
+    // beforeEach clears Firestore, so seed the thread first.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "supportChats", "user_passenger1"), thread());
+    });
     const aDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
     await assertSucceeds(getDocs(collection(aDb, "supportChats")));
     const batch = writeBatch(aDb);
