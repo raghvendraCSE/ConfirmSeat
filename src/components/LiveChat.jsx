@@ -703,7 +703,7 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
     }
     setSending(true);
     try {
-      const imageUrl = await uploadChatImage(selectedId, file);
+      const imageUrl = await uploadChatImage(selectedId, file, currentUser.id);
       await sendChatMessage({ chatId: selectedId, senderId: currentUser.id, senderRole: "ADMIN", text: draft.trim(), imageUrl });
       setDraft("");
     } catch (error) {

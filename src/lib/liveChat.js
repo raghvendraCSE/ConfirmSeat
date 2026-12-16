@@ -272,7 +272,7 @@ async function compressChatImage(file) {
   }
 }
 
-export async function uploadChatImage(chatId, file) {
+export async function uploadChatImage(chatId, file, adminId) {
   if (!file || !String(file.type || "").startsWith("image/")) {
     throw new Error("not-image");
   }
@@ -284,7 +284,10 @@ export async function uploadChatImage(chatId, file) {
     : (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "jpg";
   const bytes = new Uint8Array(12);
   crypto.getRandomValues(bytes);
-  const name = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("") + "." + ext;
+  const random = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  // Admin files carry admin_<uid>_ prefix: storage rules authorise
+  // the admin path from the file name, no cross-service lookup.
+  const name = (adminId ? `admin_${adminId}_` : "") + random + "." + ext;
   const fileRef = ref(storage, `support-chat-images/${chatId}/${name}`);
   await uploadBytes(fileRef, upload, { contentType });
   return getDownloadURL(fileRef);

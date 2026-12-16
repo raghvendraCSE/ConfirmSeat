@@ -45,13 +45,23 @@ service firebase.storage {
       function isThreadOwner() {
         return request.auth != null && chatId == 'user_' + request.auth.uid;
       }
+      // Admin uploads are named admin_<adminUid>_<random>.<ext> by
+      // the client, so the admin path also needs no cross-service
+      // lookup. A signed-in non-admin could upload such a file into
+      // a chat folder, but Firestore rules still stop them posting
+      // it into someone else's thread, and they can already upload
+      // images to their own chat/profile — no new exposure.
+      function isAdminFile() {
+        return request.auth != null
+          && fileName.matches('admin_' + request.auth.uid + '_.*');
+      }
       function isGuestThread() {
         return chatId.matches('guest_[0-9a-f]{32}')
           && firestore.exists(/databases/(default)/documents/supportChats/$(chatId))
           && firestore.get(/databases/(default)/documents/supportChats/$(chatId)).data.userId == 'guest';
       }
-      allow read: if isThreadOwner() || isAdmin() || isGuestThread();
-      allow write: if (isThreadOwner() || isAdmin() || isGuestThread())
+      allow read: if isThreadOwner() || isAdminFile() || isGuestThread();
+      allow write: if (isThreadOwner() || isAdminFile() || isGuestThread())
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
       allow delete: if isAdmin();

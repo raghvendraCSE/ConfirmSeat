@@ -78,7 +78,7 @@ describe("live chat photo storage rules", () => {
       email_verified: true,
     });
     await assertSucceeds(
-      upload(ctx, "support-chat-images/user_passenger1/b.png"),
+      upload(ctx, "support-chat-images/user_passenger1/admin_admin1_b.png"),
     );
   });
 
@@ -87,7 +87,7 @@ describe("live chat photo storage rules", () => {
       email: "admin@example.com",
       email_verified: true,
     });
-    await assertSucceeds(upload(ctx, `support-chat-images/${GUEST_CHAT}/c.png`));
+    await assertSucceeds(upload(ctx, `support-chat-images/${GUEST_CHAT}/admin_admin1_c.png`));
   });
 
   it("guest can upload to own existing guest thread", async () => {
