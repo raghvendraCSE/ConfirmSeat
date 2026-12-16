@@ -884,3 +884,41 @@ describe("admin batch 2 (16 Dec 2026)", () => {
     await assertFails(getDocs(collection(passengerDb, "sosIncidents")));
   });
 });
+
+describe("admin batch 3 — permanent audit log (17 Dec 2026)", () => {
+  const entry = (overrides = {}) => ({
+    actorId: "admin1",
+    actorRole: "ADMIN",
+    action: "OPERATOR_APPROVED",
+    targetType: "operator",
+    targetId: "op1",
+    message: "Approved operator request for op@example.com.",
+    createdAt: serverTimestamp(),
+    ...overrides,
+  });
+
+  it("admin can append and read audit entries", async () => {
+    const adminDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(setDoc(doc(adminDb, "adminAuditLog", "LOG-1"), entry()));
+    const snap = await getDocs(collection(adminDb, "adminAuditLog"));
+    assert.equal(snap.size, 1);
+    assert.equal(snap.docs[0].data().action, "OPERATOR_APPROVED");
+  });
+
+  it("non-admin cannot read or write the audit log", async () => {
+    const opDb = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertFails(setDoc(doc(opDb, "adminAuditLog", "LOG-2"), entry({ actorId: "op1" })));
+    await assertFails(getDocs(collection(opDb, "adminAuditLog")));
+    const guestDb = testEnv.unauthenticatedContext().firestore();
+    await assertFails(getDocs(collection(guestDb, "adminAuditLog")));
+  });
+
+  it("admin cannot forge another actor, invent an action, or edit/delete entries", async () => {
+    const adminDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertFails(setDoc(doc(adminDb, "adminAuditLog", "LOG-3"), entry({ actorId: "someone-else" })));
+    await assertFails(setDoc(doc(adminDb, "adminAuditLog", "LOG-4"), entry({ action: "MADE_UP" })));
+    await assertSucceeds(setDoc(doc(adminDb, "adminAuditLog", "LOG-5"), entry()));
+    await assertFails(updateDoc(doc(adminDb, "adminAuditLog", "LOG-5"), { message: "edited" }));
+    await assertFails(deleteDoc(doc(adminDb, "adminAuditLog", "LOG-5")));
+  });
+});

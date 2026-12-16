@@ -139,6 +139,8 @@ import {
   buildTripPaymentRecord,
 } from "./lib/tripPayments.js";
 import { verifyVehicleRc } from "./lib/rcVerification.js";
+import { logAdminAction, subscribeAdminAuditLog } from "./lib/adminAudit.js";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { passwordChecks, isStrongPassword, splitVehicleDocuments, reviewedDocumentStatuses, VEHICLE_DOCUMENT_KEYS } from "./lib/coreLogic.ts";
 import { motion, AnimatePresence } from "framer-motion";
 import { staggerContainer, staggerItem } from "./motion.jsx";
@@ -795,7 +797,14 @@ function App() {
   const [ratingShownIds, setRatingShownIds] = useState([]); // auto-shown this session
   const ratingAutoShownRef = useRef(false); // at most one auto popup per "visit"
   const [seatLocks, setSeatLocks] = useState([]); // [{ tripId, seats: [], originSeq, destSeq, expiresAt, lockId }]
+  // Permanent admin audit trail: read from Firestore (adminAuditLog),
+  // never local-only state, so a refresh keeps who did what.
   const [auditLogs, setAuditLogs] = useState([]);
+  const [auditLogState, setAuditLogState] = useState("idle"); // idle|loading|ready|error
+  const recordAdminAudit = (action, targetType, targetId, message) => {
+    if (!currentUser?.id) return;
+    logAdminAction({ actorId: currentUser.id, action, targetType, targetId, message });
+  };
   // Language (EN / HI) — every screen follows it (language-purity rule).
   const [language, setLanguage] = useState(
     () => localStorage.getItem("confirmseat_language") || "EN",
@@ -933,6 +942,10 @@ function App() {
     bookingId: "",
   });
   const [supportFilter, setSupportFilter] = useState("ALL");
+  // Admin reply drafts, keyed by ticket id, kept separate from the saved
+  // adminReply: typing or pressing Cancel can never erase the reply the
+  // user already received. Only a status button saves the draft.
+  const [supportReplyDrafts, setSupportReplyDrafts] = useState({});
   const [sosIncidents, setSosIncidents] = useState([]);
   // Admin SOS feed: realtime, all incidents. adminSosState keeps loading /
   // error honest — the dashboard must never show a false "0 open" when the
@@ -1441,6 +1454,26 @@ function App() {
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
+
+  // Admin audit trail subscription (Firestore, survives refresh).
+  useEffect(() => {
+    if (!currentUser?.id || !isAdminVerified || adminCheckLoading) {
+      setAuditLogs([]);
+      setAuditLogState("idle");
+      return undefined;
+    }
+    setAuditLogState("loading");
+    return subscribeAdminAuditLog(
+      (records) => {
+        setAuditLogs(records);
+        setAuditLogState("ready");
+      },
+      (error) => {
+        console.error("Could not load admin audit log:", error);
+        setAuditLogState("error");
+      },
+    );
   }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
 
   const [authMode, setAuthMode] = useState("login");
@@ -3181,6 +3214,12 @@ const downloadTicketPdf = async () => {
         },
         { merge: true },
       );
+      recordAdminAudit(
+        nextValue ? "FREE_PUBLISHING_ON" : "FREE_PUBLISHING_OFF",
+        "operator",
+        operatorId,
+        "Free publishing " + (nextValue ? "turned ON" : "turned OFF") + " for operator " + operatorId + ".",
+      );
       showToast(
         nextValue ? t("tripFee.freeOn") : t("tripFee.freeOff"),
         "success",
@@ -3211,6 +3250,12 @@ const downloadTicketPdf = async () => {
           updatedAt: serverTimestamp(),
         },
         { merge: true },
+      );
+      recordAdminAudit(
+        "TRIAL_RESET",
+        "operator",
+        operatorId,
+        "14-day free trial reset for operator " + operatorId + ".",
       );
       showToast(t("tripFee.trialResetDone"), "success");
     } catch (error) {
@@ -3298,7 +3343,6 @@ const downloadTicketPdf = async () => {
     seatTakenToast,
     saveFailedToast,
     successToast,
-    logMessage,
   ) => {
     // A stale ID token can still say email_verified=false after the user
     // verified their email, and Firestore rules then reject the booking
@@ -3362,14 +3406,6 @@ const downloadTicketPdf = async () => {
     releaseRemoteSeatLock(ownRemoteLockRef.current);
     ownRemoteLockRef.current = null;
 
-    // Log audit
-    const logEntry = {
-      id: "LOG-" + Date.now(),
-      time: new Date().toLocaleTimeString(),
-      role: "PASSENGER",
-      message: logMessage,
-    };
-    setAuditLogs((prev) => [logEntry, ...prev]);
 
     setLatestBooking(newBooking);
     razorpayPaymentIdRef.current = null;
@@ -3567,13 +3603,6 @@ const downloadTicketPdf = async () => {
       ),
     );
 
-    const logEntry = {
-      id: "LOG-" + Date.now(),
-      time: new Date().toLocaleTimeString(),
-      role: "PASSENGER",
-      message: `Booking ${bookingId} cancelled. Refund of ₹${refundAmt} queued to original mode. Seats released to segment inventory.`,
-    };
-    setAuditLogs((prev) => [logEntry, ...prev]);
     showToast(
       bkg.paymentMode === "CASH"
         ? L("Booking cancelled. No payment had been taken.")
@@ -3638,11 +3667,12 @@ const downloadTicketPdf = async () => {
   const handleSupportTicketUpdate = (ticketId, status) => {
     const existing = supportTickets.find((t) => t.id === ticketId);
     if (!existing) return;
+    // Draft (if the admin typed one) wins; otherwise the saved reply is
+    // kept exactly as it was. No draft + no typing = reply untouched.
     const reply = (
-      window.prompt(
-        L("Add a response for the user (optional):"),
-        existing.adminReply || "",
-      ) || ""
+      ticketId in supportReplyDrafts
+        ? supportReplyDrafts[ticketId]
+        : existing.adminReply || ""
     ).trim();
     const next = supportTickets.map((t) =>
       t.id === ticketId
@@ -3655,15 +3685,12 @@ const downloadTicketPdf = async () => {
         : t,
     );
     setSupportTickets(next);
-    setAuditLogs((prev) => [
-      {
-        id: "LOG-" + Date.now(),
-        time: new Date().toLocaleTimeString(),
-        role: "ADMIN",
-        message: "Updated support ticket " + ticketId + " to " + status + ".",
-      },
-      ...prev,
-    ]);
+    setSupportReplyDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[ticketId];
+      return copy;
+    });
+    recordAdminAudit("SUPPORT_TICKET_UPDATED", "supportTicket", ticketId, "Updated support ticket " + ticketId + " to " + status + ".");
     showToast(L("Support ticket updated."), "success");
   };
 
@@ -3704,15 +3731,6 @@ const downloadTicketPdf = async () => {
       tripId: "",
       location: "",
     });
-    setAuditLogs((prev) => [
-      {
-        id: "LOG-" + Date.now(),
-        time: new Date().toLocaleTimeString(),
-        role: "SOS",
-        message: "Emergency report submitted: " + incident.id + ".",
-      },
-      ...prev,
-    ]);
     showToast(
       L("SOS report saved: {0}. If anyone is in immediate danger, call 112 now.", incident.id),
       "success",
@@ -3745,15 +3763,7 @@ const downloadTicketPdf = async () => {
     setAdminSosIncidents((prev) =>
       prev.map((item) => (item.id === incidentId ? { ...item, status } : item)),
     );
-    setAuditLogs((prev) => [
-      {
-        id: "LOG-" + Date.now(),
-        time: new Date().toLocaleTimeString(),
-        role: "ADMIN",
-        message: "Updated SOS incident " + incidentId + " to " + status + ".",
-      },
-      ...prev,
-    ]);
+    recordAdminAudit("SOS_STATUS_UPDATED", "sosIncident", incidentId, "Updated SOS incident " + incidentId + " to " + status + ".");
     showToast(L("SOS incident status updated."), "success");
   };
 
@@ -3839,15 +3849,6 @@ const downloadTicketPdf = async () => {
         ),
       );
 
-      setAuditLogs((previous) => [
-        {
-          id: "LOG-" + Date.now(),
-          time: new Date().toLocaleTimeString(),
-          role: "OPERATOR",
-          message: "Operator confirmed trip " + tripId + " as completed.",
-        },
-        ...previous,
-      ]);
       showToast(L("Trip marked as completed. It is now in Past Trips."), "success");
     } catch (error) {
       console.error("Could not complete trip:", error);
@@ -3980,15 +3981,6 @@ const downloadTicketPdf = async () => {
           : trip,
       ),
     );
-    setAuditLogs((previous) => [
-      {
-        id: "LOG-" + Date.now(),
-        time: new Date().toLocaleTimeString(),
-        role: "OPERATOR",
-        message: "Operator ended trip " + tripId + ".",
-      },
-      ...previous,
-    ]);
     showToast(L("Trip ended. It is now in Past Trips."), "success");
   };
 
@@ -4130,15 +4122,6 @@ const downloadTicketPdf = async () => {
           ? { ...t, status: "IN_PROGRESS", startedAt: new Date().toISOString() }
           : t,
       ));
-      setAuditLogs((prev) => [
-        {
-          id: "LOG-" + Date.now(),
-          time: new Date().toLocaleTimeString(),
-          role: "OPERATOR",
-          message: "Trip " + tripId + " started.",
-        },
-        ...prev,
-      ]);
       showToast(
         L("Trip started. SOS quick access is now available in the lower corner."),
         "success",
@@ -4204,13 +4187,6 @@ const downloadTicketPdf = async () => {
       }),
     );
 
-    const logEntry = {
-      id: "LOG-" + Date.now(),
-      time: new Date().toLocaleTimeString(),
-      role: "OPERATOR",
-      message: `Balance for ${bookingId} recorded as 'Operator Reported' (Cash/Direct UPI).`,
-    };
-    setAuditLogs((prev) => [logEntry, ...prev]);
     showToast(
       L("Balance marked as collected. Stamped as \"Operator Reported\"."),
       "success",
@@ -4310,6 +4286,34 @@ const downloadTicketPdf = async () => {
     }
   };
 
+  // Admin Action: approve or reject a driver application. The write is
+  // awaited and failures are shown — never a false success toast.
+  const handleDriverDecision = async (driver, approved) => {
+    try {
+      await updateDoc(doc(db, "driverApplications", driver.id), {
+        status: approved ? "APPROVED" : "REJECTED",
+        identityApproved: approved,
+      });
+    } catch (error) {
+      console.error("Driver decision could not be saved:", error);
+      showToast(
+        L("Could not save the driver decision. Please try again."),
+        "error",
+      );
+      return;
+    }
+    recordAdminAudit(
+      approved ? "DRIVER_APPROVED" : "DRIVER_REJECTED",
+      "driver",
+      driver.id,
+      "Driver " + (driver.name || driver.id) + " " + (approved ? "APPROVED" : "REJECTED") + ".",
+    );
+    showToast(
+      approved ? L("Driver identity approved.") : L("Driver identity rejected."),
+      approved ? "success" : "error",
+    );
+  };
+
   // Admin Action: approve or reject an operator request. Older applications
   // also carry identity/licence/vehicle; new ones are account-only.
   const handleOperatorDecision = async (u, approved) => {
@@ -4397,23 +4401,12 @@ const downloadTicketPdf = async () => {
       ]);
     }
 
-    setAuditLogs((prev) => [
-      {
-        id: "LOG-" + Date.now(),
-        time: new Date().toLocaleTimeString(),
-        role: "ADMIN",
-        message:
-          (approved ? "Approved" : "Rejected") +
-          " operator request for " +
-          u.email +
-          (approved
-            ? hasSignupVehicle
-              ? ". Registered vehicle automatically approved for trip publishing."
-              : ". No vehicle on the application; operator can add one from the operator portal."
-            : ": " + reason),
-      },
-      ...prev,
-    ]);
+    recordAdminAudit(
+      approved ? "OPERATOR_APPROVED" : "OPERATOR_REJECTED",
+      "operator",
+      u.id,
+      (approved ? "Approved" : "Rejected") + " operator request for " + (u.email || u.id) + (approved ? "." : ": " + reason),
+    );
     setToastMsg({
       text: approved
         ? hasSignupVehicle
@@ -4455,6 +4448,12 @@ const downloadTicketPdf = async () => {
         }
       });
       if (changed > 0) await batch.commit();
+      recordAdminAudit(
+        suspended ? "OPERATOR_SUSPENDED" : "OPERATOR_UNSUSPENDED",
+        "operator",
+        operatorId,
+        "Operator " + operatorId + (suspended ? " suspended: " + reason : " unsuspended."),
+      );
       showToast(
         suspended
           ? L("Operator suspended. Their scheduled trips are hidden and they cannot publish new trips.")
@@ -4810,13 +4809,12 @@ const downloadTicketPdf = async () => {
           : v,
       ),
     );
-    const logEntry = {
-      id: "LOG-" + Date.now(),
-      time: new Date().toLocaleTimeString(),
-      role: "ADMIN",
-      message: `Vehicle ${vehId} ${approved ? L("APPROVED for passenger transit") : L("REJECTED by Transport Officer")}.`,
-    };
-    setAuditLogs((prev) => [logEntry, ...prev]);
+    recordAdminAudit(
+      approved ? "VEHICLE_APPROVED" : veh.status === "APPROVED" ? "VEHICLE_REVOKED" : "VEHICLE_REJECTED",
+      "vehicle",
+      vehId,
+      "Vehicle " + vehId + " " + (approved ? "APPROVED" : veh.status === "APPROVED" ? "approval REVOKED" : "REJECTED") + ".",
+    );
     showToast(
       L("Vehicle {0} marked as {1}.", vehId, approved ? "APPROVED" : "REJECTED"),
       approved ? "success" : "error",
@@ -11091,18 +11089,6 @@ const downloadTicketPdf = async () => {
                       submittedAt: new Date().toISOString(),
                     };
                     setVehicles((prev) => [...prev, item]);
-                    setAuditLogs((prev) => [
-                      {
-                        id: "LOG-" + Date.now(),
-                        time: new Date().toLocaleTimeString(),
-                        role: "OPERATOR",
-                        message:
-                          "Submitted additional vehicle " +
-                          regNo +
-                          " for admin review.",
-                      },
-                      ...prev,
-                    ]);
                     setVehicleForm({
                       regNo: "",
                       category: "Sedan (4 seats)",
@@ -11609,9 +11595,9 @@ const downloadTicketPdf = async () => {
             <div className="space-y-6">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
-                  <p className="text-xs text-slate-500">{L("Total bookings")}</p>
+                  <p className="text-xs text-slate-500">{L("Total bookings (excluding cancelled)")}</p>
                   <p className="text-2xl font-black text-slate-900">
-                    {bookings.length}
+                    {bookings.filter((b) => b?.status !== "CANCELLED").length}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -11619,7 +11605,7 @@ const downloadTicketPdf = async () => {
                     {L("Vehicles pending review")}
                   </p>
                   <p className="text-2xl font-black text-amber-700">
-                    {vehicles.filter((v) => v.status === "PENDING").length}
+                    {vehicles.filter((v) => v?.status === "PENDING").length}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -11636,7 +11622,7 @@ const downloadTicketPdf = async () => {
                   <p className="text-xs text-slate-500">{L("Open support tickets")}</p>
                   <p className="text-2xl font-black text-teal-700">
                     {
-                      supportTickets.filter((t) => t.status !== "RESOLVED")
+                      supportTickets.filter((t) => t?.status !== "RESOLVED")
                         .length
                     }
                   </p>
@@ -11665,8 +11651,8 @@ const downloadTicketPdf = async () => {
                           {d.dlBackUrl && <a href={d.dlBackUrl} target="_blank" rel="noreferrer"><img src={d.dlBackUrl} alt={L("Licence back")} className="w-full rounded-xl border border-slate-200" /><span className="text-xs font-bold text-[#008CFF]">{L("Licence back")}</span></a>}
                         </div>
                         <div className="flex gap-2">
-                          <button type="button" className="bg-emerald-600 text-white text-sm font-bold px-4 py-2 rounded-full" onClick={async () => { await updateDoc(doc(db, "driverApplications", d.id), { status: "APPROVED", identityApproved: true }); showToast(L("Driver identity approved."), "success"); }}>{L("Approve")}</button>
-                          <button type="button" className="bg-rose-600 text-white text-sm font-bold px-4 py-2 rounded-full" onClick={async () => { await updateDoc(doc(db, "driverApplications", d.id), { status: "REJECTED", identityApproved: false }); showToast(L("Driver identity rejected."), "error"); }}>{L("Reject")}</button>
+                          <button type="button" className="bg-emerald-600 text-white text-sm font-bold px-4 py-2 rounded-full" onClick={() => handleDriverDecision(d, true)}>{L("Approve")}</button>
+                          <button type="button" className="bg-rose-600 text-white text-sm font-bold px-4 py-2 rounded-full" onClick={() => handleDriverDecision(d, false)}>{L("Reject")}</button>
                         </div>
                       </div>
                     ))}
@@ -11997,18 +11983,22 @@ const downloadTicketPdf = async () => {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {vehicles.map((veh) => (
+                  {vehicles.map((veh, vehIndex) => (
+                    <ErrorBoundary
+                      key={veh?.id || veh?.regNo || vehIndex}
+                      compact
+                      label={veh?.id || veh?.regNo || ""}
+                    >
                     <div
-                      key={veh.id}
                       className="border border-slate-200 rounded-xl p-4 bg-slate-50 space-y-3"
                     >
                       <div className="flex justify-between items-start">
                         <div>
                           <div className="font-extrabold text-sm text-brand-navy">
-                            {veh.regNo}
+                            {veh?.regNo || "—"}
                           </div>
                           <div className="text-xs text-slate-600">
-                            {veh.operatorName}
+                            {veh?.operatorName || "—"}
                           </div>
                         </div>
                         <span
@@ -12018,18 +12008,18 @@ const downloadTicketPdf = async () => {
                                 ? "bg-amber-100 text-amber-800"
                                 : "bg-rose-100 text-rose-800"}`}
                         >
-                          {L(veh.status)}
+                          {L(veh?.status || "UNKNOWN")}
                         </span>
                       </div>
 
                       <div className="text-xs text-slate-500 space-y-1">
                         <div>
-                          {L("Model:")} <strong>{veh.model}</strong>
+                          {L("Model:")} <strong>{veh?.model || "—"}</strong>
                         </div>
                         <div>
                           {L("Legal Approved Seating Capacity:")}{" "}
                           <strong className="text-brand-navy">
-                            {veh.approvedCapacity} {L("Seats")}
+                            {veh?.approvedCapacity ?? veh?.capacity ?? "—"} {L("Seats")}
                           </strong>
                         </div>
                       </div>
@@ -12177,6 +12167,7 @@ const downloadTicketPdf = async () => {
                         <p className="pt-2 text-xs font-bold text-rose-700">{L("Rejected — operator must submit the vehicle again.")}</p>
                       )}
                     </div>
+                    </ErrorBoundary>
                   ))}
                 </div>
               </div>
@@ -12221,10 +12212,10 @@ const downloadTicketPdf = async () => {
                             </td>
                             <td className="p-2">{b.tripId}</td>
                             <td className="p-2">
-                              {(b.seats || []).join(", ")}
+                              {(Array.isArray(b.seats) ? b.seats : []).join(", ")}
                             </td>
-                            <td className="p-2">₹{b.totalFare}</td>
-                            <td className="p-2">{L(b.status)}</td>
+                            <td className="p-2">₹{b.totalFare ?? "—"}</td>
+                            <td className="p-2">{L(b.status || "UNKNOWN")}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -12424,6 +12415,43 @@ const downloadTicketPdf = async () => {
                               </span>
                             </div>
                           )}
+                          <div className="space-y-2">
+                            <label className="block text-xs font-bold text-slate-600">
+                              {L("Response for the user (optional):")}
+                            </label>
+                            <textarea
+                              value={
+                                t.id in supportReplyDrafts
+                                  ? supportReplyDrafts[t.id]
+                                  : t.adminReply || ""
+                              }
+                              onChange={(e) =>
+                                setSupportReplyDrafts((prev) => ({
+                                  ...prev,
+                                  [t.id]: e.target.value,
+                                }))
+                              }
+                              rows={3}
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-brand-teal"
+                              placeholder={L("Write a response…")}
+                            />
+                            {t.id in supportReplyDrafts &&
+                              supportReplyDrafts[t.id] !== (t.adminReply || "") && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSupportReplyDrafts((prev) => {
+                                      const copy = { ...prev };
+                                      delete copy[t.id];
+                                      return copy;
+                                    })
+                                  }
+                                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                                >
+                                  {L("Cancel changes")}
+                                </button>
+                              )}
+                          </div>
                           <div className="flex flex-wrap gap-2">
                             <button
                               onClick={() =>
@@ -12464,7 +12492,17 @@ const downloadTicketPdf = async () => {
                 <h3 className="text-base font-bold text-brand-navy">
                   {L("Platform Concurrency & Security Audit Trail")}
                 </h3>
+                <p className="text-xs text-slate-500">
+                  {L("Saved permanently in the cloud — this list survives refresh and shows the latest 100 admin actions.")}
+                </p>
                 <div className="bg-slate-900 text-slate-200 rounded-xl p-4 font-mono text-xs max-h-60 overflow-y-auto space-y-2">
+                  {auditLogState === "error" ? (
+                    <p className="text-rose-300">{L("Audit log could not be loaded. Check your connection and refresh — do not assume there are no entries.")}</p>
+                  ) : auditLogState !== "ready" ? (
+                    <p className="text-slate-400">{L("Loading audit log…")}</p>
+                  ) : auditLogs.length === 0 ? (
+                    <p className="text-slate-400">{L("No admin actions recorded yet.")}</p>
+                  ) : null}
                   {auditLogs.map((log) => (
                     <div
                       key={log.id}
