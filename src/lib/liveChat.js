@@ -250,17 +250,43 @@ export async function setTyping(chatId, side) {
 // message carries the download URL. Only for an existing thread, so
 // storage rules can check thread ownership (owner/admin; guest thread
 // id is the credential, same as the chat itself).
+// Downscale big photos (laptop screenshots / phone camera shots are
+// often several MB of PNG) to a max-1600px JPEG before upload, so
+// sends are fast and stay well under the 5 MB rules cap. Falls back
+// to the original file if decoding/canvas is unavailable.
+async function compressChatImage(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size <= 1024 * 1024) return file;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.85),
+    );
+    return blob && blob.size < file.size ? blob : file;
+  } catch {
+    return file;
+  }
+}
+
 export async function uploadChatImage(chatId, file) {
   if (!file || !String(file.type || "").startsWith("image/")) {
     throw new Error("not-image");
   }
-  if (file.size > CHAT_MAX_IMAGE_BYTES) throw new Error("too-big");
-  const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "jpg";
+  const upload = await compressChatImage(file);
+  if (upload.size > CHAT_MAX_IMAGE_BYTES) throw new Error("too-big");
+  const contentType = upload.type || file.type;
+  const ext = contentType === "image/jpeg"
+    ? "jpg"
+    : (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "jpg";
   const bytes = new Uint8Array(12);
   crypto.getRandomValues(bytes);
   const name = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("") + "." + ext;
   const fileRef = ref(storage, `support-chat-images/${chatId}/${name}`);
-  await uploadBytes(fileRef, file, { contentType: file.type });
+  await uploadBytes(fileRef, upload, { contentType });
   return getDownloadURL(fileRef);
 }
 
