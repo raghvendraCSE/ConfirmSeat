@@ -29,23 +29,39 @@ service firebase.storage {
           || request.resource.contentType == 'application/pdf');
     }
 
-    // Live chat photos: support-chat-images/{chatId}/{file}. The
-    // thread owner or an admin can read/write; a guest thread's
-    // unguessable chatId is the credential (same as the chat itself),
-    // so guest-thread photos follow the thread. Images only, 5 MB.
-    // Note: download URLs are anyone-with-link, like operator docs.
+    // Live chat photos: support-chat-images/{chatId}/{file}. Images
+    // only, 5 MB. Download URLs are anyone-with-link, like operator
+    // docs.
+    //
+    // Ownership is read from the path first (chatId is user_<uid> or
+    // guest_<128-bit hex>), so a logged-in passenger's upload needs
+    // NO cross-service Firestore lookup. Only the admin check and
+    // the guest-thread check touch Firestore, and short-circuit
+    // order keeps each evaluation to at most one document lookup.
+    // (Cross-service lookups fail closed if the Storage service
+    // account was never granted Firestore read access at deploy
+    // time — that silently broke admin photo sends, 17 Dec 2026.)
     match /support-chat-images/{chatId}/{fileName} {
-      function chatOwner() {
-        return firestore.exists(/databases/(default)/documents/supportChats/$(chatId))
-          ? firestore.get(/databases/(default)/documents/supportChats/$(chatId)).data.userId
-          : '';
+      function isThreadOwner() {
+        return request.auth != null && chatId == 'user_' + request.auth.uid;
       }
-      allow read: if isAdmin()
-        || (request.auth != null && chatOwner() == request.auth.uid)
-        || chatOwner() == 'guest';
-      allow write: if (isAdmin()
-          || (request.auth != null && chatOwner() == request.auth.uid)
-          || chatOwner() == 'guest')
+      // Admin uploads are named admin_<adminUid>_<random>.<ext> by
+      // the client, so the admin path also needs no cross-service
+      // lookup. A signed-in non-admin could upload such a file into
+      // a chat folder, but Firestore rules still stop them posting
+      // it into someone else's thread, and they can already upload
+      // images to their own chat/profile — no new exposure.
+      function isAdminFile() {
+        return request.auth != null
+          && fileName.matches('admin_' + request.auth.uid + '_.*');
+      }
+      function isGuestThread() {
+        return chatId.matches('guest_[0-9a-f]{32}')
+          && firestore.exists(/databases/(default)/documents/supportChats/$(chatId))
+          && firestore.get(/databases/(default)/documents/supportChats/$(chatId)).data.userId == 'guest';
+      }
+      allow read: if isThreadOwner() || isAdminFile() || isGuestThread();
+      allow write: if (isThreadOwner() || isAdminFile() || isGuestThread())
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
       allow delete: if isAdmin();
