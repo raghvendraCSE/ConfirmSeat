@@ -33,6 +33,21 @@ export default class ErrorBoundary extends React.Component {
 
   render() {
     if (!this.state.hasError) return this.props.children;
+    // Compact mode (admin batch 3): one bad record card shows a small
+    // placeholder instead of taking the whole dashboard down with it.
+    if (this.props.compact) {
+      return (
+        <div className="border border-amber-200 bg-amber-50 rounded-xl p-4 text-xs text-amber-800">
+          <p className="font-bold">{L("This record could not be shown.")}</p>
+          <p className="mt-1">
+            {L("One record has incomplete details. The rest of the dashboard is working.")}
+          </p>
+          {this.props.label ? (
+            <p className="mt-1 font-mono break-all">{this.props.label}</p>
+          ) : null}
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F4F8FB] p-6">
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 max-w-md w-full text-center space-y-3">

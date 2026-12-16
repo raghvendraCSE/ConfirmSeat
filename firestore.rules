@@ -1429,6 +1429,38 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Admin audit trail (17 Dec 2026, admin batch 3): permanent record of
+    // who approved/rejected/suspended what. Admin-only read; append-only
+    // create by a verified admin stamping their own uid and server time;
+    // nobody can update or delete an entry.
+    match /adminAuditLog/{entryId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'actorId', 'actorRole', 'action', 'targetType', 'targetId',
+          'message', 'createdAt'
+        ])
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.actorRole == 'ADMIN'
+        && request.resource.data.action in [
+          'OPERATOR_APPROVED', 'OPERATOR_REJECTED',
+          'OPERATOR_SUSPENDED', 'OPERATOR_UNSUSPENDED',
+          'VEHICLE_APPROVED', 'VEHICLE_REJECTED', 'VEHICLE_REVOKED',
+          'DRIVER_APPROVED', 'DRIVER_REJECTED',
+          'SOS_STATUS_UPDATED', 'SUPPORT_TICKET_UPDATED',
+          'FREE_PUBLISHING_ON', 'FREE_PUBLISHING_OFF', 'TRIAL_RESET'
+        ]
+        && request.resource.data.targetType is string
+        && request.resource.data.targetType.size() < 50
+        && request.resource.data.targetId is string
+        && request.resource.data.targetId.size() < 200
+        && request.resource.data.message is string
+        && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 500
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     // All other collections remain closed until a specific schema and workflow are defined.
     match /{document=**} {
       allow read, write: if false;
