@@ -27,6 +27,7 @@ import {
   updateDoc,
   runTransaction,
   serverTimestamp,
+  writeBatch,
 } from "firebase/firestore";
 
 const RULES = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
@@ -218,7 +219,15 @@ beforeEach(async () => {
       expiresAt: Timestamp.fromDate(new Date(Date.now() - 60 * 60 * 1000)),
     });
     await setDoc(doc(db, "vehicles", "VEH1"), VEHICLE_APPROVED);
-    await setDoc(doc(db, "vehicles", "VEH2"), VEHICLE_PENDING);
+    await setDoc(doc(db, "vehicles", "VEH2"), {
+      ...VEHICLE_PENDING,
+      documents: { rc: "UPLOADED", fitness: "NOT_UPLOADED", permit: "NOT_UPLOADED", insurance: "NOT_UPLOADED" },
+    });
+    await setDoc(doc(db, "vehicleDocuments", "VEH2"), {
+      operatorId: "op1",
+      documentUrls: { rc: "https://storage.example/rc.jpg" },
+      updatedAt: serverTimestamp(),
+    });
     await setDoc(doc(db, "operatorStatus", "op1"), {
       operatorId: "op1",
       activeUntil: Date.now() + 24 * 60 * 60 * 1000,
@@ -678,6 +687,93 @@ describe("phone OTP users + reschedule (Phase 4)", () => {
         rescheduledTo: "CS-NEW1",
         updatedAt: serverTimestamp(),
       }),
+    );
+  });
+});
+
+describe("vehicle document privacy (16 Dec 2026)", () => {
+  it("guest and passenger cannot read private document URLs", async () => {
+    const guestDb = testEnv.unauthenticatedContext().firestore();
+    await assertFails(getDoc(doc(guestDb, "vehicleDocuments", "VEH2")));
+    const passengerDb = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    await assertFails(getDoc(doc(passengerDb, "vehicleDocuments", "VEH2")));
+    await assertFails(getDocs(collection(passengerDb, "vehicleDocuments")));
+  });
+
+  it("owning operator and admin can read private document URLs", async () => {
+    const opDb = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertSucceeds(getDoc(doc(opDb, "vehicleDocuments", "VEH2")));
+    const adminDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(getDoc(doc(adminDb, "vehicleDocuments", "VEH2")));
+    await assertSucceeds(getDocs(collection(adminDb, "vehicleDocuments")));
+  });
+
+  it("operator cannot put a document URL on the public vehicle doc", async () => {
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertFails(
+      setDoc(doc(db, "vehicles", "VEH9"), {
+        ...VEHICLE_PENDING,
+        id: "VEH9",
+        regNo: "UP32AA3333",
+        documents: { rc: "https://storage.example/rc.jpg" },
+      }),
+    );
+    await assertSucceeds(
+      setDoc(doc(db, "vehicles", "VEH9"), {
+        ...VEHICLE_PENDING,
+        id: "VEH9",
+        regNo: "UP32AA3333",
+        documents: { rc: "UPLOADED", fitness: "NOT_UPLOADED", permit: "NOT_UPLOADED", insurance: "NOT_UPLOADED" },
+      }),
+    );
+  });
+
+  it("admin decision batch preserves URLs and stamps reviewer; missing stays NOT_UPLOADED", async () => {
+    const db = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    const batch = writeBatch(db);
+    batch.update(doc(db, "vehicles", "VEH2"), {
+      status: "APPROVED",
+      documents: { rc: "VERIFIED", fitness: "NOT_UPLOADED", permit: "NOT_UPLOADED", insurance: "NOT_UPLOADED" },
+      reviewedBy: "admin1",
+      reviewedAt: serverTimestamp(),
+    });
+    batch.set(
+      doc(db, "vehicleDocuments", "VEH2"),
+      {
+        operatorId: "op1",
+        documentUrls: { rc: "https://storage.example/rc.jpg" },
+        documentStatus: { rc: "VERIFIED", fitness: "NOT_UPLOADED", permit: "NOT_UPLOADED", insurance: "NOT_UPLOADED" },
+        reviewedBy: "admin1",
+        reviewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+    await assertSucceeds(batch.commit());
+    const snap = await getDoc(doc(db, "vehicleDocuments", "VEH2"));
+    assert.equal(snap.data().documentUrls.rc, "https://storage.example/rc.jpg");
+    assert.equal(snap.data().reviewedBy, "admin1");
+  });
+
+  it("operator cannot stamp their own review or swap documents after approval", async () => {
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertFails(
+      setDoc(
+        doc(db, "vehicleDocuments", "VEH2"),
+        { operatorId: "op1", reviewedBy: "op1", updatedAt: serverTimestamp() },
+        { merge: true },
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(db, "vehicleDocuments", "VEH2"),
+        {
+          operatorId: "op1",
+          documentUrls: { rc: "https://storage.example/swapped.jpg" },
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      ),
     );
   });
 });

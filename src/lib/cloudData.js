@@ -16,6 +16,7 @@ import {
 } from "firebase/firestore";
 
 import { db } from "./firebase.js";
+import { splitVehicleDocuments } from "./coreLogic.ts";
 import {
   SEAT_LOCK_COLLECTION,
   SEAT_MAP_COLLECTION,
@@ -162,10 +163,16 @@ function buildCloudPayload(name, item) {
     return { main: stripUndefined(pick(rest, BOOKING_ALLOWED_FIELDS)), details: null };
   }
   if (name === "vehicles") {
+    // Document download URLs are private (owner + admin): they go to
+    // vehicleDocuments/{id}. The publicly listable vehicles/{id} doc keeps
+    // only per-document statuses (UPLOADED / NOT_UPLOADED / VERIFIED /
+    // REJECTED) — never a URL anyone could extract without login.
+    const { statuses, urls } = splitVehicleDocuments(rest.documents);
     const details = stripUndefined({
       ...pick(rest, VEHICLE_PRIVATE_FIELDS),
+      ...(Object.keys(urls).length ? { documentUrls: urls } : {}),
     });
-    const main = { ...rest, id: String(id) };
+    const main = { ...rest, id: String(id), documents: statuses };
     VEHICLE_PRIVATE_FIELDS.forEach((field) => delete main[field]);
     const hasDetails = Object.keys(details).length > 0;
     return {
@@ -187,7 +194,10 @@ function buildCloudPayload(name, item) {
 const syncedSignatures = new Map();
 
 function signatureOf(name, item) {
-  return stableStringify(buildCloudPayload(name, item).main);
+  const built = buildCloudPayload(name, item);
+  const details = built.details ? { ...built.details } : null;
+  if (details) delete details.updatedAt;
+  return stableStringify({ main: built.main, details });
 }
 
 function rememberSynced(name, item) {
@@ -704,7 +714,7 @@ export async function saveCloudRecords(name, records, user) {
     }
 
     const built = buildCloudPayload(name, item);
-    const signature = stableStringify(built.main);
+    const signature = signatureOf(name, item);
 
     if (syncedSignatures.get(cacheKey) === signature) {
       result.skipped++;
@@ -1062,6 +1072,28 @@ export async function markCheckedIn(booking, user) {
   });
 }
 
+// Private vehicle document records (document URLs + RC owner / permit
+// numbers). Admin sees all; an operator sees only their own. Passengers and
+// guests never subscribe — rules deny them.
+export function subscribeVehicleDocuments(user, onData, onError) {
+  if (!user?.id) return () => {};
+  let source = collection(db, "vehicleDocuments");
+  if (user.role !== "ADMIN") {
+    source = query(source, where("operatorId", "==", user.id));
+  }
+  return onSnapshot(
+    source,
+    (snapshot) => {
+      const map = {};
+      snapshot.docs.forEach((entry) => {
+        map[entry.id] = { ...entry.data(), id: entry.id };
+      });
+      onData(map);
+    },
+    onError
+  );
+}
+
 // ADMIN ONE-OFF: moves RC owner / permit numbers out of the publicly readable
 // vehicles/{id} documents into vehicleDocuments/{id}. Run once from the admin
 // session after deploying the new rules; it is not called anywhere by default.
@@ -1076,21 +1108,27 @@ export async function moveLegacyVehicleSecrets(user) {
   for (const entry of snapshot.docs) {
     const data = entry.data();
     const secrets = pick(data, VEHICLE_PRIVATE_FIELDS);
-    if (!Object.keys(secrets).length) continue;
+    // Legacy vehicles/{id} docs may still carry document download URLs in
+    // the documents map — publicly extractable. Move them private and
+    // leave only statuses behind.
+    const { statuses, urls } = splitVehicleDocuments(data.documents);
+    const hasUrls = Object.keys(urls).length > 0;
+    if (!Object.keys(secrets).length && !hasUrls) continue;
 
     const batch = writeBatch(db);
     batch.set(
       doc(db, "vehicleDocuments", entry.id),
       {
         ...secrets,
+        ...(hasUrls ? { documentUrls: urls } : {}),
         operatorId: data.operatorId || "",
         updatedAt: serverTimestamp(),
       },
       { merge: true }
     );
-    const removal = { id: entry.id };
+    const removal = { documents: statuses };
     VEHICLE_PRIVATE_FIELDS.forEach((field) => {
-      removal[field] = deleteField();
+      if (field in data) removal[field] = deleteField();
     });
     batch.update(entry.ref, removal);
     await batch.commit();

@@ -86,6 +86,27 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/operatorApplications/$(uid)).data.status == 'APPROVED';
     }
 
+    // Vehicle document privacy (16 Dec 2026): vehicles/{id} is publicly
+    // listable, so its documents map may hold ONLY statuses — a download
+    // URL there is extractable without login. URLs live in
+    // vehicleDocuments/{id} (owner + admin read).
+    function validDocumentStatuses(docs) {
+      return docs is map
+        && docs.keys().hasOnly(['rc', 'fitness', 'permit', 'insurance'])
+        && (!('rc' in docs) || docs.rc in ['UPLOADED', 'NOT_UPLOADED', 'VERIFIED', 'REJECTED'])
+        && (!('fitness' in docs) || docs.fitness in ['UPLOADED', 'NOT_UPLOADED', 'VERIFIED', 'REJECTED'])
+        && (!('permit' in docs) || docs.permit in ['UPLOADED', 'NOT_UPLOADED', 'VERIFIED', 'REJECTED'])
+        && (!('insurance' in docs) || docs.insurance in ['UPLOADED', 'NOT_UPLOADED', 'VERIFIED', 'REJECTED']);
+    }
+    function validDocumentUrls(urls) {
+      return urls is map
+        && urls.keys().hasOnly(['rc', 'fitness', 'permit', 'insurance'])
+        && (!('rc' in urls) || (urls.rc is string && urls.rc.matches('https://.*')))
+        && (!('fitness' in urls) || (urls.fitness is string && urls.fitness.matches('https://.*')))
+        && (!('permit' in urls) || (urls.permit is string && urls.permit.matches('https://.*')))
+        && (!('insurance' in urls) || (urls.insurance is string && urls.insurance.matches('https://.*')));
+    }
+
     // v2: an operator is active only while operatorStatus/{id}.activeUntil is
     // in the future. No operatorStatus document means NOT active. A trip with
     // no operator at all (admin-created) is not gated.
@@ -921,17 +942,32 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           'id', 'operatorId', 'operatorName', 'regNo', 'category', 'model', 'colour', 'year',
           'approvedCapacity', 'capacity', 'layoutType', 'documents', 'comfortTags',
-          'status', 'rating', 'submittedAt',
+          'status', 'rating', 'submittedAt', 'vehiclePhotoUrl',
           'legacyImportedAt', 'legacyImportedBy'
-        ]);
+        ])
+        && (!('documents' in request.resource.data)
+          || validDocumentStatuses(request.resource.data.documents));
       allow create: if isAdmin()
         && request.resource.data.id == vehicleId
         && request.resource.data.status == 'APPROVED'
-        && isApprovedOperatorUid(request.resource.data.operatorId);
+        && isApprovedOperatorUid(request.resource.data.operatorId)
+        && (!('documents' in request.resource.data)
+          || validDocumentStatuses(request.resource.data.documents));
+      // Admin decision (status + document statuses + reviewer stamp) and
+      // the one-off legacy migration (documents statuses only, private
+      // fields deleted). Document URLs can never be written here.
       allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'documents'])
-        && request.resource.data.status in ['APPROVED', 'REJECTED']
-        && request.resource.data.documents is map;
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'documents', 'reviewedBy', 'reviewedAt',
+          'rcOwner', 'permitNo', 'permitValidUpto',
+          'fitnessValidUpto', 'insuranceValidUpto'
+        ])
+        && request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED']
+        && validDocumentStatuses(request.resource.data.documents)
+        && (!('reviewedBy' in request.resource.data)
+          || request.resource.data.reviewedBy == request.auth.uid)
+        && (!('reviewedAt' in request.resource.data)
+          || request.resource.data.reviewedAt is timestamp);
       // v2.6 (11 Dec 2026, P0 #6 — approved vehicles are snapshots): the
       // operator may edit their vehicle ONLY while it is still PENDING.
       // Once APPROVED (or REJECTED) no operator edit is possible — a change
@@ -1168,28 +1204,59 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // v2: vehicleDocuments/{vehicleId} — RC owner / permit numbers, readable
-    // only by the owning operator and admins.
+    // v2: vehicleDocuments/{vehicleId} — document download URLs, RC owner /
+    // permit numbers and the admin review stamp, readable only by the
+    // owning operator and admins. The operator may write their own record
+    // only while the vehicle is still PENDING (no swapping documents after
+    // approval); only an admin may stamp reviewedBy/reviewedAt.
     match /vehicleDocuments/{vehicleId} {
       allow get, list: if verifiedUser()
         && (resource.data.operatorId == request.auth.uid || isAdmin());
-      allow create: if isAdmin() || (
-        isApprovedOperator()
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'rcOwner', 'permitNo', 'permitValidUpto',
+          'fitnessValidUpto', 'insuranceValidUpto', 'documentUrls',
+          'documentStatus', 'reviewedBy', 'reviewedAt', 'updatedAt'
+        ])
+        && (!('documentUrls' in request.resource.data)
+          || validDocumentUrls(request.resource.data.documentUrls))
+        && (!('documentStatus' in request.resource.data)
+          || validDocumentStatuses(request.resource.data.documentStatus))
+        && (!('reviewedBy' in request.resource.data)
+          || request.resource.data.reviewedBy == request.auth.uid);
+      allow create: if isApprovedOperator()
         && request.resource.data.operatorId == request.auth.uid
         && request.resource.data.keys().hasOnly([
           'operatorId', 'rcOwner', 'permitNo', 'permitValidUpto',
-          'fitnessValidUpto', 'insuranceValidUpto', 'updatedAt'
+          'fitnessValidUpto', 'insuranceValidUpto', 'documentUrls', 'updatedAt'
         ])
-      );
-      allow update: if isAdmin() || (
-        isApprovedOperator()
+        && (!('documentUrls' in request.resource.data)
+          || validDocumentUrls(request.resource.data.documentUrls));
+      allow update: if isAdmin()
+        && request.resource.data.operatorId == resource.data.operatorId
+        && request.resource.data.keys().hasOnly([
+          'operatorId', 'rcOwner', 'permitNo', 'permitValidUpto',
+          'fitnessValidUpto', 'insuranceValidUpto', 'documentUrls',
+          'documentStatus', 'reviewedBy', 'reviewedAt', 'updatedAt'
+        ])
+        && (!('documentUrls' in request.resource.data)
+          || validDocumentUrls(request.resource.data.documentUrls))
+        && (!('documentStatus' in request.resource.data)
+          || validDocumentStatuses(request.resource.data.documentStatus))
+        && (!('reviewedBy' in request.resource.data)
+          || request.resource.data.reviewedBy == request.auth.uid);
+      allow update: if isApprovedOperator()
         && resource.data.operatorId == request.auth.uid
         && request.resource.data.operatorId == request.auth.uid
+        && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+        && get(/databases/$(database)/documents/vehicles/$(vehicleId)).data.status == 'PENDING'
+        && get(/databases/$(database)/documents/vehicles/$(vehicleId)).data.operatorId == request.auth.uid
         && request.resource.data.keys().hasOnly([
           'operatorId', 'rcOwner', 'permitNo', 'permitValidUpto',
-          'fitnessValidUpto', 'insuranceValidUpto', 'updatedAt'
+          'fitnessValidUpto', 'insuranceValidUpto', 'documentUrls', 'updatedAt'
         ])
-      );
+        && (!('documentUrls' in request.resource.data)
+          || validDocumentUrls(request.resource.data.documentUrls));
       allow delete: if false;
     }
 
