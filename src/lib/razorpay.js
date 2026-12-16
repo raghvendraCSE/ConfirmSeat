@@ -22,6 +22,21 @@ export function isRazorpayConfigured() {
   return Boolean(RAZORPAY_KEY_ID);
 }
 
+// Test-mode keys must never take bookings from the public: a test payment
+// moves no real money, so anyone could book/publish for free once SEO
+// traffic arrives. Until the live key (rzp_live_) is installed, Razorpay
+// checkout is admin-only; everyone else uses Cash/UPI and sees a clear
+// "online payment coming soon" message. Firestore rules mirror this via
+// paymentsConfig/public (mode must be 'live' for non-admin Razorpay
+// writes), so bypassing the UI does not help.
+export function isRazorpayTestMode() {
+  return RAZORPAY_KEY_ID.startsWith("rzp_test_");
+}
+
+export function canUseRazorpay(isAdmin) {
+  return isRazorpayConfigured() && (!isRazorpayTestMode() || Boolean(isAdmin));
+}
+
 let scriptPromise = null;
 
 export function loadRazorpayScript() {
