@@ -719,6 +719,30 @@ function App() {
   // vehicle id. Only admins and the owning operator can read these.
   const [vehicleDocumentRecords, setVehicleDocumentRecords] = useState({});
   const [vehicleDecisionBusyId, setVehicleDecisionBusyId] = useState(null);
+  // Destructive admin actions (revoke/reject/suspend) never run on the
+  // first click: the button only opens this confirmation modal, which
+  // names the vehicle/operator/driver and needs an explicit second
+  // click (plus a reason where one is required).
+  const [adminConfirm, setAdminConfirm] = useState(null);
+  const [adminConfirmReason, setAdminConfirmReason] = useState("");
+  const [adminConfirmBusy, setAdminConfirmBusy] = useState(false);
+  const askAdminConfirm = (config) => {
+    setAdminConfirmReason("");
+    setAdminConfirm(config);
+  };
+  const runAdminConfirm = async () => {
+    if (!adminConfirm || adminConfirmBusy) return;
+    const reason = adminConfirmReason.trim();
+    if (adminConfirm.reasonRequired && !reason) return;
+    setAdminConfirmBusy(true);
+    try {
+      await adminConfirm.onConfirm(reason);
+      setAdminConfirm(null);
+      setAdminConfirmReason("");
+    } finally {
+      setAdminConfirmBusy(false);
+    }
+  };
   const [trips, setTrips] = useState([]);
   // Loading flag is set by the Firestore subscriptions; no UI reads it yet.
   const [firestoreDataLoading, setFirestoreDataLoading] = useState(true);
@@ -4288,7 +4312,7 @@ const downloadTicketPdf = async () => {
 
   // Admin Action: approve or reject a driver application. The write is
   // awaited and failures are shown — never a false success toast.
-  const handleDriverDecision = async (driver, approved) => {
+  const handleDriverDecision = async (driver, approved, reason = "") => {
     try {
       await updateDoc(doc(db, "driverApplications", driver.id), {
         status: approved ? "APPROVED" : "REJECTED",
@@ -4306,7 +4330,7 @@ const downloadTicketPdf = async () => {
       approved ? "DRIVER_APPROVED" : "DRIVER_REJECTED",
       "driver",
       driver.id,
-      "Driver " + (driver.name || driver.id) + " " + (approved ? "APPROVED" : "REJECTED") + ".",
+      "Driver " + (driver.name || driver.id) + " " + (approved ? "APPROVED" : "REJECTED") + (reason ? ": " + reason : "."),
     );
     showToast(
       approved ? L("Driver identity approved.") : L("Driver identity rejected."),
@@ -4316,16 +4340,11 @@ const downloadTicketPdf = async () => {
 
   // Admin Action: approve or reject an operator request. Older applications
   // also carry identity/licence/vehicle; new ones are account-only.
-  const handleOperatorDecision = async (u, approved) => {
-    let reason = "";
-    if (!approved) {
-      reason = (
-        window.prompt(
-          L("Reason for rejecting this request (shown to the applicant):"),
-        ) || ""
-      ).trim();
-      if (!reason) return;
-    }
+  const handleOperatorDecision = async (u, approved, reason = "") => {
+    // Rejecting goes through the confirmation modal first (reason
+    // required there), so no decision happens on a single click.
+    if (!approved && !reason.trim()) return;
+    reason = reason.trim();
     const isFirestoreRequest = firestoreOperatorRequests.some(
       (application) => application.id === u.id,
     );
@@ -4423,13 +4442,12 @@ const downloadTicketPdf = async () => {
   // Admin suspend / unsuspend an approved operator. Suspending hides
   // their scheduled trips (status SUSPENDED) and blocks publishing
   // (rules require APPROVED); unsuspending restores both.
-  const handleOperatorSuspension = async (operator, suspended) => {
+  const handleOperatorSuspension = async (operator, suspended, reason = "") => {
     const operatorId = operator.uid || operator.id;
-    let reason = "";
-    if (suspended) {
-      reason = (window.prompt(L("Reason for suspending this operator (shown to the operator):")) || "").trim();
-      if (!reason) return;
-    }
+    // Suspending goes through the confirmation modal first (reason
+    // required there), so no suspension happens on a single click.
+    if (suspended && !reason.trim()) return;
+    reason = reason.trim();
     try {
       await setOperatorSuspension(operatorId, suspended, reason);
       const tripsSnap = await getDocs(
@@ -4751,7 +4769,7 @@ const downloadTicketPdf = async () => {
   // write confirms. A failed write keeps the vehicle pending and shows an
   // error — never a false success. A document that was never uploaded
   // stays NOT_UPLOADED; it can never become VERIFIED.
-  const handleAdminVehicleDecision = async (vehId, approved) => {
+  const handleAdminVehicleDecision = async (vehId, approved, reason = "") => {
     if (vehicleDecisionBusyId) return;
     const veh = vehicles.find((v) => v.id === vehId);
     if (!veh) return;
@@ -4813,7 +4831,7 @@ const downloadTicketPdf = async () => {
       approved ? "VEHICLE_APPROVED" : veh.status === "APPROVED" ? "VEHICLE_REVOKED" : "VEHICLE_REJECTED",
       "vehicle",
       vehId,
-      "Vehicle " + vehId + " " + (approved ? "APPROVED" : veh.status === "APPROVED" ? "approval REVOKED" : "REJECTED") + ".",
+      "Vehicle " + (veh.regNo || vehId) + " " + (approved ? "APPROVED" : veh.status === "APPROVED" ? "approval REVOKED" : "REJECTED") + (reason ? ": " + reason : "."),
     );
     showToast(
       L("Vehicle {0} marked as {1}.", vehId, approved ? "APPROVED" : "REJECTED"),
@@ -11652,7 +11670,13 @@ const downloadTicketPdf = async () => {
                         </div>
                         <div className="flex gap-2">
                           <button type="button" className="bg-emerald-600 text-white text-sm font-bold px-4 py-2 rounded-full" onClick={() => handleDriverDecision(d, true)}>{L("Approve")}</button>
-                          <button type="button" className="bg-rose-600 text-white text-sm font-bold px-4 py-2 rounded-full" onClick={() => handleDriverDecision(d, false)}>{L("Reject")}</button>
+                          <button type="button" className="bg-rose-600 text-white text-sm font-bold px-4 py-2 rounded-full" onClick={() => askAdminConfirm({
+                            title: L("Reject this driver?"),
+                            message: L("Driver {0} will be marked rejected and cannot be selected for trips.", d.name || d.id),
+                            confirmLabel: L("Reject"),
+                            reasonLabel: L("Reason (optional):"),
+                            onConfirm: (reason) => handleDriverDecision(d, false, reason),
+                          })}>{L("Reject")}</button>
                         </div>
                       </div>
                     ))}
@@ -11816,7 +11840,14 @@ const downloadTicketPdf = async () => {
                                 {L("Approve operator")}
                               </button>
                               <button
-                                onClick={() => handleOperatorDecision(u, false)}
+                                onClick={() => askAdminConfirm({
+                                  title: L("Reject this operator request?"),
+                                  message: L("The operator request from {0} will be rejected.", u.fullName || u.email || u.id),
+                                  confirmLabel: L("Reject"),
+                                  reasonLabel: L("Reason for rejecting this request (shown to the applicant):"),
+                                  reasonRequired: true,
+                                  onConfirm: (reason) => handleOperatorDecision(u, false, reason),
+                                })}
                                 className="rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 font-bold text-xs px-4 py-2.5"
                               >
                                 {L("Reject")}
@@ -11894,7 +11925,14 @@ const downloadTicketPdf = async () => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleOperatorSuspension(r, true)}
+                              onClick={() => askAdminConfirm({
+                                title: L("Suspend this operator?"),
+                                message: L("{0} will not be able to publish trips and their scheduled trips will be hidden from passengers.", name),
+                                confirmLabel: L("Suspend operator"),
+                                reasonLabel: L("Reason for suspending this operator (shown to the operator):"),
+                                reasonRequired: true,
+                                onConfirm: (reason) => handleOperatorSuspension(r, true, reason),
+                              })}
                               className="rounded-full font-bold text-xs px-4 py-2.5 text-white bg-rose-600 hover:bg-rose-700"
                             >
                               {L("Suspend operator")}
@@ -12146,7 +12184,13 @@ const downloadTicketPdf = async () => {
                             {L("Approve")}
                           </button>
                           <button
-                            onClick={() => handleAdminVehicleDecision(veh.id, false)}
+                            onClick={() => askAdminConfirm({
+                              title: L("Reject this vehicle?"),
+                              message: L("Vehicle {0} will be marked rejected. The operator must submit it again.", veh.regNo || veh.id),
+                              confirmLabel: L("Reject"),
+                              reasonLabel: L("Reason (optional):"),
+                              onConfirm: (reason) => handleAdminVehicleDecision(veh.id, false, reason),
+                            })}
                             disabled={vehicleDecisionBusyId === veh.id}
                             className="flex-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold py-1.5 rounded text-xs"
                           >
@@ -12156,7 +12200,13 @@ const downloadTicketPdf = async () => {
                       ) : veh.status === "APPROVED" ? (
                         <div className="pt-2">
                           <button
-                            onClick={() => handleAdminVehicleDecision(veh.id, false)}
+                            onClick={() => askAdminConfirm({
+                              title: L("Revoke approval for this vehicle?"),
+                              message: L("Vehicle {0} will lose its approval and cannot be used for new trips until it is approved again.", veh.regNo || veh.id),
+                              confirmLabel: L("Yes, revoke approval"),
+                              reasonLabel: L("Reason (optional):"),
+                              onConfirm: (reason) => handleAdminVehicleDecision(veh.id, false, reason),
+                            })}
                             disabled={vehicleDecisionBusyId === veh.id}
                             className="w-full bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-50 font-bold py-1.5 rounded text-xs"
                           >
@@ -12766,6 +12816,62 @@ const downloadTicketPdf = async () => {
           </div>
         );
       })()}
+
+      {/* Confirmation for destructive admin actions: the first click on
+          Revoke/Reject/Suspend only opens this; nothing changes until
+          the admin confirms here. Cancel (or tapping outside) is safe. */}
+      {adminConfirm && (
+        <div
+          className="fixed inset-0 z-[110] bg-slate-950/70 flex items-center justify-center p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="admin-confirm-title"
+          onClick={() => { if (!adminConfirmBusy) setAdminConfirm(null); }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-12 h-12 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center text-xl">
+              <i className="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h2 id="admin-confirm-title" className="text-xl font-black text-slate-900">
+              {adminConfirm.title}
+            </h2>
+            <p className="text-sm text-slate-600">{adminConfirm.message}</p>
+            {adminConfirm.reasonLabel && (
+              <label className="block text-sm font-bold text-slate-700">
+                {adminConfirm.reasonLabel}
+                <textarea
+                  value={adminConfirmReason}
+                  onChange={(e) => setAdminConfirmReason(e.target.value)}
+                  rows={3}
+                  autoFocus
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 font-normal text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-300"
+                />
+              </label>
+            )}
+            <div className="flex gap-3 justify-end">
+              <button
+                type="button"
+                disabled={adminConfirmBusy}
+                onClick={() => setAdminConfirm(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2.5 font-bold text-slate-700 disabled:opacity-50"
+              >
+                {L("Cancel")}
+              </button>
+              <button
+                type="button"
+                disabled={adminConfirmBusy || (adminConfirm.reasonRequired && !adminConfirmReason.trim())}
+                onClick={runAdminConfirm}
+                className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-4 py-2.5 font-bold text-white"
+              >
+                {adminConfirmBusy ? L("Please wait…") : adminConfirm.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Confirm trip start before changing trip status. */}
       {tripStartCandidate && (
