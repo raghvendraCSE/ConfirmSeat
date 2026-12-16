@@ -12,8 +12,11 @@
 // listing guest threads, so ids cannot be enumerated; but anyone the
 // guest shares the id/device with can read that one thread, and a
 // guest's name/phone are self-declared (no OTP). That is the honest
-// limit of guest chat without accounts — the ticket form remains as
-// the fallback for anything sensitive.
+// limit of guest chat without accounts.
+// Unified support (17 Dec 2026): this chat IS the support request —
+// category + priority live on the thread, status OPEN -> IN_PROGRESS
+// (admin replied) -> CLOSED replaces the old ticket form/statuses.
+// Old supportTickets stay readable in the admin legacy section only.
 
 import {
   collection,
@@ -32,6 +35,27 @@ import { db } from "./firebase.js";
 
 export const CHAT_MAX_TEXT = 1000;
 
+export const SUPPORT_CATEGORIES = [
+  "Booking problem",
+  "Payment problem",
+  "Refund request",
+  "Login / account",
+  "Operator verification",
+  "Vehicle or trip publishing",
+  "Trip / passenger issue",
+  "Other",
+];
+
+export const SUPPORT_PRIORITIES = ["Normal", "High", "Urgent"];
+
+export function cleanCategory(value) {
+  return SUPPORT_CATEGORIES.includes(value) ? value : "Other";
+}
+
+export function cleanPriority(value) {
+  return SUPPORT_PRIORITIES.includes(value) ? value : "Normal";
+}
+
 export function newGuestChatId() {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -49,13 +73,15 @@ export function userChatId(uid) {
 // For guests the same per-phone rate-limit stamp as guest tickets is
 // written in the batch, so a new guest chat from a phone is refused
 // within 60s of the last guest ticket/chat from that phone.
-export async function startChatWithMessage({ chatId, identity, text }) {
+export async function startChatWithMessage({ chatId, identity, text, category, priority }) {
   const clean = String(text || "").trim().slice(0, CHAT_MAX_TEXT);
   const threadRef = doc(db, "supportChats", chatId);
   const existing = await getDoc(threadRef).catch(() => null);
   const batch = writeBatch(db);
   if (existing?.exists()) {
     batch.update(threadRef, {
+      category: cleanCategory(category),
+      priority: cleanPriority(priority),
       status: "OPEN",
       lastMessage: clean.slice(0, 200),
       lastMessageAt: serverTimestamp(),
@@ -71,6 +97,8 @@ export async function startChatWithMessage({ chatId, identity, text }) {
       userPhone: String(identity.userPhone || "").slice(0, 15),
       userEmail: String(identity.userEmail || "").slice(0, 120),
       userRole: identity.userRole || "PASSENGER",
+      category: cleanCategory(category),
+      priority: cleanPriority(priority),
       status: "OPEN",
       lastMessage: clean.slice(0, 200),
       lastMessageAt: serverTimestamp(),
@@ -112,7 +140,9 @@ export async function sendChatMessage({ chatId, senderId, senderRole, text }) {
     createdAt: serverTimestamp(),
   });
   batch.update(doc(db, "supportChats", chatId), {
-    status: "OPEN",
+    // Ticket-style status: user message (re)opens, admin reply means
+    // the request is being handled. Admin closes explicitly.
+    status: senderRole === "ADMIN" ? "IN_PROGRESS" : "OPEN",
     lastMessage: clean.slice(0, 200),
     lastMessageAt: serverTimestamp(),
     lastSender: senderRole,

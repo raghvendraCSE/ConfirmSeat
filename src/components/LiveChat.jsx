@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   CHAT_MAX_TEXT,
+  SUPPORT_CATEGORIES,
+  SUPPORT_PRIORITIES,
   chatThreadExists,
   markChatRead,
   newGuestChatId,
@@ -15,8 +17,8 @@ import {
 } from "../lib/liveChat.js";
 
 // Live chat in Help & Support (17 Dec 2026). Two faces of one
-// component file: the passenger/guest chat box (in the SUPPORT view,
-// above the ticket form which stays as fallback) and the admin inbox
+// component file: the passenger/guest chat box (the whole SUPPORT
+// view — unified support, no separate ticket form) and the admin inbox
 // (in the admin dashboard). Messages arrive in real time via
 // Firestore onSnapshot on both sides.
 
@@ -42,6 +44,26 @@ function timeLabel(ts, language) {
 function isTyping(ts) {
   const date = ts?.toDate ? ts.toDate() : null;
   return Boolean(date && Date.now() - date.getTime() < 6000);
+}
+
+export function chatStatusLabel(status, L) {
+  if (status === "CLOSED") return L("Closed");
+  if (status === "IN_PROGRESS") return L("In progress");
+  return L("Open");
+}
+
+function StatusChip({ status, L }) {
+  const cls =
+    status === "CLOSED"
+      ? "bg-slate-200 text-slate-700"
+      : status === "IN_PROGRESS"
+        ? "bg-blue-100 text-blue-800"
+        : "bg-amber-100 text-amber-800";
+  return (
+    <span className={`text-[11px] font-extrabold rounded-full px-2 py-0.5 ${cls}`}>
+      {chatStatusLabel(status, L)}
+    </span>
+  );
 }
 
 function MessageList({ messages, mineRole, language, L, emptyText }) {
@@ -129,6 +151,9 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
   const [sending, setSending] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [sendError, setSendError] = useState("");
+  const [category, setCategory] = useState("Booking problem");
+  const [priority, setPriority] = useState("Normal");
+  const [honeypot, setHoneypot] = useState("");
   const openedAtRef = useRef(Date.now());
   const lastTypingRef = useRef(0);
   const lastSentRef = useRef(0);
@@ -170,6 +195,11 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
     if (chatId && thread?.unreadForUser > 0) markChatRead(chatId, "USER");
   }, [chatId, thread?.unreadForUser]);
 
+  useEffect(() => {
+    if (thread?.category) setCategory(thread.category);
+    if (thread?.priority) setPriority(thread.priority);
+  }, [thread?.category, thread?.priority]);
+
   const identity = currentUser
     ? {
         userId: currentUser.id,
@@ -193,6 +223,10 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
       showToast(L("Please wait a few seconds and try again."), "error");
       return;
     }
+    if (!currentUser && honeypot) {
+      showToast(L("Could not submit. Please try again."), "error");
+      return;
+    }
     if (!currentUser && !started) {
       if (!identity.userName || identity.userPhone.length < 10) {
         showToast(L("Please enter your name and a valid phone number."), "error");
@@ -208,7 +242,7 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
     try {
       if (!started) {
         const id = currentUser ? userChatId(currentUser.id) : newGuestChatId();
-        await startChatWithMessage({ chatId: id, identity, text });
+        await startChatWithMessage({ chatId: id, identity, text, category, priority });
         setActiveChatId(id);
         if (!currentUser) {
           const saved = { chatId: id, name: identity.userName, phone: identity.userPhone };
@@ -217,6 +251,10 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
           } catch { /* chat still works this session */ }
           setGuest(saved);
         }
+      } else if (thread?.status === "CLOSED") {
+        // Reopening starts a fresh request on the same thread, with
+        // the category/priority chosen above.
+        await startChatWithMessage({ chatId, identity, text, category, priority });
       } else {
         await sendChatMessage({
           chatId,
@@ -232,7 +270,7 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
       const msg =
         error?.code === "permission-denied" && !currentUser && !started
           ? L("Please wait a minute before sending another request from this phone number.")
-          : L("Message could not be sent. Check your connection, or use the form below.");
+          : L("Message could not be sent. Check your connection and try again.");
       setSendError(msg);
       showToast(msg, "error");
     } finally {
@@ -262,11 +300,11 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
         )}
       </div>
       <p className="text-sm text-slate-500">
-        {L("Chat with the ConfirmSeats team here. Replies appear instantly on this screen. If nobody is online, leave your message — or use the form below.")}
+        {L("Chat with the ConfirmSeats team here. Replies appear instantly on this screen. If nobody is online, leave your message and we will reply here.")}
       </p>
       {loadError && started && (
         <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
-          {L("Chat could not be loaded. Check your connection and refresh — or use the form below.")}
+          {L("Chat could not be loaded. Check your connection and refresh.")}
         </p>
       )}
       {!currentUser && !started && (
@@ -288,6 +326,55 @@ export function SupportLiveChat({ currentUser, language, L, showToast }) {
           />
         </div>
       )}
+      {(!started || thread?.status === "CLOSED") ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">{L("Problem type")}</label>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm bg-white"
+            >
+              {SUPPORT_CATEGORIES.map((c) => (
+                <option key={c} value={c}>{L(c)}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">{L("Priority")}</label>
+            <select
+              value={priority}
+              onChange={(e) => setPriority(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm bg-white"
+            >
+              {SUPPORT_PRIORITIES.map((pr) => (
+                <option key={pr} value={pr}>{L(pr)}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-bold rounded-full bg-teal-50 text-teal-800 px-2.5 py-1">
+            {L(thread?.category || "Other")}
+          </span>
+          <span className="font-bold rounded-full bg-slate-100 text-slate-600 px-2.5 py-1">
+            {L("{0} priority", L(thread?.priority || "Normal"))}
+          </span>
+          <StatusChip status={thread?.status} L={L} />
+        </div>
+      )}
+      {/* Honeypot: hidden from humans, bots fill every field. */}
+      <input
+        type="text"
+        name="website"
+        value={honeypot}
+        onChange={(e) => setHoneypot(e.target.value)}
+        tabIndex={-1}
+        autoComplete="off"
+        aria-hidden="true"
+        className="hidden"
+      />
       <MessageList
         messages={messages}
         mineRole="USER"
@@ -330,6 +417,8 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const lastTypingRef = useRef(0);
 
   useEffect(
@@ -351,6 +440,11 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
     );
   }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const visibleChats = chats.filter(
+    (c) =>
+      (categoryFilter === "ALL" || (c.category || "Other") === categoryFilter) &&
+      (statusFilter === "ALL" || (c.status || "OPEN") === statusFilter),
+  );
   const selected = chats.find((c) => c.id === selectedId) || null;
   const totalUnread = chats.reduce((sum, c) => sum + (Number(c.unreadForAdmin) || 0), 0);
 
@@ -374,7 +468,7 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
       setDraft("");
     } catch (error) {
       console.error("Admin chat reply failed:", error);
-      showToast(L("Message could not be sent. Check your connection, or use the form below."), "error");
+      showToast(L("Message could not be sent. Check your connection and try again."), "error");
     } finally {
       setSending(false);
     }
@@ -409,6 +503,30 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
           <i className="fa-solid fa-rotate-right mr-1"></i>{L("Refresh chats")}
         </button>
       </div>
+      <div className="flex flex-wrap gap-2">
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+          aria-label={L("Problem type")}
+        >
+          <option value="ALL">{L("All problem types")}</option>
+          {SUPPORT_CATEGORIES.map((c) => (
+            <option key={c} value={c}>{L(c)}</option>
+          ))}
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+          aria-label={L("Status")}
+        >
+          <option value="ALL">{L("All statuses")}</option>
+          <option value="OPEN">{L("Open")}</option>
+          <option value="IN_PROGRESS">{L("In progress")}</option>
+          <option value="CLOSED">{L("Closed")}</option>
+        </select>
+      </div>
       {state === "error" ? (
         <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
           {L("Chat could not be loaded. Check your connection and refresh — do not assume there are no chats.")}
@@ -418,12 +536,14 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
       ) : chats.length === 0 ? (
         <div className="text-sm text-slate-500 space-y-1">
           <p>{L("No live chats yet. New chats will appear here instantly.")}</p>
-          <p>{L("Chats start from the live chat box at the top of the Help & Support page. Support tickets from the form below appear in the ticket list, not here.")}</p>
+          <p>{L("Chats start from the Help & Support page. Old support tickets are in the legacy section below.")}</p>
         </div>
+      ) : visibleChats.length === 0 ? (
+        <p className="text-sm text-slate-500">{L("No chats match this filter.")}</p>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
           <div className="lg:col-span-2 space-y-2 max-h-96 overflow-y-auto pr-1">
-            {chats.map((chat) => (
+            {visibleChats.map((chat) => (
               <button
                 key={chat.id}
                 type="button"
@@ -446,7 +566,15 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
                 </span>
                 <span className="block text-xs text-slate-500 truncate mt-0.5">
                   {chat.userPhone || chat.userEmail || ""} · {chat.userRole || ""}
-                  {chat.status === "CLOSED" ? " · " + L("Closed") : ""}
+                </span>
+                <span className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                  <span className="text-[11px] font-bold rounded-full bg-teal-50 text-teal-800 px-2 py-0.5">
+                    {L(chat.category || "Other")}
+                  </span>
+                  <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${chat.priority === "Urgent" ? "bg-rose-100 text-rose-800" : chat.priority === "High" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
+                    {L("{0} priority", L(chat.priority || "Normal"))}
+                  </span>
+                  <StatusChip status={chat.status} L={L} />
                 </span>
                 <span className="block text-sm text-slate-600 truncate mt-1">
                   {chat.lastSender === "ADMIN" ? L("You: ") : ""}
@@ -467,6 +595,15 @@ export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
                     {selected.userName || L("ConfirmSeats user")}
                     <span className="block text-xs font-normal text-slate-500">
                       {selected.userPhone || ""} {selected.userEmail || ""}
+                    </span>
+                    <span className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                      <span className="text-[11px] font-bold rounded-full bg-teal-50 text-teal-800 px-2 py-0.5">
+                        {L(selected.category || "Other")}
+                      </span>
+                      <span className="text-[11px] font-bold rounded-full bg-slate-100 text-slate-600 px-2 py-0.5">
+                        {L("{0} priority", L(selected.priority || "Normal"))}
+                      </span>
+                      <StatusChip status={selected.status} L={L} />
                     </span>
                   </p>
                   <button

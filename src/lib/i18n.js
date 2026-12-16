@@ -1702,7 +1702,6 @@ export const HI_TEXT = {
   "Staff phone": "स्टाफ़ फ़ोन",
   "Start live sharing": "लाइव साझा करना शुरू करें",
   "Start trip": "यात्रा शुरू करें",
-  "Status": "स्थिति",
   "Stop live sharing": "लाइव साझा करना बंद करें",
   "Stop sharing your live location": "अपना लाइव स्थान साझा करना बंद करें",
   "Stop-wise:": "स्टॉप अनुसार:",
@@ -2060,7 +2059,7 @@ export const HI_TEXT = {
   "Loading…": "लोड हो रहा है…",
   // Live chat (17 Dec 2026)
   "Live chat with support": "सहायता से लाइव चैट",
-  "Chat with the ConfirmSeats team here. Replies appear instantly on this screen. If nobody is online, leave your message — or use the form below.": "ConfirmSeats टीम से यहाँ चैट करें। जवाब इसी स्क्रीन पर तुरंत दिखेगा। कोई ऑनलाइन न हो तो संदेश छोड़ दें — या नीचे वाला फ़ॉर्म भरें।",
+  "Chat with the ConfirmSeats team here. Replies appear instantly on this screen. If nobody is online, leave your message and we will reply here.": "ConfirmSeats टीम से यहाँ चैट करें। जवाब इसी स्क्रीन पर तुरंत दिखेगा। कोई ऑनलाइन न हो तो संदेश छोड़ दें, हम यहीं जवाब देंगे।",
   "Say hello — tell us your problem and we will reply here.": "नमस्ते कहें — अपनी समस्या बताएँ, हम यहीं जवाब देंगे।",
   "Type your message…": "अपना संदेश लिखें…",
   "Send": "भेजें",
@@ -2071,8 +2070,8 @@ export const HI_TEXT = {
   "Support is typing…": "सहायता टीम लिख रही है…",
   "Passenger is typing…": "यात्री लिख रहा है…",
   "This chat was closed. Send a message to reopen it.": "यह चैट बंद कर दी गई थी। दोबारा खोलने के लिए संदेश भेजें।",
-  "Message could not be sent. Check your connection, or use the form below.": "संदेश नहीं भेजा जा सका। अपना कनेक्शन जाँचें, या नीचे वाला फ़ॉर्म भरें।",
-  "Chat could not be loaded. Check your connection and refresh — or use the form below.": "चैट लोड नहीं हो सकी। कनेक्शन जाँचकर रिफ़्रेश करें — या नीचे वाला फ़ॉर्म भरें।",
+  "Message could not be sent. Check your connection and try again.": "संदेश नहीं भेजा जा सका। अपना कनेक्शन जाँचकर फिर कोशिश करें।",
+  "Chat could not be loaded. Check your connection and refresh.": "चैट लोड नहीं हो सकी। कनेक्शन जाँचकर रिफ़्रेश करें।",
   "Live chat inbox": "लाइव चैट इनबॉक्स",
   "Loading chats…": "चैट लोड हो रही है…",
   "No live chats yet. New chats will appear here instantly.": "अभी कोई लाइव चैट नहीं है। नई चैट यहाँ तुरंत दिखेगी।",
@@ -2085,7 +2084,19 @@ export const HI_TEXT = {
   "Closed": "बंद",
   "You: ": "आप: ",
   "Refresh chats": "चैट रिफ़्रेश करें",
-  "Chats start from the live chat box at the top of the Help & Support page. Support tickets from the form below appear in the ticket list, not here.": "चैट Help & Support पेज के सबसे ऊपर वाले लाइव चैट बॉक्स से शुरू होती है। नीचे वाले फ़ॉर्म की टिकट यहाँ नहीं, टिकट सूची में दिखती हैं।",
+  // Unified support (17 Dec 2026): chat + ticket merged
+  "All problem types": "सभी समस्या प्रकार",
+  "All statuses": "सभी स्थितियाँ",
+  "Status": "स्थिति",
+  "No chats match this filter.": "इस फ़िल्टर में कोई चैट नहीं है।",
+  "Tell us what went wrong in the chat below. The admin will review and reply here.": "नीचे चैट में बताएँ क्या गड़बड़ हुई। एडमिन देखकर यहीं जवाब देगा।",
+  "Your chat is saved securely in the cloud — the admin team can review and reply from any device.": "आपकी चैट क्लाउड में सुरक्षित सहेजी जाती है — एडमिन टीम किसी भी डिवाइस से देखकर जवाब दे सकती है।",
+  "Old support tickets (legacy)": "पुरानी सहायता टिकट (पुराना)",
+  "Old tickets only — new help requests arrive in the live chat inbox above. You can still reply to and close these.": "सिर्फ़ पुरानी टिकट — नई सहायता माँग ऊपर लाइव चैट इनबॉक्स में आती है। इनका जवाब देकर बंद कर सकते हैं।",
+  "No old tickets here. New requests appear in the live chat inbox above.": "यहाँ कोई पुरानी टिकट नहीं है। नई माँग ऊपर लाइव चैट इनबॉक्स में दिखेगी।",
+  "These are old tickets from before live chat. New help requests come through the chat above.": "ये लाइव चैट से पहले की पुरानी टिकट हैं। नई सहायता माँग ऊपर वाली चैट से आती है।",
+  "Open old support tickets": "खुली पुरानी सहायता टिकट",
+  "Chats start from the Help & Support page. Old support tickets are in the legacy section below.": "चैट Help & Support पेज से शुरू होती है। पुरानी सहायता टिकट नीचे पुराने वाले हिस्से में हैं।",
 };
 
 export function translateText(language, text, vars) {
