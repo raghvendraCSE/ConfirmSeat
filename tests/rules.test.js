@@ -242,6 +242,9 @@ beforeEach(async () => {
       status: "PENDING",
     });
     await setDoc(doc(db, "admins", "admin1"), { enabled: true });
+    // Default seed: Razorpay live, so existing RAZORPAY booking tests pass.
+    // The test-mode guard test removes this doc.
+    await setDoc(doc(db, "paymentsConfig", "public"), { mode: "live" });
     await setDoc(doc(db, "bookings", "CS-SEED"), validBooking({ id: "CS-SEED" }));
   });
 });
@@ -277,6 +280,18 @@ describe("bookings (verified passenger)", () => {
   it("can create a valid RAZORPAY booking with its seat claims", async () => {
     const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertSucceeds(createBookingTx(db, validBooking()));
+  });
+
+  it("test mode: non-admin RAZORPAY booking is blocked, CASH still works", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const { deleteDoc } = await import("firebase/firestore");
+      await deleteDoc(doc(ctx.firestore(), "paymentsConfig", "public"));
+    });
+    const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    await assertFails(createBookingTx(db, validBooking()));
+    await assertSucceeds(createBookingTx(db, validBooking({
+      paymentMode: "CASH", paymentStatus: "PENDING", razorpayPaymentId: null,
+    })));
   });
 
   it("rejects a booking with the wrong advancePaid (must be 20 x seats)", async () => {
