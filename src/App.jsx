@@ -117,6 +117,7 @@ import TripStatusBanner from "./components/TripStatusBanner.jsx";
 import DriverCarCard from "./components/DriverCarCard.jsx";
 import ShareTripButton from "./components/ShareTripButton.jsx";
 import TripAlertsButton from "./components/TripAlertsButton.jsx";
+import { SupportLiveChat, AdminLiveChatInbox } from "./components/LiveChat.jsx";
 import { listenForegroundAlerts } from "./lib/notifications.js";
 import {
   startLiveSharing,
@@ -8086,6 +8087,7 @@ const downloadTicketPdf = async () => {
                 {L("Tell us what went wrong. The admin can review your request and reply here.")}
               </p>
             </div>
+            <SupportLiveChat currentUser={currentUser} language={language} L={L} showToast={showToast} />
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
               <form
                 onSubmit={handleSupportSubmit}
@@ -12746,6 +12748,8 @@ const downloadTicketPdf = async () => {
                   {L("SOS reports are saved securely and shown here for admin review. In a real emergency, call 112 first.")}
                 </p>
               </div>
+
+              <AdminLiveChatInbox currentUser={currentUser} language={language} L={L} showToast={showToast} />
 
               {/* Support Ticket Management */}
               <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">

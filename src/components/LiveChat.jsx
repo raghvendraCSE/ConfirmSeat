@@ -1,0 +1,474 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  CHAT_MAX_TEXT,
+  markChatRead,
+  newGuestChatId,
+  sendChatMessage,
+  setChatStatus,
+  setTyping,
+  startChatWithMessage,
+  subscribeAdminChats,
+  subscribeChatMessages,
+  subscribeChatThread,
+  userChatId,
+} from "../lib/liveChat.js";
+
+// Live chat in Help & Support (17 Dec 2026). Two faces of one
+// component file: the passenger/guest chat box (in the SUPPORT view,
+// above the ticket form which stays as fallback) and the admin inbox
+// (in the admin dashboard). Messages arrive in real time via
+// Firestore onSnapshot on both sides.
+
+const GUEST_KEY = "confirmseat_guest_chat";
+
+function loadGuestChat() {
+  try {
+    return JSON.parse(localStorage.getItem(GUEST_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+
+function timeLabel(ts, language) {
+  const date = ts?.toDate ? ts.toDate() : ts ? new Date(ts) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString(language === "HI" ? "hi-IN" : "en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function isTyping(ts) {
+  const date = ts?.toDate ? ts.toDate() : null;
+  return Boolean(date && Date.now() - date.getTime() < 6000);
+}
+
+function MessageList({ messages, mineRole, language, L, emptyText }) {
+  const endRef = useRef(null);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages.length]);
+  return (
+    <div className="h-72 sm:h-80 overflow-y-auto rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+      {messages.length === 0 && (
+        <p className="text-sm text-slate-500 text-center py-8">{emptyText}</p>
+      )}
+      {messages.map((m) => {
+        const mine = m.senderRole === mineRole;
+        return (
+          <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+            <div
+              className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${
+                mine
+                  ? "bg-brand-teal text-white rounded-br-md"
+                  : "bg-white border border-slate-200 text-slate-800 rounded-bl-md"
+              }`}
+            >
+              {!mine && (
+                <p className="text-[11px] font-extrabold text-brand-teal mb-0.5">
+                  {m.senderRole === "ADMIN" ? L("ConfirmSeats Support") : L("Passenger")}
+                </p>
+              )}
+              <p className="whitespace-pre-wrap break-words">{m.text}</p>
+              <p className={`text-[10px] mt-1 text-right ${mine ? "text-teal-100" : "text-slate-400"}`}>
+                {timeLabel(m.createdAt, language)}
+              </p>
+            </div>
+          </div>
+        );
+      })}
+      <div ref={endRef} />
+    </div>
+  );
+}
+
+function Composer({ value, onChange, onSend, sending, L, placeholder }) {
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSend();
+      }}
+      className="flex items-end gap-2"
+    >
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            onSend();
+          }
+        }}
+        rows={1}
+        maxLength={CHAT_MAX_TEXT}
+        placeholder={placeholder}
+        className="flex-1 rounded-xl border border-slate-300 px-3 py-3 text-sm resize-none focus:outline-none focus:border-brand-teal"
+      />
+      <button
+        type="submit"
+        disabled={sending || !value.trim()}
+        className="rounded-xl bg-brand-teal hover:bg-brand-tealDark text-white font-extrabold px-4 py-3 text-sm disabled:opacity-50 shrink-0"
+      >
+        <i className={`fa-solid ${sending ? "fa-spinner fa-spin" : "fa-paper-plane"} mr-1`}></i>
+        {L("Send")}
+      </button>
+    </form>
+  );
+}
+
+// Passenger / guest side.
+export function SupportLiveChat({ currentUser, language, L, showToast }) {
+  const [guest, setGuest] = useState(loadGuestChat);
+  const [guestName, setGuestName] = useState(guest?.name || "");
+  const [guestPhone, setGuestPhone] = useState(guest?.phone || "");
+  const [thread, setThread] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const openedAtRef = useRef(Date.now());
+  const lastTypingRef = useRef(0);
+  const lastSentRef = useRef(0);
+
+  const chatId = currentUser ? userChatId(currentUser.id) : guest?.chatId || null;
+  const started = Boolean(thread) || messages.length > 0;
+
+  useEffect(() => {
+    if (!chatId) return undefined;
+    setLoadError(false);
+    const offThread = subscribeChatThread(chatId, setThread, () => setLoadError(true));
+    const offMsgs = subscribeChatMessages(chatId, setMessages, () => setLoadError(true));
+    return () => {
+      offThread();
+      offMsgs();
+    };
+  }, [chatId]);
+
+  useEffect(() => {
+    if (chatId && thread?.unreadForUser > 0) markChatRead(chatId, "USER");
+  }, [chatId, thread?.unreadForUser]);
+
+  const identity = currentUser
+    ? {
+        userId: currentUser.id,
+        userName: currentUser.fullName || currentUser.businessName || "",
+        userPhone: currentUser.phone || "",
+        userEmail: currentUser.email || "",
+        userRole: currentUser.role === "OPERATOR" ? "OPERATOR" : "PASSENGER",
+      }
+    : {
+        userId: "guest",
+        userName: guestName.trim(),
+        userPhone: guestPhone.replace(/\D/g, "").slice(-10),
+        userEmail: "",
+        userRole: "PASSENGER",
+      };
+
+  const send = async () => {
+    const text = draft.trim();
+    if (!text || sending) return;
+    if (Date.now() - lastSentRef.current < 1500) {
+      showToast(L("Please wait a few seconds and try again."), "error");
+      return;
+    }
+    if (!currentUser && !started) {
+      if (!identity.userName || identity.userPhone.length < 10) {
+        showToast(L("Please enter your name and a valid phone number."), "error");
+        return;
+      }
+      if (Date.now() - openedAtRef.current < 3000) {
+        showToast(L("Please wait a few seconds and try again."), "error");
+        return;
+      }
+    }
+    setSending(true);
+    try {
+      if (!started) {
+        const id = currentUser ? userChatId(currentUser.id) : newGuestChatId();
+        await startChatWithMessage({ chatId: id, identity, text });
+        if (!currentUser) {
+          const saved = { chatId: id, name: identity.userName, phone: identity.userPhone };
+          try {
+            localStorage.setItem(GUEST_KEY, JSON.stringify(saved));
+          } catch { /* chat still works this session */ }
+          setGuest(saved);
+        }
+      } else {
+        await sendChatMessage({
+          chatId,
+          senderId: identity.userId,
+          senderRole: "USER",
+          text,
+        });
+      }
+      lastSentRef.current = Date.now();
+      setDraft("");
+    } catch (error) {
+      console.error("Live chat send failed:", error);
+      showToast(
+        error?.code === "permission-denied" && !currentUser && !started
+          ? L("Please wait a minute before sending another request from this phone number.")
+          : L("Message could not be sent. Check your connection, or use the form below."),
+        "error",
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const onDraft = (value) => {
+    setDraft(value);
+    if (chatId && started && Date.now() - lastTypingRef.current > 4000) {
+      lastTypingRef.current = Date.now();
+      setTyping(chatId, "USER");
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-sm">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-extrabold text-brand-navy text-lg">
+          <i className="fa-solid fa-comments text-brand-teal mr-2"></i>
+          {L("Live chat with support")}
+        </h2>
+        {thread?.unreadForUser > 0 && (
+          <span className="text-xs font-extrabold rounded-full bg-rose-600 text-white px-2.5 py-1">
+            {thread.unreadForUser} {L("new")}
+          </span>
+        )}
+      </div>
+      <p className="text-sm text-slate-500">
+        {L("Chat with the ConfirmSeats team here. Replies appear instantly on this screen. If nobody is online, leave your message — or use the form below.")}
+      </p>
+      {loadError && started && (
+        <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
+          {L("Chat could not be loaded. Check your connection and refresh — or use the form below.")}
+        </p>
+      )}
+      {!currentUser && !started && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input
+            value={guestName}
+            onChange={(e) => setGuestName(e.target.value)}
+            maxLength={80}
+            placeholder={L("Your name")}
+            className="rounded-xl border border-slate-300 px-3 py-3 text-sm"
+          />
+          <input
+            value={guestPhone}
+            onChange={(e) => setGuestPhone(e.target.value)}
+            maxLength={15}
+            inputMode="tel"
+            placeholder={L("10-digit mobile number")}
+            className="rounded-xl border border-slate-300 px-3 py-3 text-sm"
+          />
+        </div>
+      )}
+      <MessageList
+        messages={messages}
+        mineRole="USER"
+        language={language}
+        L={L}
+        emptyText={L("Say hello — tell us your problem and we will reply here.")}
+      />
+      {isTyping(thread?.typingAdminAt) && (
+        <p className="text-xs text-slate-500 italic">{L("Support is typing…")}</p>
+      )}
+      {thread?.status === "CLOSED" && (
+        <p className="text-xs text-slate-500">
+          {L("This chat was closed. Send a message to reopen it.")}
+        </p>
+      )}
+      <Composer
+        value={draft}
+        onChange={onDraft}
+        onSend={send}
+        sending={sending}
+        L={L}
+        placeholder={L("Type your message…")}
+      />
+      <p className="text-xs text-slate-500">
+        {L("Do not include passwords, OTPs, full Aadhaar numbers or payment card details.")}
+      </p>
+    </div>
+  );
+}
+
+// Admin side: inbox with unread badges + reply.
+export function AdminLiveChatInbox({ currentUser, language, L, showToast }) {
+  const [chats, setChats] = useState([]);
+  const [state, setState] = useState("loading");
+  const [selectedId, setSelectedId] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const lastTypingRef = useRef(0);
+
+  useEffect(
+    () =>
+      subscribeAdminChats(
+        (rows) => {
+          setChats(rows);
+          setState("ready");
+        },
+        () => setState("error"),
+      ),
+    [],
+  );
+
+  useEffect(() => {
+    if (!selectedId) return undefined;
+    return subscribeChatMessages(selectedId, setMessages, () =>
+      showToast(L("Chat could not be loaded. Check your connection and refresh."), "error"),
+    );
+  }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const selected = chats.find((c) => c.id === selectedId) || null;
+  const totalUnread = chats.reduce((sum, c) => sum + (Number(c.unreadForAdmin) || 0), 0);
+
+  const openChat = (chat) => {
+    setSelectedId(chat.id);
+    setMessages([]);
+    if (chat.unreadForAdmin > 0) markChatRead(chat.id, "ADMIN");
+  };
+
+  const send = async () => {
+    const text = draft.trim();
+    if (!text || !selectedId || sending) return;
+    setSending(true);
+    try {
+      await sendChatMessage({
+        chatId: selectedId,
+        senderId: currentUser.id,
+        senderRole: "ADMIN",
+        text,
+      });
+      setDraft("");
+    } catch (error) {
+      console.error("Admin chat reply failed:", error);
+      showToast(L("Message could not be sent. Check your connection, or use the form below."), "error");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const toggleStatus = async () => {
+    if (!selected) return;
+    try {
+      await setChatStatus(selected.id, selected.status === "CLOSED" ? "OPEN" : "CLOSED");
+    } catch {
+      showToast(L("Could not save this right now. Please try again."), "error");
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-lg font-extrabold text-brand-navy">
+          <i className="fa-solid fa-comments text-brand-teal mr-2"></i>
+          {L("Live chat inbox")}
+          {totalUnread > 0 && (
+            <span className="ml-2 text-xs font-extrabold rounded-full bg-rose-600 text-white px-2.5 py-1 align-middle">
+              {totalUnread} {L("unread")}
+            </span>
+          )}
+        </h3>
+      </div>
+      {state === "error" ? (
+        <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
+          {L("Chat could not be loaded. Check your connection and refresh — do not assume there are no chats.")}
+        </p>
+      ) : state === "loading" ? (
+        <p className="text-sm text-slate-500">{L("Loading chats…")}</p>
+      ) : chats.length === 0 ? (
+        <p className="text-sm text-slate-500">{L("No live chats yet. New chats will appear here instantly.")}</p>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+          <div className="lg:col-span-2 space-y-2 max-h-96 overflow-y-auto pr-1">
+            {chats.map((chat) => (
+              <button
+                key={chat.id}
+                type="button"
+                onClick={() => openChat(chat)}
+                className={`w-full text-left rounded-xl border p-3 transition ${
+                  chat.id === selectedId
+                    ? "border-brand-teal bg-teal-50"
+                    : "border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-slate-800 truncate">
+                    {chat.userName || L("ConfirmSeats user")}
+                  </span>
+                  {chat.unreadForAdmin > 0 && (
+                    <span className="text-[11px] font-extrabold rounded-full bg-rose-600 text-white px-2 py-0.5 shrink-0">
+                      {chat.unreadForAdmin}
+                    </span>
+                  )}
+                </span>
+                <span className="block text-xs text-slate-500 truncate mt-0.5">
+                  {chat.userPhone || chat.userEmail || ""} · {chat.userRole || ""}
+                  {chat.status === "CLOSED" ? " · " + L("Closed") : ""}
+                </span>
+                <span className="block text-sm text-slate-600 truncate mt-1">
+                  {chat.lastSender === "ADMIN" ? L("You: ") : ""}
+                  {chat.lastMessage || ""}
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="lg:col-span-3 space-y-3">
+            {!selected ? (
+              <p className="text-sm text-slate-500 text-center py-10">
+                {L("Select a chat to read and reply.")}
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-extrabold text-slate-800">
+                    {selected.userName || L("ConfirmSeats user")}
+                    <span className="block text-xs font-normal text-slate-500">
+                      {selected.userPhone || ""} {selected.userEmail || ""}
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={toggleStatus}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    {selected.status === "CLOSED" ? L("Reopen chat") : L("Close chat")}
+                  </button>
+                </div>
+                <MessageList
+                  messages={messages}
+                  mineRole="ADMIN"
+                  language={language}
+                  L={L}
+                  emptyText={L("No messages in this chat yet.")}
+                />
+                {isTyping(selected.typingUserAt) && (
+                  <p className="text-xs text-slate-500 italic">{L("Passenger is typing…")}</p>
+                )}
+                <Composer
+                  value={draft}
+                  onChange={(value) => {
+                    setDraft(value);
+                    if (Date.now() - lastTypingRef.current > 4000) {
+                      lastTypingRef.current = Date.now();
+                      setTyping(selectedId, "ADMIN");
+                    }
+                  }}
+                  onSend={send}
+                  sending={sending}
+                  L={L}
+                  placeholder={L("Reply to the passenger…")}
+                />
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

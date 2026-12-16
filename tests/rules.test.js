@@ -1020,3 +1020,77 @@ describe("admin batch 4 — trip/booking control, passenger block, guest spam gu
     await assertFails(batch2.commit());
   });
 });
+
+describe("live chat (17 Dec 2026)", () => {
+  const thread = (overrides = {}) => ({
+    userId: "passenger1", userName: "Test", userPhone: "9876543210",
+    userEmail: "passenger@example.com", userRole: "PASSENGER",
+    status: "OPEN", lastMessage: "hello", lastMessageAt: serverTimestamp(),
+    lastSender: "USER", unreadForAdmin: 1, unreadForUser: 0,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    ...overrides,
+  });
+  const msg = (overrides = {}) => ({
+    senderId: "passenger1", senderRole: "USER", text: "hello",
+    createdAt: serverTimestamp(), ...overrides,
+  });
+
+  it("passenger starts own thread + message in one batch; other passenger cannot read", async () => {
+    const pDb = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    const batch = writeBatch(pDb);
+    batch.set(doc(pDb, "supportChats", "user_passenger1"), thread());
+    batch.set(doc(pDb, "supportChats", "user_passenger1", "messages", "m1"), msg());
+    await assertSucceeds(batch.commit());
+    const p2Db = testEnv.authenticatedContext(PASSENGER2.sub, PASSENGER2).firestore();
+    await assertFails(getDoc(doc(p2Db, "supportChats", "user_passenger1")));
+    await assertFails(getDocs(collection(p2Db, "supportChats", "user_passenger1", "messages")));
+    await assertFails(getDocs(collection(p2Db, "supportChats")));
+  });
+
+  it("admin reads inbox and replies; passenger cannot fake an admin message", async () => {
+    const aDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(getDocs(collection(aDb, "supportChats")));
+    const batch = writeBatch(aDb);
+    batch.set(doc(aDb, "supportChats", "user_passenger1", "messages", "m2"),
+      msg({ senderId: "admin1", senderRole: "ADMIN", text: "namaste" }));
+    batch.update(doc(aDb, "supportChats", "user_passenger1"), {
+      lastMessage: "namaste", lastMessageAt: serverTimestamp(),
+      lastSender: "ADMIN", unreadForUser: 1, unreadForAdmin: 0,
+      updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(batch.commit());
+    const pDb = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    const fake = writeBatch(pDb);
+    fake.set(doc(pDb, "supportChats", "user_passenger1", "messages", "m3"),
+      msg({ senderRole: "ADMIN", text: "fake" }));
+    fake.update(doc(pDb, "supportChats", "user_passenger1"), {
+      lastMessage: "fake", lastMessageAt: serverTimestamp(),
+      lastSender: "ADMIN", updatedAt: serverTimestamp(),
+    });
+    await assertFails(fake.commit());
+  });
+
+  it("guest chat needs unguessable id + rate stamp; guest threads cannot be listed", async () => {
+    const gDb = testEnv.unauthenticatedContext().firestore();
+    const chatId = "guest_0123456789abcdef0123456789abcdef";
+    // Guessable id refused even with stamp.
+    const bad = writeBatch(gDb);
+    bad.set(doc(gDb, "supportChats", "guest_1"),
+      thread({ userId: "guest", userEmail: "", userPhone: "9812345678" }));
+    bad.set(doc(gDb, "guestTicketLimits", "9812345678"),
+      { lastTicketAt: serverTimestamp(), ticketId: "guest_1" }, { merge: true });
+    await assertFails(bad.commit());
+    // Proper id + stamp + first message accepted.
+    const batch = writeBatch(gDb);
+    batch.set(doc(gDb, "supportChats", chatId),
+      thread({ userId: "guest", userEmail: "", userPhone: "9812345678" }));
+    batch.set(doc(gDb, "supportChats", chatId, "messages", "m1"),
+      msg({ senderId: "guest" }));
+    batch.set(doc(gDb, "guestTicketLimits", "9812345678"),
+      { lastTicketAt: serverTimestamp(), ticketId: chatId }, { merge: true });
+    await assertSucceeds(batch.commit());
+    // Knowing the id reads the thread; listing all chats is denied.
+    await assertSucceeds(getDoc(doc(gDb, "supportChats", chatId)));
+    await assertFails(getDocs(collection(gDb, "supportChats")));
+  });
+});

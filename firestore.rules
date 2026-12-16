@@ -1514,6 +1514,115 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Live chat (17 Dec 2026): supportChats/{chatId} thread summary +
+    // supportChats/{chatId}/messages. Logged-in users own one thread
+    // (id user_<uid>). Guests use an unguessable random id
+    // (guest_<128-bit hex>) kept on their device: knowing the id is
+    // the credential, listing guest threads is denied so ids cannot
+    // be enumerated, but a guest's name/phone are self-declared (no
+    // OTP) and anyone holding the id can read that one thread. New
+    // guest chats reuse the per-phone 60s rate-limit stamp.
+    match /supportChats/{chatId} {
+      function chatFields() {
+        return request.resource.data.keys().hasOnly([
+          'userId', 'userName', 'userPhone', 'userEmail', 'userRole',
+          'status', 'lastMessage', 'lastMessageAt', 'lastSender',
+          'unreadForAdmin', 'unreadForUser', 'typingUserAt',
+          'typingAdminAt', 'createdAt', 'updatedAt'
+        ]);
+      }
+      function validChatSummary() {
+        return chatFields()
+          && request.resource.data.userName is string
+          && request.resource.data.userName.size() <= 100
+          && request.resource.data.userPhone is string
+          && request.resource.data.userPhone.size() <= 15
+          && request.resource.data.userEmail is string
+          && request.resource.data.userEmail.size() <= 120
+          && request.resource.data.userRole in ['PASSENGER', 'OPERATOR']
+          && request.resource.data.status in ['OPEN', 'CLOSED']
+          && request.resource.data.lastMessage is string
+          && request.resource.data.lastMessage.size() <= 200
+          && request.resource.data.lastSender in ['USER', 'ADMIN']
+          && request.resource.data.unreadForAdmin is int
+          && request.resource.data.unreadForAdmin >= 0
+          && request.resource.data.unreadForAdmin <= 1000
+          && request.resource.data.unreadForUser is int
+          && request.resource.data.unreadForUser >= 0
+          && request.resource.data.unreadForUser <= 1000;
+      }
+      allow get: if isAdmin()
+        || (verifiedUser() && resource.data.userId == request.auth.uid)
+        || resource.data.userId == 'guest';
+      allow list: if isAdmin()
+        || (verifiedUser() && resource.data.userId == request.auth.uid);
+      allow create: if validChatSummary()
+        && request.resource.data.status == 'OPEN'
+        && request.resource.data.lastSender == 'USER'
+        && request.resource.data.lastMessageAt == request.time
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && ((isOwner(request.resource.data.userId)
+              && chatId == 'user_' + request.auth.uid)
+            || (request.resource.data.userId == 'guest'
+              && chatId.matches('guest_[0-9a-f]{32}')
+              && request.resource.data.userName.size() > 0
+              && request.resource.data.userPhone.matches('[0-9]{10}')
+              && existsAfter(/databases/$(database)/documents/guestTicketLimits/$(request.resource.data.userPhone))
+              && getAfter(/databases/$(database)/documents/guestTicketLimits/$(request.resource.data.userPhone)).data.lastTicketAt == request.time
+              && getAfter(/databases/$(database)/documents/guestTicketLimits/$(request.resource.data.userPhone)).data.ticketId == chatId));
+      allow update: if validChatSummary()
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.userName == resource.data.userName
+        && request.resource.data.userPhone == resource.data.userPhone
+        && request.resource.data.userEmail == resource.data.userEmail
+        && request.resource.data.userRole == resource.data.userRole
+        && (isAdmin()
+          || (resource.data.userId == 'guest'
+              && (request.resource.data.lastSender == resource.data.lastSender
+                || request.resource.data.lastSender != 'ADMIN')
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'status', 'lastMessage', 'lastMessageAt', 'lastSender',
+                'unreadForAdmin', 'unreadForUser', 'typingUserAt', 'updatedAt'
+              ]))
+          || (verifiedUser() && resource.data.userId == request.auth.uid
+              && (request.resource.data.lastSender == resource.data.lastSender
+                || request.resource.data.lastSender != 'ADMIN')
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'status', 'lastMessage', 'lastMessageAt', 'lastSender',
+                'unreadForAdmin', 'unreadForUser', 'typingUserAt', 'updatedAt'
+              ])));
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function parentChat() {
+          return get(/databases/$(database)/documents/supportChats/$(chatId)).data;
+        }
+        allow get, list: if isAdmin()
+          || parentChat().userId == 'guest'
+          || (verifiedUser() && parentChat().userId == request.auth.uid);
+        allow create: if request.resource.data.keys().hasOnly([
+              'senderId', 'senderRole', 'text', 'createdAt'
+            ])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 1000
+          && request.resource.data.createdAt == request.time
+          // Thread summary must move in the same batch (unread/last).
+          && getAfter(/databases/$(database)/documents/supportChats/$(chatId)).data.lastMessageAt == request.time
+          && ((request.resource.data.senderRole == 'ADMIN'
+                && isAdmin()
+                && request.resource.data.senderId == request.auth.uid)
+              || (request.resource.data.senderRole == 'USER'
+                && ((getAfter(/databases/$(database)/documents/supportChats/$(chatId)).data.userId == 'guest'
+                      && request.resource.data.senderId == 'guest')
+                    || (verifiedUser()
+                      && getAfter(/databases/$(database)/documents/supportChats/$(chatId)).data.userId == request.auth.uid
+                      && request.resource.data.senderId == request.auth.uid))));
+        allow update, delete: if false;
+      }
+    }
+
     // Guest ticket rate limit (batch 4): one stamp doc per phone number.
     // A guest write must stamp server time and be >=60s after the last
     // guest ticket from that phone. No reads for guests (the doc id is a
