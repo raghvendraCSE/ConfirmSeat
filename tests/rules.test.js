@@ -756,6 +756,17 @@ describe("vehicle document privacy (16 Dec 2026)", () => {
   });
 
   it("operator cannot stamp their own review or swap documents after approval", async () => {
+    // Approve first: while PENDING the operator may still fix their own
+    // documents, so the swap must be attempted after the decision.
+    const adminDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(
+      updateDoc(doc(adminDb, "vehicles", "VEH2"), {
+        status: "APPROVED",
+        documents: { rc: "VERIFIED", fitness: "NOT_UPLOADED", permit: "NOT_UPLOADED", insurance: "NOT_UPLOADED" },
+        reviewedBy: "admin1",
+        reviewedAt: serverTimestamp(),
+      }),
+    );
     const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertFails(
       setDoc(
@@ -777,3 +788,5 @@ describe("vehicle document privacy (16 Dec 2026)", () => {
     );
   });
 });
+
+// CI rerun marker: vehicle document privacy rules.
