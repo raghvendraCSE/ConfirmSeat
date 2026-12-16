@@ -75,7 +75,7 @@ export function buildTripPaymentRecord({
     operatorId,
     // FREE (admin exemption) and TRIAL publishes record amount 0 so
     // collections never count money that was not paid.
-    amount: status === "PAID" ? tripPublishFeeRupees() : 0,
+    amount: status === "PAID" || status === "MANUAL_PENDING" ? tripPublishFeeRupees() : 0,
     paymentId,
     publishAttemptId,
     status,

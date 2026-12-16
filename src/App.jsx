@@ -45,6 +45,10 @@ import {
 import { getOperatorStaff, getOperatorExpenses, addOperatorStaff, addOperatorExpense } from "./lib/operatorRecords.js";
 import { uploadOperatorDoc } from "./lib/storageUpload.js";
 import {
+  subscribeAdminPaymentConfig,
+  saveAdminPaymentConfig,
+} from "./lib/activationRequests.js";
+import {
   saveOperatorUpiId,
   subscribeOperatorStatus,
 } from "./lib/operatorStatus.js";
@@ -131,6 +135,8 @@ import {
 } from "./lib/seatLocks.js";
 import {
   isRazorpayConfigured,
+  isRazorpayTestMode,
+  canUseRazorpay,
   openRazorpayCheckout,
 } from "./lib/razorpay.js";
 import {
@@ -965,6 +971,8 @@ function App() {
   const [supportFilter, setSupportFilter] = useState("ALL");
   // Admin batch 4: trip/booking/passenger search + block records.
   const [adminTripSearch, setAdminTripSearch] = useState("");
+  const [adminUpiId, setAdminUpiId] = useState("");
+  const [adminUpiInput, setAdminUpiInput] = useState("");
   const [adminBookingSearch, setAdminBookingSearch] = useState("");
   const [adminPassengerSearch, setAdminPassengerSearch] = useState("");
   const [blockedUsersMap, setBlockedUsersMap] = useState({});
@@ -3183,7 +3191,7 @@ const downloadTicketPdf = async () => {
     setActiveLockTimer(600); // 600 seconds
     setCurrentView("CHECKOUT");
     // Default payment mode: online when Razorpay is configured, else cash.
-    setPayMode(isRazorpayConfigured() ? "RAZORPAY" : "CASH");
+    setPayMode(canUseRazorpay(isAdminVerified) ? "RAZORPAY" : "CASH");
     setUtrInput("");
     showToast(
       L("Seats temporarily locked for 10:00 minutes. Please complete advance payment."),
@@ -3195,10 +3203,17 @@ const downloadTicketPdf = async () => {
   // upi://pay link shown at checkout for direct-UPI bookings.
   const operatorUpiId =
     operatorStatusMap[selectedTrip?.operatorId || ""]?.upiId || "";
+  // Admin UPI (config/payment) — shown to non-admin users for manual UPI
+  // payment until Razorpay live arrives.
+  useEffect(() => subscribeAdminPaymentConfig((cfg) => {
+    setAdminUpiId(cfg?.adminUpiId || "");
+    setAdminUpiInput((prev) => prev || cfg?.adminUpiId || "");
+  }), []);
+  const checkoutUpiId = adminUpiId || operatorUpiId;
   const upiPayString =
-    operatorUpiId && selectedTrip
-      ? `upi://pay?pa=${encodeURIComponent(operatorUpiId)}&pn=${encodeURIComponent(
-          selectedTrip.operatorName || "ConfirmSeats",
+    checkoutUpiId && selectedTrip
+      ? `upi://pay?pa=${encodeURIComponent(checkoutUpiId)}&pn=${encodeURIComponent(
+          adminUpiId ? "ConfirmSeats" : selectedTrip.operatorName || "ConfirmSeats",
         )}&am=${20 * selectedSeats.length}&cu=INR`
       : "";
 
@@ -3215,6 +3230,11 @@ const downloadTicketPdf = async () => {
   // Razorpay Checkout for the ₹20/passenger advance. Fails closed: with no
   // Razorpay key (or if checkout cannot open) NO booking is confirmed.
   const handleRazorpayPayment = async () => {
+    if (!canUseRazorpay(isAdminVerified)) {
+      showToast(t("checkout.onlineComingSoon"), "warning");
+      setPayMode("CASH");
+      return;
+    }
     if (!isRazorpayConfigured()) {
       showToast(
         L("Online payment is not available right now, so the booking was not confirmed. Please try again later."),
@@ -7314,8 +7334,10 @@ const downloadTicketPdf = async () => {
                       id: "RAZORPAY",
                       label: t("checkout.modeOnline"),
                       icon: "fa-solid fa-credit-card",
-                      disabled: !isRazorpayConfigured(),
-                      disabledNote: t("checkout.onlineUnavailable"),
+                      disabled: !canUseRazorpay(isAdminVerified),
+                      disabledNote: isRazorpayTestMode()
+                        ? t("checkout.onlineComingSoon")
+                        : t("checkout.onlineUnavailable"),
                     },
                     {
                       id: "CASH",
@@ -7328,7 +7350,7 @@ const downloadTicketPdf = async () => {
                       id: "UPI_MANUAL",
                       label: t("checkout.modeUpi"),
                       icon: "fa-solid fa-mobile-screen",
-                      disabled: !operatorUpiId,
+                      disabled: !checkoutUpiId,
                       disabledNote: t("checkout.upiMissing"),
                     },
                   ].map((method) => (
@@ -7353,17 +7375,19 @@ const downloadTicketPdf = async () => {
                     {t("checkout.cashNote")}
                   </div>
                 )}
-                {payMode === "UPI_MANUAL" && operatorUpiId && (
+                {payMode === "UPI_MANUAL" && checkoutUpiId && (
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-3">
                     <p className="font-medium text-slate-600">
                       {t("checkout.upiNote")}
                     </p>
                     <UpiQr
                       upiString={upiPayString}
-                      upiId={operatorUpiId}
+                      upiId={checkoutUpiId}
                       size={180}
                       L={L}
                     />
+                    <p className="text-center font-bold">{L("Pay ₹{0} to this UPI ID, then enter the UTR below. Booking stays pending until payment is verified.", 20 * selectedSeats.length)}</p>
+                    <button type="button" className="w-full rounded-xl border border-slate-300 py-2 font-bold" onClick={() => { navigator.clipboard?.writeText(checkoutUpiId); showToast(L("UPI ID copied."), "success"); }}>{L("Copy UPI ID")}: {checkoutUpiId}</button>
                     <div>
                       <label className="block text-xs font-bold text-slate-600 mb-1">
                         {t("checkout.utrLabel")}
@@ -7387,7 +7411,7 @@ const downloadTicketPdf = async () => {
                     </div>
                   </div>
                 )}
-                {payMode === "UPI_MANUAL" && !operatorUpiId && (
+                {payMode === "UPI_MANUAL" && !checkoutUpiId && (
                   <p className="text-xs text-slate-500">
                     {t("checkout.upiMissing")}
                   </p>
@@ -7402,9 +7426,11 @@ const downloadTicketPdf = async () => {
               >
                 <i className="fa-solid fa-shield-halved mt-0.5"></i>
                 <span>
-                  {isRazorpayConfigured()
+                  {canUseRazorpay(isAdminVerified)
                     ? t("checkout.razorpayNote")
-                    : t("checkout.offlineNote")}
+                    : isRazorpayTestMode()
+                      ? t("checkout.onlineComingSoonNote")
+                      : t("checkout.offlineNote")}
                 </span>
               </div>
 
@@ -7438,9 +7464,9 @@ const downloadTicketPdf = async () => {
                   disabled={
                     selectedSeats.length === 0 ||
                     paymentSimState === "PROCESSING" ||
-                    (payMode === "RAZORPAY" && !isRazorpayConfigured()) ||
+                    (payMode === "RAZORPAY" && !canUseRazorpay(isAdminVerified)) ||
                     (payMode === "UPI_MANUAL" &&
-                      (!operatorUpiId || !utrInput.trim()))
+                      (!checkoutUpiId || !utrInput.trim()))
                   }
                   className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-xl shadow-md transition-all flex items-center justify-center space-x-2"
                 >
@@ -9140,12 +9166,27 @@ const downloadTicketPdf = async () => {
                       (startTrial || isTrialActive(statusRecord));
 
                     if (!freePublish && !trialPublish && !attempt.paymentId) {
+                      if (!canUseRazorpay(isAdminVerified)) {
+                        if (!adminUpiId) {
+                          throw new Error(L("Online payment is coming soon. Please contact Help & Support to publish this trip."));
+                        }
+                        const utr = window.prompt(
+                          L("Pay ₹{0} to ConfirmSeats UPI ID {1}, then enter the UTR / transaction reference here. The trip will stay hidden until admin verifies the payment.", publishFeeRupees(tripsToPublish.length), adminUpiId),
+                        );
+                        if (!utr || utr.trim().length < 6) {
+                          throw new Error(L("UTR is required. Trip was not published."));
+                        }
+                        attempt.paymentId = utr.trim().toUpperCase();
+                        attempt.manualUpi = true;
+                      }
                       const amountRupees = publishFeeRupees(
                         tripsToPublish.length,
                       );
                       setPublishPayProcessing(true);
                       try {
-                        if (!isRazorpayConfigured()) {
+                        if (attempt.manualUpi) {
+                          // UTR already collected above; admin verifies.
+                        } else if (!isRazorpayConfigured()) {
                           attempt.paymentId =
                             "pay_DEMO" + Date.now().toString(36).toUpperCase();
                         } else {
@@ -9197,7 +9238,9 @@ const downloadTicketPdf = async () => {
                         );
                       }
                       tripsToPublish.forEach((trip) => {
-                        batch.set(doc(db, "trips", trip.id), trip);
+                        batch.set(doc(db, "trips", trip.id), attempt.manualUpi
+                          ? { ...trip, status: "SUSPENDED", manualPaymentUtr: attempt.paymentId, manualPaymentAmount: 49 }
+                          : trip);
                         const paymentId = freePublish
                           ? "FREE_ADMIN"
                           : trialPublish
@@ -9215,7 +9258,9 @@ const downloadTicketPdf = async () => {
                               ? "FREE"
                               : trialPublish
                                 ? "TRIAL"
-                                : "PAID",
+                                : attempt.manualUpi
+                                  ? "MANUAL_PENDING"
+                                  : "PAID",
                           }),
                         );
                       });
@@ -12111,6 +12156,7 @@ const downloadTicketPdf = async () => {
                               <div className="text-slate-500">
                                 {tr.operatorName || tr.operatorId} · {tr.regNo} · {L(tr.status || "UNKNOWN")} · {liveBookings} {L("live booking(s)")}
                                 {tr.adminHidden ? ` · ${L("Hidden by admin")}` : ""}
+                                {tr.manualPaymentUtr ? ` · ${L("Manual UPI UTR")}: ${tr.manualPaymentUtr}` : ""}
                               </div>
                             </div>
                             <div className="flex flex-wrap gap-2">
@@ -12122,6 +12168,14 @@ const downloadTicketPdf = async () => {
                                   reasonLabel: L("Reason (optional):"),
                                   onConfirm: (reason) => handleAdminTripHide(tr, true, reason),
                                 })}>{L("Hide trip")}</button>
+                              )}
+                              {tr.status === "SUSPENDED" && tr.manualPaymentUtr && (
+                                <button type="button" className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white" onClick={() => askAdminConfirm({
+                                  title: L("Approve manual UPI payment?"),
+                                  message: L("UTR {0} verified? Trip {1} will become live.", tr.manualPaymentUtr, tr.id),
+                                  confirmLabel: L("Approve & publish"),
+                                  onConfirm: () => handleAdminTripHide(tr, false, ""),
+                                })}>{L("Approve UPI & publish")}</button>
                               )}
                               {tr.status === "SUSPENDED" && tr.adminHidden && (
                                 <button type="button" className="rounded-lg border border-emerald-300 px-3 py-1.5 text-xs font-bold text-emerald-800" onClick={() => handleAdminTripHide(tr, false, "")}>{L("Restore trip")}</button>
@@ -12222,6 +12276,19 @@ const downloadTicketPdf = async () => {
                     </div>
                   );
                 })()}
+              </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
+                <h3 className="text-lg font-extrabold text-brand-navy">{L("ConfirmSeats UPI ID (manual payments)")}</h3>
+                <p className="text-xs text-slate-500">{L("Shown to passengers and operators for UPI payment until online payment goes live. They submit a UTR; you verify and approve.")}</p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input value={adminUpiInput} onChange={(e) => setAdminUpiInput(e.target.value)} placeholder="name@okhdfc" className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                  <button type="button" className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white" onClick={async () => {
+                    try { await saveAdminPaymentConfig(adminUpiInput); showToast(L("Admin UPI ID saved."), "success"); }
+                    catch (e) { showToast(L(e?.message) || L("Could not save UPI ID."), "error"); }
+                  }}>{L("Save UPI ID")}</button>
+                </div>
+                {adminUpiId && <p className="text-xs font-bold">{L("Current")}: {adminUpiId}</p>}
               </div>
 
               {/* Booking overview for support and reconciliation; payment status is still demo-only. */}

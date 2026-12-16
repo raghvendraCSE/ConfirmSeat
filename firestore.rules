@@ -76,6 +76,16 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
     }
+    // Razorpay test-mode guard (17 Dec 2026): while paymentsConfig/public
+    // mode is not 'live' (default, doc may not exist), Razorpay-paid
+    // bookings / trip publish fees are admin-only, because a test payment
+    // moves no real money. When the live key is installed, admin sets
+    // paymentsConfig/public { mode: 'live' } and public payment opens.
+    function razorpayLive() {
+      return exists(/databases/$(database)/documents/paymentsConfig/public)
+        && get(/databases/$(database)/documents/paymentsConfig/public).data.get('mode', 'test') == 'live';
+    }
+    function canPayRazorpay() { return razorpayLive() || isAdmin(); }
     function isApprovedOperator() {
       return verifiedUser()
         && exists(/databases/$(database)/documents/operatorApplications/$(request.auth.uid))
@@ -249,6 +259,7 @@ service cloud.firestore {
         && b.rescheduledFrom is string
         && (
           (b.paymentMode == 'RAZORPAY'
+            && canPayRazorpay()
             && b.status == 'CONFIRMED'
             && b.paymentStatus == 'ADVANCE_PAID'
             && isPaymentId(b.razorpayPaymentId)
@@ -570,6 +581,16 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /paymentsConfig/{configId} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && configId == 'public'
+        && request.resource.data.keys().hasOnly(['mode', 'updatedAt'])
+        && request.resource.data.mode in ['test', 'live'];
+      allow delete: if isAdmin();
+    }
+
     // Per-trip publish fee records (16 Dec 2026): one doc per published
     // trip, id {paymentId}_{tripId}, written in the SAME batch as the
     // trip. PAID (amount 49) needs a Razorpay-shaped payment id
@@ -595,8 +616,13 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.operatorId == request.auth.uid
         && (
           (request.resource.data.status == 'PAID'
+            && canPayRazorpay()
             && request.resource.data.amount == 49
             && isPaymentId(request.resource.data.paymentId))
+          || (request.resource.data.status == 'MANUAL_PENDING'
+            && request.resource.data.amount == 49
+            && request.resource.data.paymentId is string
+            && request.resource.data.paymentId.size() >= 6)
           || (request.resource.data.status == 'FREE'
             && request.resource.data.amount == 0
             && request.resource.data.paymentId == 'FREE_ADMIN'
@@ -735,6 +761,9 @@ service cloud.firestore {
         && request.resource.data.operatorId == request.auth.uid
         && request.resource.data.id == tripId
         && (request.resource.data.status == 'SCHEDULED'
+          || (request.resource.data.status == 'SUSPENDED'
+            && request.resource.data.manualPaymentUtr is string
+            && request.resource.data.manualPaymentUtr.size() >= 6)
           || (('legacyImportedAt' in request.resource.data)
             && request.resource.data.status in ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED']))
         // v2.6 (11 Dec 2026, P0 #6 — approved vehicles are snapshots): a
@@ -754,7 +783,7 @@ service cloud.firestore {
           'originId', 'destinationId', 'boardingPoint', 'dropPoint',
           'departureTime', 'estimatedArrivalTime',
           'date', 'farePerKm', 'baseFare', 'acceptedPaymentMethods', 'status',
-          'safetyInspectionCompleted', 'legacyImportedAt', 'legacyImportedBy'
+          'safetyInspectionCompleted', 'legacyImportedAt', 'legacyImportedBy', 'manualPaymentUtr', 'manualPaymentAmount'
         ])
         && (!('operatorPhoto' in request.resource.data)
           || request.resource.data.operatorPhoto is string)
