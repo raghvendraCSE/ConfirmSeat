@@ -31,6 +31,8 @@ import {
   migrateLegacyBrowserData,
   saveCloudRecords,
   subscribeCloudCollection,
+  subscribeVehicleDocuments,
+  moveLegacyVehicleSecrets,
   submitTripRating,
   subscribeTripRatings,
 } from "./lib/cloudData.js";
@@ -133,7 +135,7 @@ import {
   buildTripPaymentRecord,
 } from "./lib/tripPayments.js";
 import { verifyVehicleRc } from "./lib/rcVerification.js";
-import { passwordChecks, isStrongPassword } from "./lib/coreLogic.ts";
+import { passwordChecks, isStrongPassword, splitVehicleDocuments, reviewedDocumentStatuses, VEHICLE_DOCUMENT_KEYS } from "./lib/coreLogic.ts";
 import { motion, AnimatePresence } from "framer-motion";
 import { staggerContainer, staggerItem } from "./motion.jsx";
 import "./styles.css";
@@ -707,6 +709,10 @@ function App() {
   // Demo seed trips must never show — a failed load shows an error, not
   // stale demo data.
   const [vehicles, setVehicles] = useState([]);
+  // Private vehicle document records (URLs + review stamp), keyed by
+  // vehicle id. Only admins and the owning operator can read these.
+  const [vehicleDocumentRecords, setVehicleDocumentRecords] = useState({});
+  const [vehicleDecisionBusyId, setVehicleDecisionBusyId] = useState(null);
   const [trips, setTrips] = useState([]);
   // Loading flag is set by the Firestore subscriptions; no UI reads it yet.
   const [firestoreDataLoading, setFirestoreDataLoading] = useState(true);
@@ -1305,6 +1311,24 @@ function App() {
       cancelled = true;
     };
   }, [currentUser?.id]);
+
+  // Private document records for admin review / operator's own vehicles.
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setVehicleDocumentRecords({});
+      return undefined;
+    }
+    const role = isAdminVerified ? "ADMIN" : currentUser.role;
+    if (role !== "ADMIN" && role !== "OPERATOR") {
+      setVehicleDocumentRecords({});
+      return undefined;
+    }
+    return subscribeVehicleDocuments(
+      { id: currentUser.id, role },
+      setVehicleDocumentRecords,
+      (error) => console.warn("Vehicle documents loading failed:", error),
+    );
+  }, [currentUser?.id, currentUser?.role, isAdminVerified]);
   // Operator requests are sourced from Firestore only.
   const [firestoreOperatorRequests, setFirestoreOperatorRequests] = useState(
     [],
@@ -4256,11 +4280,13 @@ const downloadTicketPdf = async () => {
         model: v.model,
         approvedCapacity: v.capacity,
         layoutType: type ? type.layout : "car4",
+        // No documents were collected at signup, so nothing is verified;
+        // the operator uploads them with the vehicle for admin review.
         documents: {
-          rc: "VERIFIED",
-          fitness: "VERIFIED",
-          permit: "VERIFIED",
-          insurance: "VERIFIED",
+          rc: "NOT_UPLOADED",
+          fitness: "NOT_UPLOADED",
+          permit: "NOT_UPLOADED",
+          insurance: "NOT_UPLOADED",
         },
         status: "APPROVED",
         rating: 0,
@@ -4559,37 +4585,71 @@ const downloadTicketPdf = async () => {
         };
   };
 
-  // Admin Action: Verify Vehicle Document & Approve Vehicle
-  const handleAdminVehicleDecision = (vehId, approved) => {
-    // Write the decision to Firestore so it survives refresh and syncs
-    // across devices. Best-effort: the local state update below still runs.
-    updateDoc(doc(db, "vehicles", vehId), {
-      status: approved ? "APPROVED" : "REJECTED",
-      documents: {
-        rc: approved ? "VERIFIED" : "REJECTED",
-        fitness: approved ? "VERIFIED" : "REJECTED",
-        permit: approved ? "VERIFIED" : "REJECTED",
-        insurance: approved ? "VERIFIED" : "REJECTED",
-      },
-    }).catch((error) => console.warn("Could not save vehicle decision to Firestore:", error));
-    setVehicles((prev) =>
-      prev.map((v) => {
-        if (v.id === vehId) {
-          return {
-            ...v,
-            status: approved ? "APPROVED" : "REJECTED",
-            documents: {
-              rc: approved ? "VERIFIED" : "REJECTED",
-              fitness: approved ? "VERIFIED" : "REJECTED",
-              permit: approved ? "VERIFIED" : "REJECTED",
-              insurance: approved ? "VERIFIED" : "REJECTED",
-            },
-          };
-        }
-        return v;
-      }),
+  // Admin Action: Verify Vehicle Document & Approve Vehicle.
+  // The decision is written first (vehicles status/statuses + the private
+  // vehicleDocuments record with URLs preserved and the reviewer stamp, in
+  // one batch); local state and the success toast happen ONLY after the
+  // write confirms. A failed write keeps the vehicle pending and shows an
+  // error — never a false success. A document that was never uploaded
+  // stays NOT_UPLOADED; it can never become VERIFIED.
+  const handleAdminVehicleDecision = async (vehId, approved) => {
+    if (vehicleDecisionBusyId) return;
+    const veh = vehicles.find((v) => v.id === vehId);
+    if (!veh) return;
+    const record = vehicleDocumentRecords[vehId] || {};
+    const legacy = splitVehicleDocuments(veh.documents);
+    const documentUrls = { ...legacy.urls, ...(record.documentUrls || {}) };
+    if (approved && !documentUrls.rc) {
+      showToast(
+        L("RC document is not uploaded, so this vehicle cannot be approved yet."),
+        "error",
+      );
+      return;
+    }
+    const statuses = reviewedDocumentStatuses(
+      veh.documents,
+      Object.keys(documentUrls),
+      approved,
     );
-
+    setVehicleDecisionBusyId(vehId);
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, "vehicles", vehId), {
+        status: approved ? "APPROVED" : "REJECTED",
+        documents: statuses,
+        reviewedBy: currentUser.id,
+        reviewedAt: serverTimestamp(),
+      });
+      batch.set(
+        doc(db, "vehicleDocuments", vehId),
+        {
+          operatorId: veh.operatorId || record.operatorId || "",
+          ...(Object.keys(documentUrls).length ? { documentUrls } : {}),
+          documentStatus: statuses,
+          reviewedBy: currentUser.id,
+          reviewedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+      await batch.commit();
+    } catch (error) {
+      console.error("Could not save vehicle decision to Firestore:", error);
+      showToast(
+        L("Could not save the decision. The vehicle is still pending — please try again."),
+        "error",
+      );
+      return;
+    } finally {
+      setVehicleDecisionBusyId(null);
+    }
+    setVehicles((prev) =>
+      prev.map((v) =>
+        v.id === vehId
+          ? { ...v, status: approved ? "APPROVED" : "REJECTED", documents: statuses }
+          : v,
+      ),
+    );
     const logEntry = {
       id: "LOG-" + Date.now(),
       time: new Date().toLocaleTimeString(),
@@ -4601,6 +4661,23 @@ const downloadTicketPdf = async () => {
       L("Vehicle {0} marked as {1}.", vehId, approved ? "APPROVED" : "REJECTED"),
       approved ? "success" : "error",
     );
+  };
+
+  // One-off admin migration: move legacy document URLs out of the publicly
+  // listable vehicles docs into private vehicleDocuments records.
+  const handleMoveLegacyVehicleSecrets = async () => {
+    try {
+      const { moved } = await moveLegacyVehicleSecrets({ role: "ADMIN" });
+      showToast(
+        moved
+          ? L("Moved document links of {0} vehicle(s) to private storage.", moved)
+          : L("No public document links found. Everything is already private."),
+        "success",
+      );
+    } catch (error) {
+      console.error("Legacy vehicle document migration failed:", error);
+      showToast(L("Could not move the document links. Please try again."), "error");
+    }
   };
 
   // Operator signup: a single Account form. Identity, licence, vehicle and
@@ -10807,10 +10884,10 @@ const downloadTicketPdf = async () => {
                       insuranceValidUpto: vehicleForm.insuranceValidUpto,
                       ...(uploadedDocs.vehiclePhoto ? { vehiclePhotoUrl: uploadedDocs.vehiclePhoto } : {}),
                       documents: {
-                        rc: uploadedDocs.rc || "PENDING_REVIEW",
-                        fitness: uploadedDocs.fitness || "PENDING_REVIEW",
-                        permit: uploadedDocs.permit || "PENDING_REVIEW",
-                        insurance: uploadedDocs.insurance || "PENDING_REVIEW",
+                        rc: uploadedDocs.rc || "NOT_UPLOADED",
+                        fitness: uploadedDocs.fitness || "NOT_UPLOADED",
+                        permit: uploadedDocs.permit || "NOT_UPLOADED",
+                        insurance: uploadedDocs.insurance || "NOT_UPLOADED",
                       },
                       ...(vehicleForm.comfortTags.length
                         ? { comfortTags: vehicleForm.comfortTags }
@@ -11677,6 +11754,13 @@ const downloadTicketPdf = async () => {
                     <p className="text-xs text-slate-500">
                       {L("Only vehicles with verified RC, Fitness, and Permit may be published.")}
                     </p>
+                    <button
+                      type="button"
+                      onClick={handleMoveLegacyVehicleSecrets}
+                      className="mt-2 rounded-xl bg-white border border-brand-teal text-brand-teal hover:bg-teal-50 font-bold px-3 py-1.5 text-xs"
+                    >
+                      {L("Move old public document links to private storage")}
+                    </button>
                   </div>
                 </div>
 
@@ -11746,39 +11830,87 @@ const downloadTicketPdf = async () => {
                         );
                       })()}
 
-                      {/* Document Badges */}
-                      <div className="pt-2 border-t border-slate-200 grid grid-cols-2 gap-1 text-xs">
-                        <span className="text-slate-600">
-                          {L("RC:")}{" "}
-                          <strong className="text-emerald-700">
-                            {veh.documents.rc}
-                          </strong>
-                        </span>
-                        <span className="text-slate-600">
-                          {L("Fitness:")}{" "}
-                          <strong className="text-emerald-700">
-                            {veh.documents.fitness}
-                          </strong>
-                        </span>
-                        <span className="text-slate-600">
-                          {L("Permit:")}{" "}
-                          <strong
-                            className={
-                              veh.documents.permit === "VERIFIED"
-                                ? "text-emerald-700"
-                                : "text-amber-700"
-                            }
-                          >
-                            {veh.documents.permit}
-                          </strong>
-                        </span>
-                        <span className="text-slate-600">
-                          {L("Insurance:")}{" "}
-                          <strong className="text-emerald-700">
-                            {veh.documents.insurance}
-                          </strong>
-                        </span>
+                      {/* Documents: private URLs (owner/admin record) with
+                          thumbnails so the admin actually sees each file
+                          before deciding; missing files say so plainly. */}
+                      <div className="pt-2 border-t border-slate-200 grid grid-cols-2 gap-2 text-xs">
+                        {VEHICLE_DOCUMENT_KEYS.map((key) => {
+                          const record = vehicleDocumentRecords[veh.id] || {};
+                          const legacy = splitVehicleDocuments(veh.documents);
+                          const url =
+                            record.documentUrls?.[key] || legacy.urls[key] || "";
+                          const status =
+                            record.documentStatus?.[key] ||
+                            legacy.statuses[key];
+                          const label = {
+                            rc: L("RC:"),
+                            fitness: L("Fitness:"),
+                            permit: L("Permit:"),
+                            insurance: L("Insurance:"),
+                          }[key];
+                          const isPdf = /\.pdf(\?|$)/i.test(url);
+                          return (
+                            <div key={key} className="space-y-1">
+                              <div className="text-slate-600">
+                                {label}{" "}
+                                <strong
+                                  className={
+                                    status === "VERIFIED"
+                                      ? "text-emerald-700"
+                                      : status === "REJECTED"
+                                        ? "text-rose-700"
+                                        : "text-amber-700"
+                                  }
+                                >
+                                  {url
+                                    ? L(status)
+                                    : L("Not uploaded")}
+                                </strong>
+                              </div>
+                              {url && !isPdf && (
+                                <a href={url} target="_blank" rel="noreferrer">
+                                  <img
+                                    src={url}
+                                    alt={label}
+                                    className="h-20 w-full object-cover rounded-lg border border-slate-200"
+                                    loading="lazy"
+                                  />
+                                </a>
+                              )}
+                              {url && (
+                                <a
+                                  href={url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-brand-teal font-bold underline"
+                                >
+                                  {L("View document")}
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
+                      {(vehicleDocumentRecords[veh.id]?.reviewedAt ||
+                        veh.reviewedAt) && (
+                        <div className="text-xs text-slate-500">
+                          {L("Reviewed")}{" "}
+                          {(() => {
+                            const at =
+                              vehicleDocumentRecords[veh.id]?.reviewedAt ||
+                              veh.reviewedAt;
+                            const date =
+                              typeof at?.toDate === "function"
+                                ? at.toDate()
+                                : new Date(at);
+                            return Number.isNaN(date.getTime())
+                              ? ""
+                              : date.toLocaleString(
+                                  language === "HI" ? "hi-IN" : "en-IN",
+                                );
+                          })()}
+                        </div>
+                      )}
 
                       {/* Decision Buttons */}
                       <div className="pt-2 flex space-x-2">
@@ -11786,7 +11918,8 @@ const downloadTicketPdf = async () => {
                           onClick={() =>
                             handleAdminVehicleDecision(veh.id, true)
                           }
-                          className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-1.5 rounded text-xs"
+                          disabled={vehicleDecisionBusyId === veh.id}
+                          className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold py-1.5 rounded text-xs"
                         >
                           {L("Approve")}
                         </button>
@@ -11794,7 +11927,8 @@ const downloadTicketPdf = async () => {
                           onClick={() =>
                             handleAdminVehicleDecision(veh.id, false)
                           }
-                          className="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-bold py-1.5 rounded text-xs"
+                          disabled={vehicleDecisionBusyId === veh.id}
+                          className="flex-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold py-1.5 rounded text-xs"
                         >
                           {L("Reject")}
                         </button>

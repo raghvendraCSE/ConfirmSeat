@@ -419,3 +419,34 @@ test("password policy: 8+ chars with a letter and a number", () => {
   assert.deepEqual(passwordChecks("ram12345"), { length: true, letter: true, number: true });
   assert.deepEqual(passwordChecks("123"), { length: false, letter: false, number: true });
 });
+
+import { splitVehicleDocuments, reviewedDocumentStatuses } from "../src/lib/coreLogic.ts";
+
+test("vehicle documents: URLs split out, public doc keeps statuses only", () => {
+  const { statuses, urls } = splitVehicleDocuments({
+    rc: "https://firebasestorage.example/rc.jpg?token=x",
+    fitness: "PENDING_REVIEW",
+    permit: "VERIFIED",
+  });
+  assert.deepEqual(statuses, {
+    rc: "UPLOADED",
+    fitness: "NOT_UPLOADED",
+    permit: "VERIFIED",
+    insurance: "NOT_UPLOADED",
+  });
+  assert.deepEqual(Object.keys(urls), ["rc"]);
+});
+
+test("vehicle documents: missing upload never becomes VERIFIED", () => {
+  const out = reviewedDocumentStatuses(
+    { rc: "UPLOADED", fitness: "NOT_UPLOADED" },
+    ["rc"],
+    true,
+  );
+  assert.equal(out.rc, "VERIFIED");
+  assert.equal(out.fitness, "NOT_UPLOADED");
+  assert.equal(out.permit, "NOT_UPLOADED");
+  const rejected = reviewedDocumentStatuses({}, ["insurance"], false);
+  assert.equal(rejected.insurance, "REJECTED");
+  assert.equal(rejected.rc, "NOT_UPLOADED");
+});

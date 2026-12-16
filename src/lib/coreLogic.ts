@@ -158,3 +158,55 @@ export function isStrongPassword(password: string): boolean {
   const checks = passwordChecks(password);
   return checks.length && checks.letter && checks.number;
 }
+
+// Vehicle document privacy (16 Dec 2026): vehicles/{id} is publicly
+// listable, so it may carry ONLY document statuses — never download URLs.
+// URLs live in vehicleDocuments/{id} (owner + admin read). A missing upload
+// is NOT_UPLOADED and can never become VERIFIED by an approval.
+export const VEHICLE_DOCUMENT_KEYS = ["rc", "fitness", "permit", "insurance"] as const;
+export type VehicleDocumentKey = (typeof VEHICLE_DOCUMENT_KEYS)[number];
+export type VehicleDocumentStatus =
+  | "UPLOADED"
+  | "NOT_UPLOADED"
+  | "VERIFIED"
+  | "REJECTED";
+
+export function splitVehicleDocuments(
+  documents: Record<string, unknown> | null | undefined,
+): {
+  statuses: Record<VehicleDocumentKey, VehicleDocumentStatus>;
+  urls: Partial<Record<VehicleDocumentKey, string>>;
+} {
+  const statuses = {} as Record<VehicleDocumentKey, VehicleDocumentStatus>;
+  const urls: Partial<Record<VehicleDocumentKey, string>> = {};
+  for (const key of VEHICLE_DOCUMENT_KEYS) {
+    const value = documents?.[key];
+    if (typeof value === "string" && /^https?:\/\//i.test(value)) {
+      statuses[key] = "UPLOADED";
+      urls[key] = value;
+    } else if (value === "VERIFIED" || value === "REJECTED" || value === "UPLOADED") {
+      statuses[key] = value;
+    } else {
+      // PENDING_REVIEW / NOT_UPLOADED / missing / anything else: no file.
+      statuses[key] = "NOT_UPLOADED";
+    }
+  }
+  return { statuses, urls };
+}
+
+// Statuses after an admin decision: only a document that was actually
+// uploaded can be VERIFIED/REJECTED; a missing one stays NOT_UPLOADED.
+export function reviewedDocumentStatuses(
+  documents: Record<string, unknown> | null | undefined,
+  uploadedKeys: Iterable<string>,
+  approved: boolean,
+): Record<VehicleDocumentKey, VehicleDocumentStatus> {
+  const uploaded = new Set(uploadedKeys);
+  const { statuses } = splitVehicleDocuments(documents);
+  const out = {} as Record<VehicleDocumentKey, VehicleDocumentStatus>;
+  for (const key of VEHICLE_DOCUMENT_KEYS) {
+    const hasFile = uploaded.has(key) || statuses[key] === "UPLOADED";
+    out[key] = hasFile ? (approved ? "VERIFIED" : "REJECTED") : "NOT_UPLOADED";
+  }
+  return out;
+}
