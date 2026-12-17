@@ -1281,6 +1281,14 @@ it("unified support: category/priority required and validated on create", async 
     }));
     const gDb = testEnv.unauthenticatedContext().firestore();
     const guestId = "guest_0123456789abcdef0123456789abcdef";
+    const guestBatch = writeBatch(gDb);
+    guestBatch.set(doc(gDb, "supportChats", guestId),
+      thread({ userId: "guest", userEmail: "", userPhone: "9812345678" }));
+    guestBatch.set(doc(gDb, "supportChats", guestId, "messages", "m1"),
+      msg({ senderId: "guest" }));
+    guestBatch.set(doc(gDb, "guestTicketLimits", "9812345678"),
+      { lastTicketAt: serverTimestamp(), ticketId: guestId }, { merge: true });
+    await assertSucceeds(guestBatch.commit());
     await assertFails(updateDoc(doc(gDb, "supportChats", guestId), {
       status: "CLOSED", updatedAt: serverTimestamp(),
     }));
