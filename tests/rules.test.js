@@ -1271,9 +1271,6 @@ it("unified support: category/priority required and validated on create", async 
   it("user/guest cannot close or mark in-progress; only reopen (batch 1)", async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), "supportChats", "user_passenger1"), thread());
-      const guestId = "guest_0123456789abcdef0123456789abcdef";
-      await setDoc(doc(ctx.firestore(), "supportChats", guestId),
-        thread({ userId: "guest", userEmail: "", userPhone: "9812345678" }));
     });
     const pDb = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertFails(updateDoc(doc(pDb, "supportChats", "user_passenger1"), {
