@@ -6,6 +6,8 @@ const ROUTE_LINKS = [
   { label: 'Lucknow to Ayodhya', href: '/lucknow-to-ayodhya-bus-booking' },
   { label: 'Lucknow to Varanasi', href: '/lucknow-to-varanasi-bus-booking' },
   { label: 'Lucknow to Gorakhpur', href: '/lucknow-to-gorakhpur-bus-booking' },
+  { label: 'Lucknow to Azamgarh', href: '/lucknow-to-azamgarh-bus-booking' },
+  { label: 'Azamgarh to Lucknow', href: '/azamgarh-to-lucknow-bus-booking' },
   { label: 'All routes', href: '/purvanchal-expressway-bus-booking' },
 ];
 
