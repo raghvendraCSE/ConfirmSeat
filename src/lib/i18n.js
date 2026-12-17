@@ -1130,6 +1130,8 @@ export const HI_TEXT = {
   "Moved document links of {0} vehicle(s) to private storage.": "{0} वाहन(ओं) के दस्तावेज़ लिंक निजी भंडारण में ले जाए गए।",
   "No public document links found. Everything is already private.": "कोई सार्वजनिक दस्तावेज़ लिंक नहीं मिला। सब कुछ पहले से निजी है।",
   "Could not move the document links. Please try again.": "दस्तावेज़ लिंक नहीं ले जाए जा सके। कृपया फिर से प्रयास करें।",
+  "Run this once in a while: it should say no public document links were found. If it moves any, old shared links still work — ask that operator to re-upload the document so the link changes.": "इसे समय-समय पर चलाएँ: इसमें आना चाहिए कि कोई सार्वजनिक दस्तावेज़ लिंक नहीं मिला। यदि कुछ हटे, तो पुराने साझा लिंक अब भी काम करेंगे — उस ऑपरेटर से दस्तावेज़ दोबारा अपलोड करवाएँ ताकि लिंक बदल जाए।",
+  "Warning: {0} other vehicle(s) use this same registration number. Check before approving.": "चेतावनी: {0} अन्य वाहन भी यही पंजीकरण संख्या उपयोग कर रहे हैं। स्वीकृत करने से पहले जाँचें।",
   "Done": "हो गया",
   "Dostpur Toll Intercept": "दोस्तपुर टोल इंटरसेप्ट",
   "Download QR": "क्यूआर डाउनलोड करें",
