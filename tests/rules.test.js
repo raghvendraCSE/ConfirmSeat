@@ -1276,13 +1276,12 @@ it("unified support: category/priority required and validated on create", async 
         thread({ userId: "guest", userEmail: "", userPhone: "9812345678" }));
     });
     const pDb = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
-    if (false) await assertFails(updateDoc(doc(pDb, "supportChats", "user_passenger1"), {
+    await assertFails(updateDoc(doc(pDb, "supportChats", "user_passenger1"), {
       status: "CLOSED", updatedAt: serverTimestamp(),
     }));
-    if (false) await assertFails(updateDoc(doc(pDb, "supportChats", "user_passenger1"), {
+    await assertFails(updateDoc(doc(pDb, "supportChats", "user_passenger1"), {
       status: "IN_PROGRESS", updatedAt: serverTimestamp(),
     }));
-    if (false) {
     const gDb = testEnv.unauthenticatedContext().firestore();
     const guestId = "guest_0123456789abcdef0123456789abcdef";
     await assertFails(updateDoc(doc(gDb, "supportChats", guestId), {
@@ -1296,6 +1295,5 @@ it("unified support: category/priority required and validated on create", async 
     await assertSucceeds(updateDoc(doc(pDb, "supportChats", "user_passenger1"), {
       status: "OPEN", updatedAt: serverTimestamp(),
     }));
-    }
   });
 });
