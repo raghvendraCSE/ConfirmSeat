@@ -6505,8 +6505,8 @@ const downloadTicketPdf = async () => {
                       className="lift-hover relative overflow-hidden bg-white rounded-2xl border border-slate-200 hover:border-[#008CFF]/50 p-5 sm:p-6 hover:shadow-xl hover:shadow-slate-900/10 flex flex-col md:flex-row md:items-center justify-between gap-6"
                     >
                       {/* Photo thumbnail */}
-                      <div className="shrink-0 -mx-5 -mt-5 sm:-mx-6 sm:-mt-6 md:mx-0 md:mt-0 mb-1 md:mb-0 md:self-stretch">
-                        {(trip.driverPhotoUrl || trip.driverPhoto || trip.operatorPhoto) ? (<img src={trip.driverPhotoUrl || trip.driverPhoto || trip.operatorPhoto} alt={trip.driverName || trip.operatorName} loading="lazy" className="w-full md:w-44 h-52 md:h-full object-cover object-top md:rounded-xl" />) : (<img src="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=600&q=70" alt={L("Car on the expressway")} loading="lazy" className="w-full md:w-44 h-36 md:h-full object-cover md:rounded-xl" />)}
+                      <div className="shrink-0 flex justify-center md:items-center mb-1 md:mb-0 md:self-stretch">
+                        {(trip.driverPhotoUrl || trip.driverPhoto || trip.operatorPhoto) ? (<img src={trip.driverPhotoUrl || trip.driverPhoto || trip.operatorPhoto} alt={trip.driverName || trip.operatorName} loading="lazy" className="w-44 h-52 md:h-full max-h-56 object-cover object-top rounded-[50%] ring-4 ring-slate-100 shadow-md" />) : (<img src="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=600&q=70" alt={L("Car on the expressway")} loading="lazy" className="w-44 h-52 md:h-full max-h-56 object-cover rounded-[50%] ring-4 ring-slate-100 shadow-md" />)}
                       </div>
                       {/* Left Column: Operator & Timing */}
                       <div className="space-y-3 flex-1">
