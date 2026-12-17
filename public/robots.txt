@@ -2,4 +2,24 @@
 User-agent: *
 Allow: /
 
+# AI answer engines may read public pages (AEO/GEO)
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+# Machine-readable summary for AI assistants: https://confirmseats.in/llms.txt
 Sitemap: https://confirmseats.in/sitemap.xml

@@ -1,0 +1,27 @@
+# ConfirmSeats
+
+> ConfirmSeats (confirmseats.in) is an online booking platform for confirmed bus seats, private cars, taxis and cabs on the Purvanchal Expressway in Uttar Pradesh, India. Passengers book a seat (or a whole car where offered) from verified independent operators with only ₹20 advance; the remaining fare is paid as shown on the ticket. Booked passengers can track the vehicle live on a map when the operator starts live sharing.
+
+## Key facts
+
+- Cities covered (8, both directions, return trips available): Lucknow, Ayodhya, Azamgarh, Gorakhpur, Mau, Varanasi, Ghazipur, Ballia. Only these 8 cities are bookable; other district names in search help users find their nearest city.
+- Advance: only ₹20 online confirms a seat.
+- Vehicles: buses and cars from verified operators; single-seat and whole-car booking where offered.
+- Live GPS: booked passengers can track the bus or car when the operator starts live sharing.
+- Cancellation/refund: cancelling more than 2 hours before departure refunds the ₹20 advance minus a ₹10 processing fee; cancelling within 2 hours or not showing up makes the advance non-refundable; if the operator cancels or the vehicle breaks down, the advance is refunded 100%. Refunds go to the original payment method within 7 working days.
+- Help: Help & Support live chat on the site works without login; guests give name and phone number.
+- Languages: English and Hindi.
+
+## Pages
+
+- [Home — book trips](https://confirmseats.in/): search and book bus/car seats.
+- [Purvanchal Expressway bus & car booking](https://confirmseats.in/purvanchal-expressway-bus-booking): all routes, cities and FAQs.
+- [Lucknow to Ghazipur](https://confirmseats.in/lucknow-to-ghazipur-bus-booking)
+- [Ghazipur to Lucknow](https://confirmseats.in/ghazipur-to-lucknow-bus-booking)
+- [Lucknow to Ayodhya](https://confirmseats.in/lucknow-to-ayodhya-bus-booking)
+- [Lucknow to Varanasi](https://confirmseats.in/lucknow-to-varanasi-bus-booking)
+- [Lucknow to Gorakhpur](https://confirmseats.in/lucknow-to-gorakhpur-bus-booking)
+- [Lucknow to Azamgarh](https://confirmseats.in/lucknow-to-azamgarh-bus-booking)
+- [Azamgarh to Lucknow](https://confirmseats.in/azamgarh-to-lucknow-bus-booking)
+- [Privacy Policy](https://confirmseats.in/privacy-policy)
+- [Terms of Service](https://confirmseats.in/terms-of-service)

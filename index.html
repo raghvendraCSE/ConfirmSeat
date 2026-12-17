@@ -41,7 +41,8 @@
     <!-- Tailwind is compiled at build time (tailwind.config.js) — no Play CDN. -->
     <!-- Font Awesome loads non-blocking so the first paint is not held up. -->
     <link rel="preload" as="style" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" onload="this.onload=null;this.rel='stylesheet'" />
-    <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" /></noscript>
+    <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    </noscript>
     <!-- Leaflet (Track Bus map) — free, no key. Lazy-loaded by TrackBus.jsx
          only when the map opens, so the first paint is faster. -->
     <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
@@ -52,6 +53,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
     <!-- Hero photo starts downloading with the JS, not after React renders. -->
     <link rel="preload" as="image" fetchpriority="high" imagesrcset="https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=800&q=70 800w, https://images.unsplash.com/photo-1465447142348-e9952c393450?auto=format&fit=crop&w=1400&q=70 1400w" imagesizes="(max-width: 768px) 800px, 1400px" />
+      <script type="application/ld+json">
+    {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I book a bus or car seat on ConfirmSeats?", "acceptedAnswer": {"@type": "Answer", "text": "Open confirmseats.in, choose your From and To cities and travel date, compare trips from verified operators, select your seat and pay the ₹20 advance to confirm."}}, {"@type": "Question", "name": "How much advance is needed to book a seat?", "acceptedAnswer": {"@type": "Answer", "text": "Only ₹20 advance online confirms your seat. The remaining fare is paid as shown on your ticket."}}, {"@type": "Question", "name": "Which cities does ConfirmSeats cover?", "acceptedAnswer": {"@type": "Answer", "text": "Lucknow, Ayodhya, Azamgarh, Gorakhpur, Mau, Varanasi, Ghazipur and Ballia on the Purvanchal Expressway, in both directions."}}, {"@type": "Question", "name": "What is the cancellation and refund policy?", "acceptedAnswer": {"@type": "Answer", "text": "If you cancel more than 2 hours before departure, your ₹20 advance is refunded minus a ₹10 processing fee. Cancelling within 2 hours or not showing up makes the advance non-refundable. If the operator cancels the trip or the vehicle breaks down, the advance is refunded 100%. Refunds go to the original payment method within 7 working days."}}]}
+    </script>
   </head>
   <body>
     <div id="root">
@@ -72,6 +76,7 @@
         <li><a href="/privacy-policy">Privacy Policy</a></li>
         <li><a href="/terms-of-service">Terms of Service</a></li>
       </ul>
+    <h2>Frequently asked questions</h2><h3>How do I book a bus or car seat on ConfirmSeats?</h3><p>Open confirmseats.in, choose your From and To cities and travel date, compare trips from verified operators, select your seat and pay the ₹20 advance to confirm.</p><h3>How much advance is needed to book a seat?</h3><p>Only ₹20 advance online confirms your seat. The remaining fare is paid as shown on your ticket.</p><h3>Which cities does ConfirmSeats cover?</h3><p>Lucknow, Ayodhya, Azamgarh, Gorakhpur, Mau, Varanasi, Ghazipur and Ballia on the Purvanchal Expressway, in both directions.</p><h3>What is the cancellation and refund policy?</h3><p>If you cancel more than 2 hours before departure, your ₹20 advance is refunded minus a ₹10 processing fee. Cancelling within 2 hours or not showing up makes the advance non-refundable. If the operator cancels the trip or the vehicle breaks down, the advance is refunded 100%. Refunds go to the original payment method within 7 working days.</p>
     </noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
