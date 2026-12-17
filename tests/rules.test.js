@@ -802,9 +802,54 @@ describe("vehicle document privacy (16 Dec 2026)", () => {
       ),
     );
   });
+
+  it("operator cannot squat another vehicle's document record (batch 1)", async () => {
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    // No such vehicle at all.
+    await assertFails(setDoc(doc(db, "vehicleDocuments", "VEH-NOPE"), {
+      operatorId: "op1", documentUrls: { rc: "https://storage.example/x.jpg" },
+      updatedAt: serverTimestamp(),
+    }));
+    // Own vehicle but already APPROVED (VEH1): no late document record.
+    await assertFails(setDoc(doc(db, "vehicleDocuments", "VEH1"), {
+      operatorId: "op1", documentUrls: { rc: "https://storage.example/x.jpg" },
+      updatedAt: serverTimestamp(),
+    }));
+    // Someone else's PENDING vehicle.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "vehicles", "VEH-OTHER"), {
+        ...VEHICLE_PENDING, id: "VEH-OTHER", operatorId: "op2",
+      });
+    });
+    await assertFails(setDoc(doc(db, "vehicleDocuments", "VEH-OTHER"), {
+      operatorId: "op1", documentUrls: { rc: "https://storage.example/x.jpg" },
+      updatedAt: serverTimestamp(),
+    }));
+    // Own PENDING vehicle without a record yet: allowed.
+    await assertSucceeds(setDoc(doc(db, "vehicles", "VEH10"), {
+      ...VEHICLE_PENDING, id: "VEH10", regNo: "UP32AA4444",
+      documents: { rc: "UPLOADED", fitness: "NOT_UPLOADED", permit: "NOT_UPLOADED", insurance: "NOT_UPLOADED" },
+    }));
+    await assertSucceeds(setDoc(doc(db, "vehicleDocuments", "VEH10"), {
+      operatorId: "op1", documentUrls: { rc: "https://storage.example/rc10.jpg" },
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("admin-created legacy vehicle starts PENDING, never APPROVED (batch 1)", async () => {
+    const db = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertFails(setDoc(doc(db, "vehicles", "VEH-LEGACY"), {
+      ...VEHICLE_PENDING, id: "VEH-LEGACY", status: "APPROVED",
+      documents: { rc: "NOT_UPLOADED", fitness: "NOT_UPLOADED", permit: "NOT_UPLOADED", insurance: "NOT_UPLOADED" },
+    }));
+    await assertSucceeds(setDoc(doc(db, "vehicles", "VEH-LEGACY"), {
+      ...VEHICLE_PENDING, id: "VEH-LEGACY", status: "PENDING",
+      documents: { rc: "NOT_UPLOADED", fitness: "NOT_UPLOADED", permit: "NOT_UPLOADED", insurance: "NOT_UPLOADED" },
+    }));
+  });
 });
 
-// CI rerun marker: vehicle document privacy rules.
+// CI rerun marker: vehicle document privacy + batch 1 security rules.
 
 describe("admin batch 2 (16 Dec 2026)", () => {
   it("admin can suspend and unsuspend an approved operator; operator cannot", async () => {
@@ -1223,4 +1268,37 @@ it("unified support: category/priority required and validated on create", async 
     }));
   });
 
+  it("user/guest cannot close or mark in-progress; only reopen (batch 1)", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "supportChats", "user_passenger1"), thread());
+    });
+    const pDb = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
+    await assertFails(updateDoc(doc(pDb, "supportChats", "user_passenger1"), {
+      status: "CLOSED", updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(pDb, "supportChats", "user_passenger1"), {
+      status: "IN_PROGRESS", updatedAt: serverTimestamp(),
+    }));
+    const gDb = testEnv.unauthenticatedContext().firestore();
+    const guestId = "guest_0123456789abcdef0123456789abcdef";
+    const guestBatch = writeBatch(gDb);
+    guestBatch.set(doc(gDb, "supportChats", guestId),
+      thread({ userId: "guest", userEmail: "", userPhone: "9812345678" }));
+    guestBatch.set(doc(gDb, "supportChats", guestId, "messages", "m1"),
+      msg({ senderId: "guest" }));
+    guestBatch.set(doc(gDb, "guestTicketLimits", "9812345678"),
+      { lastTicketAt: serverTimestamp(), ticketId: guestId }, { merge: true });
+    await assertSucceeds(guestBatch.commit());
+    await assertFails(updateDoc(doc(gDb, "supportChats", guestId), {
+      status: "CLOSED", updatedAt: serverTimestamp(),
+    }));
+    // Admin closes; user reopens by messaging (status OPEN) — allowed.
+    const aDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(updateDoc(doc(aDb, "supportChats", "user_passenger1"), {
+      status: "CLOSED", updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(doc(pDb, "supportChats", "user_passenger1"), {
+      status: "OPEN", updatedAt: serverTimestamp(),
+    }));
+  });
 });

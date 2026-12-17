@@ -4480,15 +4480,17 @@ const downloadTicketPdf = async () => {
         model: v.model,
         approvedCapacity: v.capacity,
         layoutType: type ? type.layout : "car4",
-        // No documents were collected at signup, so nothing is verified;
-        // the operator uploads them with the vehicle for admin review.
+        // No documents were collected at signup, so nothing is verified.
+        // The vehicle stays PENDING until the operator uploads documents
+        // and an admin approves it — operator approval alone must never
+        // make an undocumented vehicle publishable.
         documents: {
           rc: "NOT_UPLOADED",
           fitness: "NOT_UPLOADED",
           permit: "NOT_UPLOADED",
           insurance: "NOT_UPLOADED",
         },
-        status: "APPROVED",
+        status: "PENDING",
         rating: 0,
       };
       setVehicles((prev) => [
@@ -4507,7 +4509,7 @@ const downloadTicketPdf = async () => {
       text: approved
         ? hasSignupVehicle
           ? u.fullName +
-            " approved as operator. Their registered vehicle is also approved; they can publish trips now."
+            " approved as operator. Their registered vehicle is pending document review; they can publish trips after vehicle approval."
           : u.fullName +
             " approved as operator. They can now add their vehicle from the operator portal."
         : L("Request rejected. The applicant will see your reason when they log in."),
@@ -4533,11 +4535,21 @@ const downloadTicketPdf = async () => {
       const batch = writeBatch(db);
       let changed = 0;
       tripsSnap.docs.forEach((tripDoc) => {
-        const status = tripDoc.data().status;
+        const trip = tripDoc.data();
+        const status = trip.status;
         if (suspended && status === "SCHEDULED") {
           batch.update(tripDoc.ref, { status: "SUSPENDED", suspendedAt: serverTimestamp() });
           changed += 1;
-        } else if (!suspended && status === "SUSPENDED") {
+        } else if (
+          !suspended &&
+          status === "SUSPENDED" &&
+          // Only undo the suspension hide. An admin-hidden trip stays
+          // hidden until an admin restores it, and a manual-UPI trip
+          // stays hidden until its UTR is verified — unsuspending the
+          // operator must never publish either by accident.
+          !trip.adminHidden &&
+          !trip.manualPaymentUtr
+        ) {
           batch.update(tripDoc.ref, { status: "SCHEDULED", suspendedAt: null });
           changed += 1;
         }
