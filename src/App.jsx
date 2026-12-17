@@ -47,7 +47,7 @@ import { uploadOperatorDoc } from "./lib/storageUpload.js";
 import {
   subscribeAdminPaymentConfig,
   saveAdminPaymentConfig,
-} from "./lib/activationRequests.js";
+} from "./lib/adminPaymentConfig.js";
 import {
   saveOperatorUpiId,
   subscribeOperatorStatus,

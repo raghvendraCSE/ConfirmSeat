@@ -117,20 +117,6 @@ service cloud.firestore {
         && (!('insurance' in urls) || (urls.insurance is string && urls.insurance.matches('https://.*')));
     }
 
-    // v2: an operator is active only while operatorStatus/{id}.activeUntil is
-    // in the future. No operatorStatus document means NOT active. A trip with
-    // no operator at all (admin-created) is not gated.
-    function operatorIsActive(operatorId) {
-      // activeUntil may be stored as epoch-ms number or as a timestamp
-      // depending on which activation path wrote it; accept both so a
-      // type mismatch cannot silently block every booking (14 Dec 2026).
-      let status = exists(/databases/$(database)/documents/operatorStatus/$(operatorId)) ? get(/databases/$(database)/documents/operatorStatus/$(operatorId)).data : {};
-      return operatorId == ''
-        || (exists(/databases/$(database)/documents/operatorStatus/$(operatorId))
-            && ((status.activeUntil is number && status.activeUntil > request.time.toMillis())
-                || (status.activeUntil is timestamp && status.activeUntil > request.time)
-                || (status.activeUntil is string && int(status.activeUntil) > request.time.toMillis())));
-    }
     // v2: Razorpay payment id shape. Client-supplied: friction, NOT verification.
     function isPaymentId(value) {
       return value is string && value.matches('pay_[A-Za-z0-9]+');
@@ -140,16 +126,6 @@ service cloud.firestore {
       return value is string
         && value.size() <= 64
         && value.matches('^[^@\\s]+@[^@\\s]+$');
-    }
-
-    // Recharge bound (24h): activeUntil may only be set to a moment within
-    // the next 24 hours. This stops an operator giving themself a far-future
-    // activation — or anyone else's — from a client.
-    function validRecharge() {
-      return ('activeUntil' in request.resource.data)
-        && request.resource.data.activeUntil is number
-        && request.resource.data.activeUntil >= request.time.toMillis()
-        && request.resource.data.activeUntil <= request.time.toMillis() + 24 * 60 * 60 * 1000;
     }
 
     // Profile fields a client may ever put on a users doc (repo .test).
@@ -171,9 +147,9 @@ service cloud.firestore {
     }
 
     // Full shape of a users doc on update. role / activeUntil / businessName
-    // may be PRESENT, but the update rules decide WHO may CHANGE each field —
-    // a client can never change role, and can only change activeUntil via
-    // validRecharge().
+    // may be PRESENT (activeUntil is a legacy field on old docs), but the
+    // update rules decide WHO may CHANGE each field — a client can never
+    // change role or activeUntil.
     function validUserDoc() {
       return request.resource.data.keys().hasOnly([
           'uid', 'email', 'fullName', 'phone', 'photoURL', 'profilePhoto',
@@ -409,26 +385,15 @@ service cloud.firestore {
     match /users/{uid} {
       allow get: if isOwner(uid) || isAdmin();
       allow list: if isAdmin();
-      // Create: either a profile (profile fields only) or a bare activation
-      // mirror (activeUntil + updatedAt, inside the 24h recharge bound).
+      // Create: a profile (profile fields only).
       allow create: if isOwner(uid) && validProfile();
-      allow create: if isOwner(uid)
-        && request.resource.data.keys().hasOnly(['activeUntil', 'updatedAt'])
-        && validRecharge();
-      // Update (own doc): profile fields, businessName, or a recharge may
-      // change. role can NEVER change via a client write; activeUntil only
-      // inside the 24h recharge bound.
+      // Update (own doc): profile fields or businessName may change.
+      // role can NEVER change via a client write.
       allow update: if isOwner(uid) && validUserDoc()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'fullName', 'phone', 'photoURL', 'profilePhoto', 'updatedAt',
-          'businessName', 'activeUntil'
-        ])
-        && (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'fullName', 'phone', 'photoURL', 'profilePhoto', 'updatedAt', 'businessName'
-          ])
-          || validRecharge()
-        );
+          'businessName'
+        ]);
       // Admins may set role (and nothing else) on any user doc.
       allow update: if isAdmin() && validUserDoc()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updatedAt'])
@@ -436,74 +401,25 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Public operator activation status: readable by all signed-in users
-    // (passengers need it to know whether a trip's operator is active);
-    // writable only by the operator themself, only these fields, and
-    // activeUntil only inside the 24h recharge bound.
+    // Public operator status: readable by all signed-in users (UPI ID at
+    // checkout, free-publishing flag, trial stamps). Writes are fenced
+    // per-field below: operator UPI ID, admin freePublish, trial set-once.
     match /operatorStatus/{operatorId} {
       allow get, list: if signedIn();
-      // v2: approved operators only, Razorpay payment id required, and 5 min of
-      // grace on the 24h bound for client/server clock skew.
-      // v2.1: upiId (the operator's UPI ID for direct payments) may be present;
-      // it must be empty or a valid VPA.
-      allow create, update: if isApprovedOperator()
-        && request.auth.uid == operatorId
-        && request.resource.data.operatorId == operatorId
-        && request.resource.data.keys().hasOnly([
-          'operatorId', 'activeUntil', 'businessName', 'razorpayPaymentId', 'upiId', 'updatedAt'
-        ])
-        && isPaymentId(request.resource.data.razorpayPaymentId)
-        && request.resource.data.activeUntil is number
-        && request.resource.data.activeUntil >= request.time.toMillis()
-        && request.resource.data.activeUntil <= request.time.toMillis() + 24 * 60 * 60 * 1000 + 300000
-        && request.resource.data.businessName is string
-        && (!('upiId' in request.resource.data)
-          || request.resource.data.upiId == ''
-          || isVpa(request.resource.data.upiId))
-        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
-      // v2.1: the operator may change ONLY their UPI ID (and updatedAt) on
-      // their own doc — this works even when the activation has expired, so
-      // the UPI ID can be set or cleared at any time.
+      // The operator may change ONLY their UPI ID (and updatedAt) on
+      // their own doc, so the UPI ID can be set or cleared at any time.
       allow update: if isApprovedOperator()
         && request.auth.uid == operatorId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['upiId', 'updatedAt'])
         && (!('upiId' in request.resource.data)
           || request.resource.data.upiId == ''
           || isVpa(request.resource.data.upiId));
-      // v2.1 fix (10 Dec): an approved operator may CREATE their doc with
-      // ONLY a UPI ID (no payment id, no activeUntil). Without this, an
-      // operator who never activated could never set a UPI ID — and
-      // activation itself needs the Razorpay key. This cannot grant
-      // activation: activeUntil is not in the allowed keys, and the active
-      // check needs activeUntil in the future, so a bare UPI doc leaves
-      // the operator inactive and their trips hidden.
+      // An approved operator may CREATE their doc with ONLY a UPI ID.
       allow create: if isApprovedOperator()
         && request.auth.uid == operatorId
         && request.resource.data.operatorId == operatorId
         && request.resource.data.keys().hasOnly(['operatorId', 'upiId', 'updatedAt'])
         && isVpa(request.resource.data.upiId)
-        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
-      // v2.2: ADMIN manual activation. When an admin approves a manual
-      // activation request they may set activeUntil (same 24h bound + 5 min
-      // grace as a recharge) together with the manual payment reference and
-      // the approval stamp. The admin may NOT set activeUntil without the
-      // manual fields, may NOT set it beyond the bound, and may NOT touch
-      // the operator's own fields through this rule — razorpayPaymentId,
-      // businessName and upiId keep their operator-only rules above.
-      allow create, update: if isAdmin()
-        && request.resource.data.operatorId == operatorId
-        && request.resource.data.keys().hasOnly([
-          'operatorId', 'activeUntil', 'businessName', 'razorpayPaymentId', 'upiId', 'updatedAt',
-          'manualPaymentRef', 'approvedBy', 'approvedAt'
-        ])
-        && request.resource.data.activeUntil is number
-        && request.resource.data.activeUntil >= request.time.toMillis()
-        && request.resource.data.activeUntil <= request.time.toMillis() + 24 * 60 * 60 * 1000 + 300000
-        && request.resource.data.manualPaymentRef is string
-        && request.resource.data.manualPaymentRef.size() >= 1
-        && request.resource.data.manualPaymentRef.size() <= 200
-        && request.resource.data.approvedBy == request.auth.uid
-        && request.resource.data.approvedAt == request.time
         && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
       // Per-trip fee (16 Dec 2026): ADMIN free-publishing toggle. Only an
       // admin may set freePublish; the operator's own rules above never
@@ -640,52 +556,9 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // v2.2: manual activation requests. An approved operator pays ₹49 via
-    // UPI (to the admin's UPI ID) or cash and asks for activation; an admin
-    // verifies the payment and approves (24h active) or rejects with a
-    // reason. Operators see only their own requests; admins see all.
-    match /activationRequests/{requestId} {
-      allow get: if isOwner(resource.data.operatorId) || isAdmin();
-      allow list: if isAdmin()
-        || (signedIn() && resource.data.operatorId == request.auth.uid);
-      allow create: if isApprovedOperator()
-        && request.auth.uid == request.resource.data.operatorId
-        && request.resource.data.keys().hasOnly([
-          'operatorId', 'amount', 'paymentMode', 'utr', 'note', 'status',
-          'rejectionReason', 'createdAt', 'reviewedAt', 'reviewedBy'
-        ])
-        && request.resource.data.amount == 49
-        && request.resource.data.paymentMode in ['UPI_MANUAL', 'CASH']
-        && request.resource.data.status == 'PENDING'
-        && request.resource.data.rejectionReason == ''
-        && request.resource.data.reviewedBy == ''
-        && request.resource.data.reviewedAt == null
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.note is string
-        && request.resource.data.note.size() <= 200
-        && (request.resource.data.paymentMode == 'CASH'
-          ? (request.resource.data.note.size() >= 1
-            && request.resource.data.utr == '')
-          : (request.resource.data.utr is string
-            && request.resource.data.utr.size() >= 1
-            && request.resource.data.utr.size() <= 64));
-      allow update: if isAdmin()
-        && resource.data.status == 'PENDING'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'rejectionReason', 'reviewedAt', 'reviewedBy'
-        ])
-        && request.resource.data.status in ['APPROVED', 'REJECTED']
-        && request.resource.data.reviewedBy == request.auth.uid
-        && request.resource.data.reviewedAt == request.time
-        && (request.resource.data.status == 'APPROVED'
-          ? request.resource.data.rejectionReason == ''
-          : request.resource.data.rejectionReason.size() >= 1);
-      allow delete: if false;
-    }
-
-    // v2.2: admin payment config — the UPI ID operators pay the ₹49 manual
-    // activation fee to. Readable by every signed-in user (the operator
-    // screen shows its QR); writable only by an admin.
+    // Admin payment config — the ConfirmSeats UPI ID passengers/operators
+    // pay directly. Readable by every signed-in user (checkout shows it);
+    // writable only by an admin.
     match /config/payment {
       allow get: if signedIn();
       allow create, update: if isAdmin()
