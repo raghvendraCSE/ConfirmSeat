@@ -4,10 +4,7 @@
 
 export const SEAT_LOCK_TTL_MS: number = 10 * 60 * 1000;
 // Per-trip publish fee (16 Dec 2026): flat ₹49 per trip, including women-only trips.
-// Legacy constants below remain only so old records/tests keep compiling.
 export const TRIP_PUBLISH_FEE_RUPEES: number = 49;
-export const ACTIVATION_RECHARGE_RUPEES: number = 49;
-export const ACTIVATION_DURATION_MS: number = 24 * 60 * 60 * 1000;
 
 export function tripPublishFeeRupees(): number {
   return TRIP_PUBLISH_FEE_RUPEES;
@@ -84,53 +81,6 @@ export function seatClaimKeys(
     }
   });
   return keys;
-}
-
-export interface OperatorActivation {
-  activeUntil?: number | null;
-}
-
-export function isOperatorActive(
-  operatorRecord: OperatorActivation | null | undefined,
-  now: number = Date.now(),
-): boolean {
-  return Boolean(
-    operatorRecord?.activeUntil && operatorRecord.activeUntil > now,
-  );
-}
-
-export function isActivationExpired(
-  operatorRecord: OperatorActivation | null | undefined,
-  now: number = Date.now(),
-): boolean {
-  return Boolean(
-    operatorRecord?.activeUntil && operatorRecord.activeUntil <= now,
-  );
-}
-
-export function activationRemainingMs(
-  operatorRecord: OperatorActivation | null | undefined,
-  now: number = Date.now(),
-): number {
-  if (!operatorRecord?.activeUntil) return 0;
-  return Math.max(0, operatorRecord.activeUntil - now);
-}
-
-export function formatActivationRemaining(
-  operatorRecord: OperatorActivation | null | undefined,
-  now: number = Date.now(),
-): string {
-  const remaining = activationRemainingMs(operatorRecord, now);
-  const totalMinutes = Math.floor(remaining / 60000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (totalMinutes <= 0) return "<1m";
-  if (hours <= 0) return `${minutes}m`;
-  return `${hours}h ${minutes}m`;
-}
-
-export function computeNewActiveUntil(now: number = Date.now()): number {
-  return now + ACTIVATION_DURATION_MS;
 }
 
 // Password policy for NEW accounts (16 Dec 2026): at least 8 characters with

@@ -3,12 +3,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   seatClaimKeys,
-  isOperatorActive,
-  isActivationExpired,
-  activationRemainingMs,
-  formatActivationRemaining,
-  computeNewActiveUntil,
-  ACTIVATION_DURATION_MS,
   TRIP_PUBLISH_FEE_RUPEES,
   tripPublishFeeRupees,
   publishFeeRupees,
@@ -39,29 +33,6 @@ test("seatClaimKeys: invalid input throws", () => {
   assert.throws(() => seatClaimKeys([1], 5, 5));
   assert.deepEqual(seatClaimKeys([1], 5, 2), ["1_2", "1_3", "1_4"]); // reverse route
   assert.throws(() => seatClaimKeys([1.5], 0, 2));
-});
-
-test("activation: active only before expiry", () => {
-  const now = 1_000_000;
-  assert.equal(isOperatorActive({ activeUntil: now + 1 }, now), true);
-  assert.equal(isOperatorActive({ activeUntil: now }, now), false);
-  assert.equal(isOperatorActive({ activeUntil: null }, now), false);
-  assert.equal(isOperatorActive(null, now), false);
-  assert.equal(isActivationExpired({ activeUntil: now - 1 }, now), true);
-  assert.equal(isActivationExpired({ activeUntil: null }, now), false);
-});
-
-test("activation: remaining and label", () => {
-  const now = 0;
-  assert.equal(activationRemainingMs({ activeUntil: 90_000 }, now), 90_000);
-  assert.equal(activationRemainingMs({ activeUntil: -5 }, now), 0);
-  assert.equal(formatActivationRemaining({ activeUntil: 23.75 * 3600_000 }, now), "23h 45m");
-  assert.equal(formatActivationRemaining({ activeUntil: 45 * 60_000 }, now), "45m");
-  assert.equal(formatActivationRemaining({ activeUntil: 30_000 }, now), "<1m");
-});
-
-test("activation: recharge sets expiry exactly 24h ahead", () => {
-  assert.equal(computeNewActiveUntil(5000), 5000 + ACTIVATION_DURATION_MS);
 });
 
 test("per-trip fee: flat ₹49 for every trip, return counts as second trip", () => {

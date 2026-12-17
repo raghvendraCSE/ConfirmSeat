@@ -1,21 +1,11 @@
-// ConfirmSeats — public operator activation status (Phase 2 migration).
+// ConfirmSeats — public operator status (operatorStatus/{operatorId}).
 //
-// Collection: operatorStatus/{operatorId}
-//   { operatorId, activeUntil (ms epoch), businessName, upiId, updatedAt }
-//
-// Why a separate collection: passengers must see whether a trip's operator is
-// active, but users/{uid} docs are private (a passenger may only read their
-// own). activeUntil + businessName are not sensitive — the operator's business
-// name already appears on every trip — so this collection is readable by all
-// signed-in users. Writes are narrowly fenced by firestore.rules: only the
-// approved operator themself, only these fields (including the Razorpay payment
-// id of the recharge), and activeUntil may only be set to a moment within the
-// next 24 hours (the recharge rule). The operator can never
-// write role, and can never set a far-future activation.
-//
-// The same activation is ALSO mirrored to users/{uid} (see
-// mirrorActivationToFirestore) for admin tooling; operatorStatus is what the
-// passenger-facing trip filter reads.
+// Holds the fields passengers/admin need to read about an operator while
+// users/{uid} docs stay private: upiId (direct-payment VPA shown at
+// checkout), freePublish (admin free-publishing toggle) and the 14-day
+// free-trial stamps. The trial/freePublish writes live in App.jsx and
+// are fenced by firestore.rules; this file owns the live listener and
+// the operator's own UPI ID save.
 
 import { db } from "./firebase.js";
 import {
@@ -28,7 +18,7 @@ import {
 
 export const OPERATOR_STATUS_COLLECTION = "operatorStatus";
 
-// Live listener for all operators' activation status. Public read data —
+// Live listener for all operators' public status. Public read data —
 // safe to subscribe for every signed-in user. onError keeps the last list.
 export function subscribeOperatorStatus(onData, onError) {
   try {
@@ -54,9 +44,7 @@ export function subscribeOperatorStatus(onData, onError) {
 // UPI ID (VPA) for direct passenger payments. Stored on the public
 // operatorStatus doc because passengers must read it at checkout while
 // users/{uid} docs are private. Owner-only write, fenced by firestore.rules:
-// a valid VPA (one @, no spaces) or an empty string to clear it. The doc is
-// created by the operator's first activation, so a UPI ID can be saved once
-// the operator has activated at least once.
+// a valid VPA (one @, no spaces) or an empty string to clear it.
 export function isValidUpiId(value) {
   const clean = String(value || "").trim();
   return clean === "" || /^[^@\s]+@[^@\s]+$/.test(clean);
@@ -72,25 +60,6 @@ export async function saveOperatorUpiId(uid, upiId) {
     {
       operatorId: uid,
       upiId: clean,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
-}
-
-// Publish the operator's activation (called only from the recharge flow).
-// Throws on failure — the caller must treat a failed write as "not active".
-export async function setOperatorStatus(
-  uid,
-  { activeUntil, businessName, razorpayPaymentId },
-) {
-  await setDoc(
-    doc(db, OPERATOR_STATUS_COLLECTION, uid),
-    {
-      operatorId: uid,
-      activeUntil,
-      businessName: businessName || "",
-      razorpayPaymentId: razorpayPaymentId || "",
       updatedAt: serverTimestamp(),
     },
     { merge: true },
