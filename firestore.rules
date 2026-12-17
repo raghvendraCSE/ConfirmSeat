@@ -1039,9 +1039,12 @@ service cloud.firestore {
         ])
         && (!('documents' in request.resource.data)
           || validDocumentStatuses(request.resource.data.documents));
+      // Admin-created vehicles (legacy signup vehicle at operator
+      // approval) start PENDING like everyone else's: no documents were
+      // collected at signup, so approval needs the document review.
       allow create: if isAdmin()
         && request.resource.data.id == vehicleId
-        && request.resource.data.status == 'APPROVED'
+        && request.resource.data.status == 'PENDING'
         && isApprovedOperatorUid(request.resource.data.operatorId)
         && (!('documents' in request.resource.data)
           || validDocumentStatuses(request.resource.data.documents));
@@ -1321,8 +1324,15 @@ service cloud.firestore {
           || validDocumentStatuses(request.resource.data.documentStatus))
         && (!('reviewedBy' in request.resource.data)
           || request.resource.data.reviewedBy == request.auth.uid);
+      // Operator create only for their OWN vehicle that already exists
+      // and is still PENDING. Without this, any approved operator could
+      // pre-create vehicleDocuments/{someone-else's-vehicle-id} and block
+      // the real owner's record (and the admin approve batch) forever.
       allow create: if isApprovedOperator()
         && request.resource.data.operatorId == request.auth.uid
+        && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+        && get(/databases/$(database)/documents/vehicles/$(vehicleId)).data.status == 'PENDING'
+        && get(/databases/$(database)/documents/vehicles/$(vehicleId)).data.operatorId == request.auth.uid
         && request.resource.data.keys().hasOnly([
           'operatorId', 'rcOwner', 'permitNo', 'permitValidUpto',
           'fitnessValidUpto', 'insuranceValidUpto', 'documentUrls', 'updatedAt'
@@ -1636,6 +1646,11 @@ service cloud.firestore {
           || (resource.data.userId == 'guest'
               && (request.resource.data.lastSender == resource.data.lastSender
                 || request.resource.data.lastSender != 'ADMIN')
+              // User/guest may only (re)open: CLOSED and IN_PROGRESS are
+              // admin decisions. Unchanged status stays allowed so
+              // typing/read/rating updates keep working.
+              && (request.resource.data.status == resource.data.status
+                || request.resource.data.status == 'OPEN')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'status', 'category', 'priority', 'lastMessage',
                 'lastMessageAt', 'lastSender', 'unreadForAdmin',
@@ -1645,6 +1660,11 @@ service cloud.firestore {
           || (signedIn() && resource.data.userId == request.auth.uid
               && (request.resource.data.lastSender == resource.data.lastSender
                 || request.resource.data.lastSender != 'ADMIN')
+              // User/guest may only (re)open: CLOSED and IN_PROGRESS are
+              // admin decisions. Unchanged status stays allowed so
+              // typing/read/rating updates keep working.
+              && (request.resource.data.status == resource.data.status
+                || request.resource.data.status == 'OPEN')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'status', 'category', 'priority', 'lastMessage',
                 'lastMessageAt', 'lastSender', 'unreadForAdmin',
