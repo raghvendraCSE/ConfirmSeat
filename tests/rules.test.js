@@ -849,7 +849,7 @@ describe("vehicle document privacy (16 Dec 2026)", () => {
   });
 });
 
-// CI rerun marker: vehicle document privacy rules.
+// CI rerun marker: vehicle document privacy + batch 1 security rules.
 
 describe("admin batch 2 (16 Dec 2026)", () => {
   it("admin can suspend and unsuspend an approved operator; operator cannot", async () => {
