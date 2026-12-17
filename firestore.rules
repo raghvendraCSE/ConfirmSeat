@@ -1636,6 +1636,9 @@ service cloud.firestore {
               && existsAfter(/databases/$(database)/documents/guestTicketLimits/$(request.resource.data.userPhone))
               && getAfter(/databases/$(database)/documents/guestTicketLimits/$(request.resource.data.userPhone)).data.lastTicketAt == request.time
               && getAfter(/databases/$(database)/documents/guestTicketLimits/$(request.resource.data.userPhone)).data.ticketId == chatId));
+      // User/guest may only (re)open: CLOSED and IN_PROGRESS are admin
+      // decisions. Unchanged status stays allowed so typing/read/rating
+      // updates keep working.
       allow update: if validChatSummary()
         && request.resource.data.userId == resource.data.userId
         && request.resource.data.userName == resource.data.userName
@@ -1646,9 +1649,6 @@ service cloud.firestore {
           || (resource.data.userId == 'guest'
               && (request.resource.data.lastSender == resource.data.lastSender
                 || request.resource.data.lastSender != 'ADMIN')
-              // User/guest may only (re)open: CLOSED and IN_PROGRESS are
-              // admin decisions. Unchanged status stays allowed so
-              // typing/read/rating updates keep working.
               && (request.resource.data.status == resource.data.status
                 || request.resource.data.status == 'OPEN')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -1660,9 +1660,6 @@ service cloud.firestore {
           || (signedIn() && resource.data.userId == request.auth.uid
               && (request.resource.data.lastSender == resource.data.lastSender
                 || request.resource.data.lastSender != 'ADMIN')
-              // User/guest may only (re)open: CLOSED and IN_PROGRESS are
-              // admin decisions. Unchanged status stays allowed so
-              // typing/read/rating updates keep working.
               && (request.resource.data.status == resource.data.status
                 || request.resource.data.status == 'OPEN')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
