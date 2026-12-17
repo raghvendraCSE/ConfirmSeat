@@ -6504,10 +6504,6 @@ const downloadTicketPdf = async () => {
                       transition={{ duration: 0.45, delay: idx * 0.07, ease: [0.22, 1, 0.36, 1] }}
                       className="lift-hover relative overflow-hidden bg-white rounded-2xl border border-slate-200 hover:border-[#008CFF]/50 p-5 sm:p-6 hover:shadow-xl hover:shadow-slate-900/10 flex flex-col md:flex-row md:items-center justify-between gap-6"
                     >
-                      {/* Photo thumbnail */}
-                      <div className="shrink-0 flex justify-center md:items-center mb-1 md:mb-0 md:self-stretch">
-                        {(trip.driverPhotoUrl || trip.driverPhoto || trip.operatorPhoto) ? (<img src={trip.driverPhotoUrl || trip.driverPhoto || trip.operatorPhoto} alt={trip.driverName || trip.operatorName} loading="lazy" className="w-44 h-52 md:h-full max-h-56 object-cover object-top rounded-[50%] ring-4 ring-slate-100 shadow-md" />) : (<img src="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=600&q=70" alt={L("Car on the expressway")} loading="lazy" className="w-44 h-52 md:h-full max-h-56 object-cover rounded-[50%] ring-4 ring-slate-100 shadow-md" />)}
-                      </div>
                       {/* Left Column: Operator & Timing */}
                       <div className="space-y-3 flex-1">
                         <div className="flex items-center space-x-3">
@@ -6533,10 +6529,12 @@ const downloadTicketPdf = async () => {
                               {L(tag)}
                             </span>
                           ))}
-                          <span className="text-xs font-semibold text-slate-500 flex items-center">
-                            <i className="fa-solid fa-star text-amber-400 mr-1"></i>{" "}
-                            {trip.vehicle?.rating ? trip.vehicle.rating : L("New")}
-                          </span>
+                          {!(Number(trip.driverRating || trip.rating || trip.vehicle?.rating || 0) > 0 && Number(trip.driverRating || trip.rating || trip.vehicle?.rating || 0) <= 5) && (
+                            <span className="text-xs font-semibold text-slate-500 flex items-center">
+                              <i className="fa-solid fa-star text-amber-400 mr-1"></i> 
+                              {L("New")}
+                            </span>
+                          )}
                           <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-mono">
                             {trip.regNo}
                           </span>
@@ -6627,6 +6625,11 @@ const downloadTicketPdf = async () => {
 
                       {/* Right Column: Transparent Fares & Action */}
                       <div className="border-t md:border-t-0 md:border-l border-slate-100 pt-3 md:pt-0 md:pl-6 flex flex-col justify-between items-start md:items-end min-w-[200px]">
+                        {/* Driver photo: small round on the right, rating pill overlapping below */}
+                        <div className="relative self-end mb-4 shrink-0">
+                          {(trip.driverPhotoUrl || trip.driverPhoto || trip.operatorPhoto) ? (<img src={trip.driverPhotoUrl || trip.driverPhoto || trip.operatorPhoto} alt={trip.driverName || trip.operatorName} loading="lazy" className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover object-top ring-4 ring-slate-100 shadow-md" />) : (<div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-slate-100 text-slate-400 ring-4 ring-slate-100 shadow-md flex items-center justify-center text-2xl" aria-hidden="true"><i className="fa-solid fa-user"></i></div>)}
+                          {(Number(trip.driverRating || trip.rating || trip.vehicle?.rating || 0) > 0 && Number(trip.driverRating || trip.rating || trip.vehicle?.rating || 0) <= 5) && (<span className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap bg-white border border-slate-200 shadow-sm rounded-full px-2.5 py-0.5 text-xs font-extrabold text-slate-800 flex items-center gap-1">{Number(trip.driverRating || trip.rating || trip.vehicle?.rating || 0).toFixed(1)}<i className="fa-solid fa-star text-amber-400"></i></span>)}
+                        </div>
                         <div className="text-left md:text-right space-y-0.5">
                           <div className="text-xs text-slate-500 font-medium">
                             {t("results.totalFare")} ({searchQuery.passengersCount}{" "}
