@@ -982,6 +982,7 @@ function App() {
   // adminReply: typing or pressing Cancel can never erase the reply the
   // user already received. Only a status button saves the draft.
   const [supportReplyDrafts, setSupportReplyDrafts] = useState({});
+  const [supportTicketBusyId, setSupportTicketBusyId] = useState(null);
   const [sosIncidents, setSosIncidents] = useState([]);
   // Admin SOS feed: realtime, all incidents. adminSosState keeps loading /
   // error honest — the dashboard must never show a false "0 open" when the
@@ -3765,7 +3766,7 @@ const downloadTicketPdf = async () => {
     }
   };
 
-  const handleSupportTicketUpdate = (ticketId, status) => {
+  const handleSupportTicketUpdate = async (ticketId, status) => {
     const existing = supportTickets.find((t) => t.id === ticketId);
     if (!existing) return;
     // Draft (if the admin typed one) wins; otherwise the saved reply is
@@ -3785,6 +3786,24 @@ const downloadTicketPdf = async () => {
           }
         : t,
     );
+    // Save first and only claim success after Firestore confirms it.
+    // The old flow toasted "updated" and wrote the audit entry before the
+    // write-through effect saved; a failed save was silently lost and the
+    // hash was already set, so it never retried (audit batch 2).
+    setSupportTicketBusyId(ticketId);
+    try {
+      const result = await saveCloudRecords("supportTickets", next, currentUser);
+      if (result.failed > 0) throw new Error("support ticket save failed");
+    } catch (error) {
+      console.error("Support ticket update failed:", error);
+      showToast(L("Could not save this right now. Please try again."), "error");
+      return;
+    } finally {
+      setSupportTicketBusyId(null);
+    }
+    // Mark synced so the write-through effect does not save the same
+    // records again; the direct save above already confirmed them.
+    cloudHashesRef.current.supportTickets = JSON.stringify(next);
     setSupportTickets(next);
     setSupportReplyDrafts((prev) => {
       const copy = { ...prev };
@@ -11928,6 +11947,9 @@ const downloadTicketPdf = async () => {
                     >
                       {L("Move old public document links to private storage")}
                     </button>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {L("Run this once in a while: it should say no public document links were found. If it moves any, old shared links still work — ask that operator to re-upload the document so the link changes.")}
+                    </p>
                   </div>
                 </div>
 
@@ -11973,6 +11995,21 @@ const downloadTicketPdf = async () => {
                         </div>
                       </div>
 
+                      {(() => {
+                        const mine = normalizeReg(veh?.regNo);
+                        if (!mine) return null;
+                        const dupes = vehicles.filter(
+                          (other) =>
+                            other?.id !== veh?.id &&
+                            normalizeReg(other?.regNo) === mine,
+                        );
+                        if (!dupes.length) return null;
+                        return (
+                          <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-800">
+                            {L("Warning: {0} other vehicle(s) use this same registration number. Check before approving.", dupes.length)}
+                          </p>
+                        );
+                      })()}
                       {/* RC verification (VAHAN check via Cloud Function) */}
                       {(() => {
                         const badge = rcVerificationBadge(veh);
@@ -12618,7 +12655,8 @@ const downloadTicketPdf = async () => {
                               onClick={() =>
                                 handleSupportTicketUpdate(t.id, "OPEN")
                               }
-                              className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50"
+                              disabled={supportTicketBusyId === t.id}
+                              className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 disabled:opacity-50"
                             >
                               {L("Mark open")}
                             </button>
@@ -12626,7 +12664,8 @@ const downloadTicketPdf = async () => {
                               onClick={() =>
                                 handleSupportTicketUpdate(t.id, "IN_PROGRESS")
                               }
-                              className="rounded-lg border border-blue-300 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-50"
+                              disabled={supportTicketBusyId === t.id}
+                              className="rounded-lg border border-blue-300 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-50 disabled:opacity-50"
                             >
                               {L("In progress / Reply")}
                             </button>
@@ -12634,7 +12673,8 @@ const downloadTicketPdf = async () => {
                               onClick={() =>
                                 handleSupportTicketUpdate(t.id, "RESOLVED")
                               }
-                              className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                              disabled={supportTicketBusyId === t.id}
+                              className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                             >
                               {L("Resolve / Reply")}
                             </button>
