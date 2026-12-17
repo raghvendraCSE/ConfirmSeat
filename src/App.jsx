@@ -101,6 +101,8 @@ import {
   districtPointsFor,
   linkedOperatorVehicles,
   approvedOperatorVehicles,
+  approvedDriverApplications,
+  isApprovedDriverApplication,
   normalizeIndianMobile,
   manifestEmptyMessage,
 } from "./data/index.js";
@@ -937,6 +939,8 @@ function App() {
   const [driverOcrDetail, setDriverOcrDetail] = useState("");
   const [driverOcrStatus, setDriverOcrStatus] = useState("");
   const [driverApplications, setDriverApplications] = useState([]);
+  const [driverApplicationsState, setDriverApplicationsState] = useState("idle");
+  const [driverApplicationsRetry, setDriverApplicationsRetry] = useState(0);
   const [driverFiles, setDriverFiles] = useState({ dlFront: null, dlBack: null, photo: null });
   const [driverForm, setDriverForm] = useState({ name: "", phone: "", dob: "", dlName: "", licenceNo: "", dlRto: "", dlType: "LMV-TR", dlValidUpto: "", psvBadge: "", experience: "" });
   const [expenseAmount, setExpenseAmount] = useState("");
@@ -1428,6 +1432,7 @@ function App() {
   // single source of truth for driver approval.
   useEffect(() => {
     if (!currentUser?.id || adminCheckLoading) return undefined;
+    setDriverApplicationsState("loading");
     const source = isAdminVerified
       ? collection(db, "driverApplications")
       : query(
@@ -1436,13 +1441,17 @@ function App() {
         );
     return onSnapshot(
       source,
-      (snap) => setDriverApplications(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+      (snap) => {
+        setDriverApplications(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+        setDriverApplicationsState("ready");
+      },
       (error) => {
         console.error("Could not load driver applications:", error);
         setDriverApplications([]);
+        setDriverApplicationsState("error");
       },
     );
-  }, [currentUser?.id, isAdminVerified, adminCheckLoading]);
+  }, [currentUser?.id, isAdminVerified, adminCheckLoading, driverApplicationsRetry]);
 
   // Admin SOS realtime feed with new-incident alert (banner + sound).
   useEffect(() => {
@@ -8912,7 +8921,7 @@ const downloadTicketPdf = async () => {
                 // optional so trip publishing is not blocked.
                 // Approval source of truth is driverApplications only —
                 // staff-list fields are operator-writable and never count.
-                const approvedDrivers = driverApplications.filter((x) => x.operatorId === currentUser?.id && x.status === "APPROVED" && x.identityApproved === true);
+                const approvedDrivers = approvedDriverApplications(driverApplications, currentUser?.id);
                 const approvedDriverKey = (d) => String(d.id || d.phone || d.name || "");
                 const selectedApprovedDriver = approvedDrivers.find(
                   (d) => approvedDriverKey(d) === tripForm.driverId,
@@ -9383,7 +9392,19 @@ const downloadTicketPdf = async () => {
                               </option>
                             ))}
                           </select>
-                          {approvedDrivers.length === 0 && (
+                          {approvedDrivers.length === 0 && driverApplicationsState !== "ready" && (
+                            <span className="block mt-1 font-normal text-slate-400">
+                              {driverApplicationsState === "error"
+                                ? L("Approved drivers could not be loaded. Check your connection and try again.")
+                                : L("Loading approved drivers…")}
+                              {driverApplicationsState === "error" && (
+                                <button type="button" className="ml-2 font-bold text-[#008CFF] underline" onClick={() => setDriverApplicationsRetry((n) => n + 1)}>
+                                  {L("Try again")}
+                                </button>
+                              )}
+                            </span>
+                          )}
+                          {approvedDrivers.length === 0 && driverApplicationsState === "ready" && (
                             <span className="block mt-1 font-normal text-slate-400">{L("Only identity-approved drivers will appear here. Add a driver from the Vehicles page and wait for admin approval.")}</span>
                           )}
                         </label>
@@ -11490,7 +11511,7 @@ const downloadTicketPdf = async () => {
                       {d.photo && <img src={d.photo} alt={d.name} className="w-12 h-12 rounded-full object-cover mb-2" />}
                       <div className="font-bold text-sm text-slate-800">{d.name}</div>
                       <div className="text-xs text-slate-500">{d.phone}{d.licenceNo ? " · " + d.licenceNo : ""}</div>
-                      {(() => { const app = driverApplications.find((x) => x.id === d.applicationId); const approved = app?.status === "APPROVED" && app?.identityApproved === true; const rejected = app?.status === "REJECTED"; return (
+                      {(() => { const app = driverApplications.find((x) => x.id === d.applicationId); const approved = isApprovedDriverApplication(app); const rejected = app?.status === "REJECTED"; return (
                       <span className={`inline-block mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${approved ? "bg-emerald-100 text-emerald-800" : rejected ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>
                         {approved ? L("Identity approved") : rejected ? L("Identity rejected") : L("Identity approval pending")}
                       </span> ); })()}

@@ -38,6 +38,32 @@ export const approvedOperatorVehicles = (vehicles, operatorId) =>
     (vehicle) => vehicle.status === "APPROVED",
   );
 
+// Driver approval lives in driverApplications, whose status only an admin
+// can change (rules: create is PENDING-only, update is admin-only). Older
+// approved records may predate the identityApproved flag or store the
+// owner under a legacy key, so an admin-set APPROVED status counts unless
+// identity approval was explicitly switched off.
+export const isApprovedDriverApplication = (application, operatorId) => {
+  if (!application) return false;
+  const status = String(application.status || "").trim().toUpperCase();
+  if (status !== "APPROVED") return false;
+  if (
+    application.identityApproved === false ||
+    String(application.identityApproved).trim().toLowerCase() === "false"
+  ) {
+    return false;
+  }
+  if (operatorId === undefined) return true;
+  const ownerId =
+    application.operatorId || application.operatorUid || application.ownerId;
+  return !!operatorId && ownerId === operatorId;
+};
+
+export const approvedDriverApplications = (applications, operatorId) =>
+  (applications || []).filter((application) =>
+    isApprovedDriverApplication(application, operatorId),
+  );
+
 // Profile display/input normalization: Indian mobiles may be stored as
 // 9876543210, 09876543210, 919876543210 or +91 98765 43210. Show/save the
 // 10-digit national number; leave anything unrecognised untouched so a

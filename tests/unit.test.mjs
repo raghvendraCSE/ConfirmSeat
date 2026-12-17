@@ -344,6 +344,8 @@ import {
   approvedOperatorVehicles,
   normalizeIndianMobile,
   manifestEmptyMessage,
+  approvedDriverApplications,
+  isApprovedDriverApplication,
 } from "../src/features/operator/operatorLogic.js";
 import { HI_TEXT, STRINGS } from "../src/lib/i18n.js";
 import { readFileSync } from "node:fs";
@@ -359,6 +361,20 @@ test("operator vehicles: count only this operator's approved vehicles", () => {
   assert.deepEqual(approvedOperatorVehicles(vehicles, "OP1").map((v) => v.id), ["V1"]);
   assert.equal(approvedOperatorVehicles(vehicles, "OP-NONE").length, 0);
   assert.equal(linkedOperatorVehicles(null, "OP1").length, 0);
+});
+
+test("approved drivers: legacy approved records still appear for their operator", () => {
+  const applications = [
+    { id: "D1", operatorId: "OP1", status: "APPROVED", identityApproved: true },
+    { id: "D2", operatorId: "OP1", status: "approved" },
+    { id: "D3", operatorUid: "OP1", status: " APPROVED ", identityApproved: "true" },
+    { id: "D4", operatorId: "OP1", status: "APPROVED", identityApproved: false },
+    { id: "D5", operatorId: "OP1", status: "PENDING", identityApproved: false },
+    { id: "D6", operatorId: "OP2", status: "APPROVED", identityApproved: true },
+  ];
+  assert.deepEqual(approvedDriverApplications(applications, "OP1").map((d) => d.id), ["D1", "D2", "D3"]);
+  assert.equal(isApprovedDriverApplication(applications[1]), true);
+  assert.equal(isApprovedDriverApplication(null, "OP1"), false);
 });
 
 test("phone normalization: +91 and leading 0 become 10-digit mobile", () => {
