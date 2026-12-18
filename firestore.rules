@@ -1,61 +1,11 @@
 rules_version = '2';
 
-// ConfirmSeat — MERGED Firestore rules (10 Dec 2026, v2).
-// v2 = the 9 Dec merged rules (every protection kept) PLUS: booking field
-// allowlist + payment proof + seat-claim checks, seatMaps + seatLocks/{tripId}
-// models, vehicleDocuments privacy split, operatorStatus payment id.
-// Changes against the 9 Dec file are marked "v2:" inline. NOT emulator-tested.
-//
-// Payment fallbacks (10 Dec 2026, v2.1): CASH bookings (CONFIRMED, no payment
-// id) and UPI_MANUAL bookings (PENDING_VERIFICATION + UTR) with operator
-// confirm/reject and cash-collected updates; operator UPI ID on
-// operatorStatus. Changes marked "v2.1:" inline. NOT emulator-tested.
-//
-// Manual activation (10 Dec 2026, v2.2): activationRequests (operator pays
-// ₹49 via UPI/cash, admin approves -> 24h active) + config/payment (admin
-// UPI ID) + an admin-only operatorStatus write for manual approval.
-// Changes marked "v2.2:" inline. NOT emulator-tested.
-//
-// UPI Reject + duplicate UTR (10 Dec 2026, v2.3): validSeatMapWrite now lets
-// the OPERATOR release seat claims when rejecting a PENDING_VERIFICATION
-// booking (before, only the passenger could, so Reject always failed); new
-// utrClaims/{operatorId_UTR} — a UTR can be used once per operator, enforced
-// in the booking-create transaction. Changes marked "v2.3:" inline.
-// NOT emulator-tested.
-//
-// Activation fee ₹30 -> ₹49 (10 Dec 2026, v2.4): activationRequests amount
-// must now be 49. Changes marked "v2.4:" inline. NOT emulator-tested.
-//
-// Trip ratings (11 Dec 2026, v2.5): new tripRatings/{bookingId} collection —
-// one star rating (1-5) + optional comment per booking, created by the
-// passenger once the trip is COMPLETED. Create only: NO update, NO delete.
-// Readable by the rating's passenger, the trip's operator, and admins.
-// Nothing existing was changed or loosened. Changes marked "v2.5:" inline.
-// NOT emulator-tested.
-//
-// Guest seat map + vehicle snapshots (11 Dec 2026, v2.6): seatMaps list/get
-// is public for guests (claims hold only bookingIds, no PII); approved
-// vehicles are snapshots (operator edits only while PENDING); trip create
-// must reference an APPROVED vehicle owned by the operator with matching
-// regNo; trips can be cancelled via status (SCHEDULED -> CANCELLED).
-//
-// Live GPS + QR boarding (12 Dec 2026, Phase 5, LOCAL ONLY — not deployed):
-// livePositions/{tripId} — operator writes, passengers with a booking on
-// the trip read; bookings gain an operator-only checkedIn/checkedInAt
-// update (QR boarding). Changes marked "Phase 5:" inline. NOT
-// emulator-tested (needs Java; runs in CI).
-// Changes marked "v2.6:" inline. NOT emulator-tested.
-//
-// (original header follows)
-// ConfirmSeat — MERGED Firestore rules (9 Dec 2026).
-// Base: repo's firestore.rules (104 lines, Raghvendra's candidate).
-// Each collection upgraded to the strictest allow lines among the repo's
-// firestore.rules, the repo's firestore.rules.test (emulator-tested candidate)
-// and the PWA work copy's rules — EXCEPT where the strictest line would break
-// the app's actual writes (noted inline). Live Firestore currently runs the
-// PWA copy's 305-line rules, NOT this file. Per Raghvendra's MIGRATION_NOTES,
-// do NOT deploy this file until it passes the emulator tests in
-// scripts/firestore-rules.test.mjs.
+// ConfirmSeats — Firestore security rules (single live source).
+// This is the only Firestore rules file in the repo; older copies were
+// removed in Dec 2026 to avoid confusion. firebase.json points here, and
+// the emulator/CI rules tests (npm run test:rules) run against this file.
+// Deploy note: merging to main deploys Hosting only — rules changes must
+// be published separately (Firebase Console or CLI) by the project owner.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
