@@ -17,6 +17,9 @@ export function ticketQrPayload(booking, travelDate) {
     // Travel date, not the booking time (15 Dec 2026).
     date: travelDate || booking.travelDate || booking.date || booking.bookingTime,
     seats: booking.seats,
+    name: booking.passengerName,
+    fare: booking.totalPayable ?? booking.totalFare,
+    advance: booking.platformFee ?? booking.advancePaid,
   });
 }
 
