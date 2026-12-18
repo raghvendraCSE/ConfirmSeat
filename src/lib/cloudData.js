@@ -53,6 +53,13 @@ export const BOOKING_CREATE_FIELDS = [
   "totalFare",
   "advancePaid",
   "balanceDue",
+  // Payment model (19 Dec 2026): totalFare/operatorFare is the operator's
+  // full fare (balanceDue, paid at boarding); advancePaid/platformFee is
+  // the ₹20-per-passenger ConfirmSeats fee paid online to the admin;
+  // totalPayable = operatorFare + platformFee.
+  "operatorFare",
+  "platformFee",
+  "totalPayable",
   "paymentStatus",
   "balanceStatus",
   "balanceMethod",
@@ -62,8 +69,8 @@ export const BOOKING_CREATE_FIELDS = [
   "razorpayPaymentId",
   "paymentMode",
   "status",
-  // Payment fallbacks (10 Dec 2026): UTR reference for direct-UPI bookings
-  // and the cash-collected flag for cash-at-boarding bookings. Every booking
+  // UTR reference for admin-UPI bookings and the legacy cash-collected
+  // flag (old cash-at-boarding bookings only). Every booking
   // carries both fields (empty string / false when unused) so the create
   // allowlist and the rules stay in sync.
   "utr",
@@ -759,17 +766,20 @@ export function normalizeUtr(raw) {
     .replace(/[^A-Z0-9]/g, "");
 }
 
-export function utrClaimId(operatorId, utr) {
-  return `${operatorId}_${utr}`;
+// The ₹20 platform fee is paid to the ConfirmSeats admin UPI, so a UTR
+export const UTR_CLAIM_SCOPE = "CONFIRMSEATS";
+
+export function utrClaimId(utr) {
+  return `${UTR_CLAIM_SCOPE}_${utr}`;
 }
 
 // Friendly pre-check for the checkout screen. Returns true only when the UTR
 // is known to be used already; any read problem returns false. The transaction
 // in createBookingWithSeats is the authoritative check.
-export async function isUtrAlreadyUsed(operatorId, utr) {
+export async function isUtrAlreadyUsed(utr) {
   try {
     const snap = await getDoc(
-      doc(db, UTR_CLAIM_COLLECTION, utrClaimId(operatorId, normalizeUtr(utr)))
+      doc(db, UTR_CLAIM_COLLECTION, utrClaimId(normalizeUtr(utr)))
     );
     return snap.exists();
   } catch (error) {
@@ -810,7 +820,7 @@ export async function createBookingWithSeats(booking, user) {
     utrRef = doc(
       db,
       UTR_CLAIM_COLLECTION,
-      utrClaimId(payload.operatorId, payload.utr)
+      utrClaimId(payload.utr)
     );
   }
 
@@ -859,7 +869,7 @@ export async function createBookingWithSeats(booking, user) {
     if (utrRef) {
       tx.set(utrRef, {
         utr: payload.utr,
-        operatorId: payload.operatorId,
+        operatorId: UTR_CLAIM_SCOPE,
         bookingId,
         createdAt: serverTimestamp(),
       });
@@ -895,9 +905,8 @@ export async function createBookingWithSeats(booking, user) {
 // this (see firestore.rules). A pending UPI booking can be cancelled before
 // the operator verifies it; its seat claims are released the same way.
 // NOTE: this records refundAmount; it does not move money. A real refund needs
-// a server-side Razorpay refund call (follow-up) — for CASH bookings the
-// refund is 0 (nothing was paid) and for UPI_MANUAL the operator returns the
-// advance directly via UPI.
+// a server-side Razorpay refund call (follow-up) — legacy CASH bookings paid
+// nothing online (refund 0); the ₹20 platform fee is returned by ConfirmSeats.
 export async function cancelBookingWithSeats(booking, refundAmount, user) {
   if (!user?.id || !booking?.id || booking.passengerId !== user.id) {
     throw new Error("BOOKING_OWNER_MISMATCH");
@@ -951,16 +960,17 @@ export async function cancelBookingWithSeats(booking, refundAmount, user) {
   });
 }
 
-// Operator decision on a UPI_MANUAL booking (status PENDING_VERIFICATION).
-// Only the trip's operator may decide (see firestore.rules).
+// Admin decision on a UPI_MANUAL booking (status PENDING_VERIFICATION).
+// The ₹20 platform fee is paid to the ConfirmSeats admin UPI, so only an
+// admin may decide (see firestore.rules) — never the operator.
 // - CONFIRM: the booking becomes CONFIRMED with paymentStatus ADVANCE_PAID;
 //   the seat claims stay — the seats were already claimed at creation.
 // - REJECT: the booking becomes CANCELLED and its seat claims are released
 //   in the SAME transaction, so the seats return to inventory atomically.
-//   The operator returns the advance to the passenger directly via UPI;
-//   refundAmount records the full advance paid (the app moves no money).
-export async function decideUpiPayment(booking, decision, user) {
-  if (!user?.id || !booking?.id || booking.operatorId !== user.id) {
+//   ConfirmSeats returns the platform fee via UPI; refundAmount records
+//   the full fee paid (the app moves no money).
+export async function decideUpiPayment(booking, decision, user, isAdmin) {
+  if (!user?.id || !booking?.id || isAdmin !== true) {
     throw new Error("BOOKING_OWNER_MISMATCH");
   }
   if (decision !== "CONFIRM" && decision !== "REJECT") {
@@ -1021,8 +1031,8 @@ export async function decideUpiPayment(booking, decision, user) {
   });
 }
 
-// Operator marks the cash advance collected for a CASH booking (paid at
-// boarding). Only the trip's operator may do this (see firestore.rules).
+// Operator marks the cash advance collected for a LEGACY CASH booking
+// (paid at boarding). Only the trip's operator may do this (see rules).
 // A direct write (not the state write-through): the new state is remembered
 // so the write-through does not echo-write it back.
 export async function markCashCollected(booking, user) {

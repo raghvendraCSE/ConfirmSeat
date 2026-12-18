@@ -1,14 +1,14 @@
 # ConfirmSeats
 
-> ConfirmSeats (confirmseats.in) is an online booking platform for confirmed private cars, taxis, cabs and bus seats on the Purvanchal Expressway in Uttar Pradesh, India. Passengers book a seat (or a whole car where offered) from verified independent operators with only ₹20 advance; the remaining fare is paid as shown on the ticket. Booked passengers can track the vehicle live on a map when the operator starts live sharing.
+> ConfirmSeats (confirmseats.in) is an online booking platform for confirmed private cars, taxis, cabs and bus seats on the Purvanchal Expressway in Uttar Pradesh, India. Passengers book a seat (or a whole car where offered) from verified independent operators with a ₹20 per passenger ConfirmSeats platform fee paid online; the operator full fare is paid at boarding as shown on the ticket. Booked passengers can track the vehicle live on a map when the operator starts live sharing.
 
 ## Key facts
 
 - Cities covered (8, both directions, return trips available): Lucknow, Ayodhya, Azamgarh, Gorakhpur, Mau, Varanasi, Ghazipur, Ballia. Only these 8 cities are bookable; other district names in search help users find their nearest city.
-- Advance: only ₹20 online confirms a seat.
+- ConfirmSeats fee: ₹20 per passenger paid online to ConfirmSeats confirms a seat; the operator receives their full fare at boarding. Operators publish trips free.
 - Vehicles: private cars, taxis, cabs and buses from verified operators; single-seat and whole-car booking where offered.
 - Live GPS: booked passengers can track the car, taxi, cab or bus when the operator starts live sharing.
-- Cancellation/refund: cancelling more than 2 hours before departure refunds the ₹20 advance minus a ₹10 processing fee; cancelling within 2 hours or not showing up makes the advance non-refundable; if the operator cancels or the vehicle breaks down, the advance is refunded 100%. Refunds go to the original payment method within 7 working days.
+- Cancellation/refund: cancelling more than 2 hours before departure refunds the ₹20 platform fee minus a ₹10 processing fee; cancelling within 2 hours or not showing up makes the platform fee non-refundable; if the operator cancels or the vehicle breaks down, the platform fee is refunded 100% by ConfirmSeats. Refunds go to the original payment method within 7 working days.
 - Help: Help & Support live chat on the site works without login; guests give name and phone number.
 - Languages: English and Hindi.
 

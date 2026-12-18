@@ -10,7 +10,7 @@
 // Props: onBack? — optional back button handler (parent decides where it goes).
 
 const CORE_CANCELLATION_TEXT =
-  "If you cancel more than 2 hours before the scheduled departure from your boarding stop, your ₹20 advance is refunded minus a ₹10 processing fee. If you cancel within 2 hours of departure, or do not show up, the advance is non-refundable. If the operator cancels the trip or the vehicle breaks down, your advance is refunded 100%. Refunds go to your original payment method within 7 working days; bank processing time may vary.";
+  "If you cancel more than 2 hours before the scheduled departure from your boarding stop, your ₹20 platform fee is refunded minus a ₹10 processing fee. If you cancel within 2 hours of departure, or do not show up, the platform fee is non-refundable. If the operator cancels the trip or the vehicle breaks down, your platform fee is refunded 100% by ConfirmSeats. Refunds go to your original payment method within 7 working days; bank processing time may vary.";
 
 export default function RefundPolicy({ onBack, L = (s) => s }) {
   return (
@@ -40,10 +40,10 @@ export default function RefundPolicy({ onBack, L = (s) => s }) {
         </h2>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
-            <strong>{L("Cash at boarding:")}</strong> {L("you paid nothing in advance, so there is nothing to refund (₹0).")}
+            <strong>{L("Operator fare at boarding:")}</strong> {L("the operator full fare is paid at boarding, so it is not part of the online refund. Only the ₹20 per passenger ConfirmSeats fee is refunded under this policy.")}
           </li>
           <li>
-            <strong>{L("Direct UPI (manual):")}</strong> {L("the operator returns your advance directly via UPI. The app records the refund amount on the cancelled booking.")}
+            <strong>{L("UPI to ConfirmSeats (manual):")}</strong> {L("ConfirmSeats returns your platform fee via UPI. The app records the refund amount on the cancelled booking.")}
           </li>
           <li>
             <strong>{L("Online payment (Razorpay):")}</strong> {L("the refund goes to your original payment method within 7 working days.")}
@@ -59,7 +59,7 @@ export default function RefundPolicy({ onBack, L = (s) => s }) {
           {L("3. Operator cancels, or the vehicle breaks down")}
         </h2>
         <p>
-          {L("If the operator cancels the trip or the vehicle breaks down, your advance is refunded 100%. You will be notified in the app.")}
+          {L("If the operator cancels the trip or the vehicle breaks down, your ₹20 platform fee is refunded 100% by ConfirmSeats. You will be notified in the app.")}
         </p>
       </section>
 
@@ -68,7 +68,7 @@ export default function RefundPolicy({ onBack, L = (s) => s }) {
           {L("4. Rescheduling")}
         </h2>
         <p>
-          {L("Rescheduling cancels your old booking under the rules in section 1 and books the same route on another trip. The advance stays ₹20 per seat. If the new trip costs more, you pay the difference at boarding (cash) or in checkout (online); if it costs less, your balance due is reduced by the difference.")}
+          {L("Rescheduling cancels your old booking under the rules in section 1 and books the same route on another trip. The ConfirmSeats fee stays ₹20 per passenger, paid online for the new booking. The operator full fare for the new trip is paid at boarding.")}
         </p>
       </section>
 
@@ -77,7 +77,7 @@ export default function RefundPolicy({ onBack, L = (s) => s }) {
           {L("5. No-show")}
         </h2>
         <p>
-          {L("If you do not board, the advance is forfeited. Repeated no-shows may lead to suspension of your account.")}
+          {L("If you do not board, the ₹20 platform fee is forfeited. Repeated no-shows may lead to suspension of your account.")}
         </p>
       </section>
 

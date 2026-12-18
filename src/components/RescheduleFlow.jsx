@@ -33,9 +33,9 @@
 //
 // Fare difference: new total fare minus old total fare. A higher fare is
 // payable at boarding (CASH) or through checkout (RAZORPAY); a lower fare
-// reduces the balance due — the advance stays ₹20/seat either way.
+// reduces the fare due at boarding — the ₹20/seat ConfirmSeats fee is paid online either way.
 // Refund on the old booking uses the exact formula App.jsx already uses:
-// CASH -> ₹0 (nothing was paid); otherwise advance minus ₹10/seat retention.
+// Legacy CASH -> ₹0 (nothing was paid); otherwise fee minus ₹10/seat retention.
 //
 // NOTE on rescheduledFrom: the built new-booking object carries
 // rescheduledFrom, but createBookingWithSeats() pick()s only
@@ -145,7 +145,9 @@ export default function RescheduleFlow({
   const fareDifference = newTotalFare - (booking?.totalFare || 0);
   const refundAmount = rescheduleRefundAmount(booking);
   const needsUtr = booking?.paymentMode === "UPI_MANUAL";
-  const needsCheckout = booking?.paymentMode === "RAZORPAY";
+  // Legacy CASH bookings paid no fee online, so they must go through
+  // checkout (admin UPI / Razorpay) like RAZORPAY — no booking without ₹20.
+  const needsCheckout = booking?.paymentMode === "RAZORPAY" || booking?.paymentMode === "CASH";
 
   const toggleSeat = (seat, isTaken) => {
     if (isTaken || busy) return;
@@ -200,7 +202,7 @@ export default function RescheduleFlow({
         return;
       }
 
-      // CASH / UPI_MANUAL: create the new booking FIRST, cancel the old
+      // UPI_MANUAL: create the new booking FIRST, cancel the old
       // one only after it succeeds — cancelling first lost the passenger's
       // seat whenever creation failed (P0 fix, 15 Dec 2026).
       const newBooking = {
@@ -218,8 +220,11 @@ export default function RescheduleFlow({
         originSeq: booking.originSeq,
         destSeq: booking.destSeq,
         totalFare: newTotalFare,
+        operatorFare: newTotalFare,
         advancePaid: 20 * selectedSeats.length,
-        balanceDue: newTotalFare - 20 * selectedSeats.length,
+        platformFee: 20 * selectedSeats.length,
+        totalPayable: newTotalFare + 20 * selectedSeats.length,
+        balanceDue: newTotalFare,
         paymentStatus: needsUtr ? "PENDING" : "PENDING",
         balanceStatus: "PENDING",
         balanceMethod:
@@ -227,8 +232,8 @@ export default function RescheduleFlow({
         operatorReportedCollected: false,
         bookingTime: new Date().toISOString().replace("T", " ").substring(0, 16),
         groupSize: selectedSeats.length,
-        paymentMode: booking.paymentMode,
-        status: needsUtr ? "PENDING_VERIFICATION" : "CONFIRMED",
+        paymentMode: "UPI_MANUAL",
+        status: "PENDING_VERIFICATION",
         razorpayPaymentId: null,
         utr: needsUtr ? utr.trim().toUpperCase() : "",
         cashCollected: false,
@@ -320,7 +325,7 @@ export default function RescheduleFlow({
         <p className="text-sm text-slate-600">
           {L("Old booking")} <strong>{done.oldBookingId}</strong> {L("is cancelled")}
           {done.refundAmount > 0 &&
-            L(" — ₹{0} advance refund recorded as per the cancellation policy", done.refundAmount)}
+            L(" — ₹{0} platform fee refund recorded as per the cancellation policy", done.refundAmount)}
           .
         </p>
         {done.newBooking && (
@@ -455,7 +460,7 @@ export default function RescheduleFlow({
                 htmlFor="reschedule-utr"
                 className="block text-xs font-bold text-slate-600 mb-1.5"
               >
-                {L("UTR for the new booking (direct UPI)")}
+                {L("UTR for the new booking (₹20 per passenger fee paid to ConfirmSeats admin UPI)")}
               </label>
               <input
                 id="reschedule-utr"
@@ -470,7 +475,7 @@ export default function RescheduleFlow({
           {needsCheckout && (
             <p className="text-xs text-slate-500 pt-1">
               {L("The old booking is cancelled first; you will then pay the ₹")}
-              {20 * selectedSeats.length} {L("advance for the new trip in checkout.")}
+              {20 * selectedSeats.length} {L("ConfirmSeats fee for the new trip in checkout.")}
             </p>
           )}
         </div>

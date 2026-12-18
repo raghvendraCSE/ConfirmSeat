@@ -106,8 +106,11 @@ function validBooking(overrides = {}) {
     originSeq: 0,
     destSeq: 1,
     totalFare: 600,
+    operatorFare: 600,
     advancePaid: 20,
-    balanceDue: 580,
+    platformFee: 20,
+    totalPayable: 620,
+    balanceDue: 600,
     paymentStatus: "ADVANCE_PAID",
     balanceStatus: "PENDING",
     balanceMethod: "ON_BOARD",
@@ -282,21 +285,36 @@ describe("bookings (verified passenger)", () => {
     await assertSucceeds(createBookingTx(db, validBooking()));
   });
 
-  it("test mode: non-admin RAZORPAY booking is blocked, CASH still works", async () => {
+  it("test mode: non-admin RAZORPAY blocked, admin-UPI works, CASH rejected", async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       const { deleteDoc } = await import("firebase/firestore");
       await deleteDoc(doc(ctx.firestore(), "paymentsConfig", "public"));
     });
     const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
     await assertFails(createBookingTx(db, validBooking()));
-    await assertSucceeds(createBookingTx(db, validBooking({
+    // No booking without the ₹20 fee online: pure CASH is rejected.
+    await assertFails(createBookingTx(db, validBooking({
       paymentMode: "CASH", paymentStatus: "PENDING", razorpayPaymentId: null,
     })));
+    // Admin-UPI: fee to ConfirmSeats, UTR claimed once site-wide.
+    const upiBooking = validBooking({
+      paymentMode: "UPI_MANUAL", paymentStatus: "PENDING",
+      razorpayPaymentId: null, status: "PENDING_VERIFICATION",
+      utr: "UTR123456",
+    });
+    await assertSucceeds(runTransaction(db, async (tx) => {
+      tx.set(doc(db, "bookings", upiBooking.id), upiBooking);
+      tx.set(doc(db, "seatMaps", upiBooking.tripId), seatMapFor(upiBooking.id));
+      tx.set(doc(db, "utrClaims", "CONFIRMSEATS_UTR123456"), {
+        utr: "UTR123456", operatorId: "CONFIRMSEATS",
+        bookingId: upiBooking.id, createdAt: serverTimestamp(),
+      });
+    }));
   });
 
   it("rejects a booking with the wrong advancePaid (must be 20 x seats)", async () => {
     const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
-    await assertFails(createBookingTx(db, validBooking({ advancePaid: 10, balanceDue: 590 })));
+    await assertFails(createBookingTx(db, validBooking({ advancePaid: 10, platformFee: 10, totalPayable: 610 })));
   });
 
   it("rejects a RAZORPAY booking whose status is not CONFIRMED", async () => {
@@ -309,9 +327,34 @@ describe("bookings (verified passenger)", () => {
     await assertFails(createBookingTx(db, validBooking({ razorpayPaymentId: "not-a-pay-id" })));
   });
 
-  it("rejects a booking whose balanceDue does not equal totalFare - advancePaid", async () => {
+  it("rejects a booking whose balanceDue is not the operator full fare", async () => {
     const db = testEnv.authenticatedContext(PASSENGER.sub, PASSENGER).firestore();
-    await assertFails(createBookingTx(db, validBooking({ balanceDue: 100 })));
+    await assertFails(createBookingTx(db, validBooking({ balanceDue: 580 })));
+  });
+
+  it("operator cannot confirm a UPI fee; admin can", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "bookings", "CS-PENDING"), validBooking({
+        id: "CS-PENDING", paymentMode: "UPI_MANUAL", paymentStatus: "PENDING",
+        razorpayPaymentId: null, status: "PENDING_VERIFICATION", utr: "UTR999999",
+      }));
+    });
+    const opDb = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertFails(updateDoc(doc(opDb, "bookings", "CS-PENDING"), {
+      status: "CONFIRMED", paymentStatus: "ADVANCE_PAID", updatedAt: serverTimestamp(),
+    }));
+    const adminDb = testEnv.authenticatedContext(ADMIN.sub, ADMIN).firestore();
+    await assertSucceeds(updateDoc(doc(adminDb, "bookings", "CS-PENDING"), {
+      status: "CONFIRMED", paymentStatus: "ADVANCE_PAID", updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("no new tripPayments records (publishing is free)", async () => {
+    const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
+    await assertFails(setDoc(doc(db, "tripPayments", "pay_x_TRIP1"), {
+      tripId: "TRIP1", operatorId: "op1", amount: 49, paymentId: "pay_x",
+      publishAttemptId: "pub_1", status: "PAID", createdAt: serverTimestamp(),
+    }));
   });
 });
 

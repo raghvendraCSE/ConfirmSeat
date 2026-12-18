@@ -10,8 +10,8 @@
 //   Razorpay dashboard -> Settings -> Payment capture: automatic.
 //
 // What this closes:
-//   * P0 #3  The client can no longer invent a "pay_..." id. The booking /
-//            activation is written HERE, after the Razorpay signature of
+//   * P0 #3  The client can no longer invent a "pay_..." id. The booking
+//            is written HERE, after the Razorpay signature of
 //            (order_id|payment_id) is verified with the secret key.
 //   * P0 #4  The fare is computed on the server; the client sends no amounts.
 //   * P0 #5  Refund amount comes from a fixed formula and the money is moved
@@ -31,9 +31,10 @@ const KEY_ID = defineSecret("RAZORPAY_KEY_ID");
 const KEY_SECRET = defineSecret("RAZORPAY_KEY_SECRET");
 const SECRETS = [KEY_ID, KEY_SECRET];
 
-const ADVANCE_PER_SEAT = 20; // rupees
-const ACTIVATION_RUPEES = 49;
-const ACTIVATION_MS = 24 * 60 * 60 * 1000;
+// ₹20 per passenger ConfirmSeats platform fee, paid to the admin
+// Razorpay account on top of the operator fare (19 Dec 2026). Trip
+// publishing is free — there is no operator activation/publish fee.
+const PLATFORM_FEE_PER_SEAT = 20; // rupees
 
 // Keep identical to AUTHORIZED_STOPS in src/data/seedData.js.
 const STOPS = {
@@ -86,16 +87,9 @@ function validSignature(orderId, paymentId, signature) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-async function operatorIsActive(db, operatorId) {
-  if (!operatorId) return true;
-  const snap = await db.doc(`operatorStatus/${operatorId}`).get();
-  return snap.exists && Number(snap.data().activeUntil) > Date.now();
-}
-
 // ---------------------------------------------------------------------------
 // 1) createPaymentOrder — the server decides the amount and creates the order.
-//    data: { purpose: "ADVANCE", tripId, seats:[int], originId, destinationId }
-//       or { purpose: "ACTIVATION" }
+//    data: { purpose: "PLATFORM_FEE", tripId, seats:[int], originId, destinationId }
 // ---------------------------------------------------------------------------
 exports.createPaymentOrder = onCall(
   { region: REGION, secrets: SECRETS, timeoutSeconds: 30 },
@@ -106,13 +100,7 @@ exports.createPaymentOrder = onCall(
     let amountRupees;
     const record = { uid, purpose: d.purpose, status: "CREATED", createdAt: FieldValue.serverTimestamp() };
 
-    if (d.purpose === "ACTIVATION") {
-      const app = await db.doc(`operatorApplications/${uid}`).get();
-      if (!app.exists || app.data().status !== "APPROVED") {
-        throw new HttpsError("permission-denied", "Only approved operators can activate.");
-      }
-      amountRupees = ACTIVATION_RUPEES;
-    } else if (d.purpose === "ADVANCE") {
+    if (d.purpose === "PLATFORM_FEE") {
       const seats = d.seats;
       if (!Array.isArray(seats) || !seats.length || seats.length > 12 ||
           !seats.every((s) => Number.isInteger(s) && s > 0) || new Set(seats).size !== seats.length) {
@@ -130,11 +118,8 @@ exports.createPaymentOrder = onCall(
       if (Math.max(...seats) > Number(veh.data().approvedCapacity)) {
         throw new HttpsError("invalid-argument", "Seat number exceeds vehicle capacity.");
       }
-      if (!(await operatorIsActive(db, trip.operatorId))) {
-        throw new HttpsError("failed-precondition", "Operator is not active.");
-      }
       perSeatFare(trip, d.originId, d.destinationId); // validates the route
-      amountRupees = ADVANCE_PER_SEAT * seats.length;
+      amountRupees = PLATFORM_FEE_PER_SEAT * seats.length;
       Object.assign(record, {
         tripId: tripSnap.id, seats, originId: d.originId, destinationId: d.destinationId,
       });
@@ -154,8 +139,8 @@ exports.createPaymentOrder = onCall(
 );
 
 // ---------------------------------------------------------------------------
-// 2) confirmPayment — verifies the signature, then writes the booking (or the
-//    operator activation) with the Admin SDK. Idempotent per order.
+// 2) confirmPayment — verifies the signature, then writes the booking
+//    with the Admin SDK. Idempotent per order.
 //    data: { razorpay_order_id, razorpay_payment_id, razorpay_signature,
 //            passenger: { fullName, phone, email } }
 // ---------------------------------------------------------------------------
@@ -186,24 +171,7 @@ exports.confirmPayment = onCall(
       if (order.status === "USED") return { already: true, bookingId: order.bookingId || null };
       if (order.status !== "CREATED") throw new HttpsError("failed-precondition", "Order cannot be used.");
 
-      if (order.purpose === "ACTIVATION") {
-        const app = await tx.get(db.doc(`operatorApplications/${uid}`));
-        if (!app.exists || app.data().status !== "APPROVED") {
-          throw new HttpsError("permission-denied", "Operator is not approved.");
-        }
-        const activeUntil = Date.now() + ACTIVATION_MS;
-        tx.set(db.doc(`operatorStatus/${uid}`), {
-          operatorId: uid,
-          activeUntil,
-          businessName: app.data().operatorProfile?.businessName || "",
-          razorpayPaymentId: paymentId,
-          updatedAt: FieldValue.serverTimestamp(),
-        }, { merge: true });
-        tx.update(orderRef, { status: "USED", paymentId, usedAt: FieldValue.serverTimestamp() });
-        return { activeUntil };
-      }
-
-      // ADVANCE
+      // PLATFORM_FEE
       const tripRef = db.doc(`trips/${order.tripId}`);
       const mapRef = db.doc(`seatMaps/${order.tripId}`);
       const [tripSnap, mapSnap] = await Promise.all([tx.get(tripRef), tx.get(mapRef)]);
@@ -224,7 +192,7 @@ exports.confirmPayment = onCall(
 
       const bookingId = "CS-" + crypto.randomBytes(5).toString("hex").toUpperCase();
       const totalFare = perSeatFare(trip, order.originId, order.destinationId) * order.seats.length;
-      const advancePaid = ADVANCE_PER_SEAT * order.seats.length;
+      const advancePaid = PLATFORM_FEE_PER_SEAT * order.seats.length;
       const booking = {
         id: bookingId,
         passengerId: uid,
@@ -240,8 +208,11 @@ exports.confirmPayment = onCall(
         originSeq: fromSeq,
         destSeq: toSeq,
         totalFare,
+        operatorFare: totalFare,
         advancePaid,
-        balanceDue: totalFare - advancePaid,
+        platformFee: advancePaid,
+        totalPayable: totalFare + advancePaid,
+        balanceDue: totalFare,
         paymentStatus: "ADVANCE_PAID",
         balanceStatus: "PENDING",
         balanceMethod: trip.acceptedPaymentMethods === "APP" ? "APP" : "ON_BOARD",
@@ -286,7 +257,7 @@ exports.confirmPayment = onCall(
 
 // ---------------------------------------------------------------------------
 // 3) Refund money when a RAZORPAY booking is cancelled. The refund amount is
-//    pinned by firestore rules to max(0, advance - ₹10 x seats); this trigger
+//    pinned by firestore rules to max(0, fee - ₹10 x seats); this trigger
 //    moves the money exactly once.
 // ---------------------------------------------------------------------------
 exports.refundCancelledBooking = onDocumentUpdated(

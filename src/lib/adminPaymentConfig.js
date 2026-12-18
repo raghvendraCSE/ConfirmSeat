@@ -1,8 +1,8 @@
 // ConfirmSeats — admin payment config (config/payment { adminUpiId }).
 //
-// The admin sets the ConfirmSeats UPI ID once; passengers and operators
-// pay it directly (booking advance / trip publish fee) and enter the UTR
-// for admin verification while online payment is not live. Readable by
+// The admin sets the ConfirmSeats UPI ID once; passengers pay the
+// ₹20-per-passenger platform fee to it and enter the UTR for admin
+// verification while online payment is not live. Readable by
 // every signed-in user (checkout shows it); writable only by an admin
 // (see firestore.rules).
 
@@ -14,7 +14,11 @@ import {
 } from "firebase/firestore";
 
 import { auth, authReady, db } from "./firebase.js";
-import { isValidUpiId } from "./operatorStatus.js";
+// UPI ID (VPA) shape check, e.g. name@okhdfc.
+export function isValidUpiId(value) {
+  const clean = String(value || "").trim();
+  return clean === "" || /^[^@\s]+@[^@\s]+$/.test(clean);
+}
 
 export const ADMIN_PAYMENT_CONFIG_DOC = "payment";
 export const ADMIN_PAYMENT_CONFIG_COLLECTION = "config";
