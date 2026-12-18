@@ -14,6 +14,7 @@ import {
   passwordChecks,
   isStrongPassword,
 } from "../src/lib/coreLogic.ts";
+import { calculateFare } from "../src/features/booking/bookingLogic.js";
 
 test("seatClaimKeys: one key per seat per segment", () => {
   assert.deepEqual(seatClaimKeys([12], 2, 5), ["12_2", "12_3", "12_4"]);
@@ -365,12 +366,12 @@ test("operator Hindi labels and Buses & Cars wording are present", () => {
   assert.equal(HI_TEXT["Add Vehicle"], "वाहन जोड़ें");
   assert.ok(STRINGS.hi["tripFee.title"].includes("₹49"));
   assert.equal(STRINGS.en["track.title"], "Track Your Bus or Car — Live");
-  assert.equal(STRINGS.en["hero.titleC"], "Buses & Cars");
-  assert.equal(STRINGS.hi["hero.titleB"], "बसों और कारों");
+  assert.equal(STRINGS.en["hero.titleB"], "Buses & Cars");
+  assert.equal(STRINGS.hi["hero.titleA"], "बसों और कारों में");
   assert.ok(STRINGS.hi["tripFee.payBtn"]);
   const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
   assert.ok(app.includes("Lucknow to Ghazipur Bus & Car Booking"));
-  assert.ok(app.includes("Purvanchal Express buses & cars"));
+  assert.ok(app.includes("Purvanchal Expressway buses & cars"));
   assert.ok(!app.includes("Lucknow to Ghazipur Bus Booking"));
   assert.ok(!app.includes("buses & vans"));
   const manifest = readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8");
@@ -420,4 +421,11 @@ test("vehicle documents: missing upload never becomes VERIFIED", () => {
   const rejected = reviewedDocumentStatuses({}, ["insurance"], false);
   assert.equal(rejected.insurance, "REJECTED");
   assert.equal(rejected.rc, "NOT_UPLOADED");
+});
+
+test("calculateFare: unknown/legacy stop id falls back, never crashes", () => {
+  const trip = { farePerKm: 1.15, baseFare: 60 };
+  assert.equal(calculateFare(trip, "LKO", "SLN"), calculateFare(trip, "LKO", "GZP"));
+  assert.equal(calculateFare(trip, "XXX", "GZP"), calculateFare(trip, "LKO", "GZP"));
+  assert.ok(calculateFare(trip, "LKO", "GZP") > calculateFare(trip, "LKO", "AYD"));
 });

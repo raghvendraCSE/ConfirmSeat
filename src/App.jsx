@@ -2849,7 +2849,8 @@ const downloadTicketPdf = async () => {
     AUTHORIZED_STOPS[0];
   const toStop =
     AUTHORIZED_STOPS.find((s) => s.id === searchQuery.toStopId) ||
-    AUTHORIZED_STOPS[8];
+    AUTHORIZED_STOPS.find((s) => s.id === "GZP") ||
+    AUTHORIZED_STOPS[AUTHORIZED_STOPS.length - 1];
   const isReverseTrip = fromStop.id === toStop.id;
 
   // Filter Available Trips with Segment-Based Availability & Group Size Criteria
