@@ -29,6 +29,7 @@ export function LegalPageShell({ title, updated, onBack, children }) {
         <p className="text-[11px] text-slate-400">
           Last updated: {updated}. ConfirmSeats is a bus-seat booking
           platform for the Purvanchal Expressway, Uttar Pradesh, India.
+          ConfirmSeats is a proprietorship owned by Raghavendra Nath Chaturvedi.
         </p>
         <div className="space-y-5 text-sm text-slate-600 leading-relaxed">
           {children}
