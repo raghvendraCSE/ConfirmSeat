@@ -270,6 +270,20 @@ export default function BoardingScanner({
                 {checkedIn.trip.id} ·{" "}
                 {checkedIn.booking.originId} → {checkedIn.booking.destinationId}
               </div>
+              {(checkedIn.booking.boardingPoint ||
+                checkedIn.booking.dropPoint) && (
+                <div className="text-xs text-white/75 mt-1">
+                  {L("Boarding")}: {L(checkedIn.booking.boardingPoint || "")}
+                  {"  ·  "}
+                  {L("Drop")}: {L(checkedIn.booking.dropPoint || "")}
+                </div>
+              )}
+              {Number(checkedIn.booking.balanceDue) > 0 && (
+                <div className="text-xs font-bold text-amber-200 mt-1">
+                  {L("Collect at boarding")}: ₹
+                  {Number(checkedIn.booking.balanceDue)}
+                </div>
+              )}
             </div>
             <p className="text-xs text-emerald-200 font-bold">{L("Checked in ✓")}</p>
             <div className="flex gap-3 w-full max-w-xs mt-2">

@@ -105,7 +105,7 @@ import {
 
 import AppFooter from "./components/AppFooter.jsx";
 import LegalDocContent, { LEGAL_TABS } from "./components/LegalDocs.jsx";
-import TicketQR, { UpiQr } from "./components/TicketQR.jsx";
+import TicketQR, { UpiQr, ticketQrPayload } from "./components/TicketQR.jsx";
 const TrackBus = lazy(() => import("./components/TrackBus.jsx"));
 const BoardingScanner = lazy(() => import("./components/BoardingScanner.jsx"));
 import PhoneLogin from "./components/PhoneLogin.jsx";
@@ -2910,10 +2910,34 @@ const downloadTicketPdf = async () => {
         const totalGroupFare = totalTripFare * searchQuery.passengersCount;
         const groupPlatformFee = 20 * searchQuery.passengersCount;
         const groupBalance = totalGroupFare;
+        // Segment trip (19 Dec 2026): the passenger may ride only part of
+        // the trip (e.g. search Lucknow -> Ghazipur on a Lucknow -> Ballia
+        // trip). The card's big route is the passenger's searched route;
+        // the trip's full route goes in a small note, and boarding/drop
+        // points must be the passenger's cities — never the trip's final
+        // drop point (Ballia Bus Stand) for a Ghazipur passenger.
+        const tripOrigin = AUTHORIZED_STOPS.find((s) => s.id === t.originId);
+        const tripDestination = AUTHORIZED_STOPS.find(
+          (s) => s.id === t.destinationId,
+        );
 
         return {
           ...t,
           vehicle,
+          tripOriginName: tripOrigin ? shortStopName(tripOrigin.name) : "",
+          tripDestinationName: tripDestination
+            ? shortStopName(tripDestination.name)
+            : "",
+          isSegmentTrip:
+            t.originId !== fromStop.id || t.destinationId !== toStop.id,
+          passengerBoardingPoint:
+            t.originId === fromStop.id
+              ? t.boardingPoint || shortStopName(fromStop.name)
+              : shortStopName(fromStop.name),
+          passengerDropPoint:
+            t.destinationId === toStop.id
+              ? t.dropPoint || shortStopName(toStop.name)
+              : shortStopName(toStop.name),
           totalCapacity: capacity,
           occupiedSeatNumbers: occupied,
           availableCount: availableSeatsCount,
@@ -3297,13 +3321,23 @@ const downloadTicketPdf = async () => {
       luggage: luggageOption,
       pickupLat: pickupPin ? pickupPin.lat : null,
       pickupLng: pickupPin ? pickupPin.lng : null,
-      // Boarding/drop points copied from the trip so the ticket shows
-      // them even if the trip doc later changes. Only set when the trip
-      // has them (older trips do not) — rules allow them as optional.
-      ...(selectedTrip.boardingPoint
-        ? { boardingPoint: selectedTrip.boardingPoint }
+      // Boarding/drop points copied onto the booking so the ticket shows
+      // them even if the trip doc later changes. On a segment trip these
+      // are the PASSENGER's cities (search result carries them), not the
+      // trip's final drop point. Rules allow them as optional fields.
+      ...((selectedTrip.passengerBoardingPoint || selectedTrip.boardingPoint)
+        ? {
+            boardingPoint:
+              selectedTrip.passengerBoardingPoint ||
+              selectedTrip.boardingPoint,
+          }
         : {}),
-      ...(selectedTrip.dropPoint ? { dropPoint: selectedTrip.dropPoint } : {}),
+      ...((selectedTrip.passengerDropPoint || selectedTrip.dropPoint)
+        ? {
+            dropPoint:
+              selectedTrip.passengerDropPoint || selectedTrip.dropPoint,
+          }
+        : {}),
     };
   };
 
@@ -6448,13 +6482,21 @@ const downloadTicketPdf = async () => {
                             </div>
                           </div>
                         </div>
-                        {(trip.boardingPoint || trip.dropPoint) && (
-                          <div className="text-xs text-slate-600 pt-1">
-                            <i className="fa-solid fa-location-dot text-[#008CFF] mr-1"></i>
-                            {L("Boarding")}: {trip.boardingPoint ? L(trip.boardingPoint) : L(shortStopName(fromStop.name))}
-                            {"  ·  "}
-                            <i className="fa-solid fa-flag-checkered text-emerald-500 mr-1"></i>
-                            {L("Drop")}: {trip.dropPoint ? L(trip.dropPoint) : L(shortStopName(toStop.name))}
+                        <div className="text-xs text-slate-600 pt-1">
+                          <i className="fa-solid fa-location-dot text-[#008CFF] mr-1"></i>
+                          {L("Boarding")}: {L(trip.passengerBoardingPoint || shortStopName(fromStop.name))}
+                          {"  ·  "}
+                          <i className="fa-solid fa-flag-checkered text-emerald-500 mr-1"></i>
+                          {L("Drop")}: {L(trip.passengerDropPoint || shortStopName(toStop.name))}
+                        </div>
+                        {trip.isSegmentTrip && (
+                          <div className="text-xs text-slate-500 pt-0.5">
+                            {L(
+                              "This trip runs {0} → {1}. You get down at {2}.",
+                              L(trip.tripOriginName),
+                              L(trip.tripDestinationName),
+                              L(shortStopName(toStop.name)),
+                            )}
                           </div>
                         )}
                       </div>
@@ -6561,11 +6603,21 @@ const downloadTicketPdf = async () => {
               >
                 <i className="fa-solid fa-chevron-left mr-1"></i> {t("seats.back")}
               </button>
-              <div className="text-xs font-bold text-slate-500">
+              <div className="text-xs font-bold text-slate-500 text-right">
                 {t("seats.segment")}{" "}
                 <span className="text-brand-navy">
                   {fromStop.name.split("(")[0]} → {toStop.name.split("(")[0]}
                 </span>
+                {selectedTrip.isSegmentTrip && (
+                  <div className="font-medium text-slate-500 mt-0.5">
+                    {L(
+                      "This trip runs {0} → {1}. You get down at {2}.",
+                      L(selectedTrip.tripOriginName || ""),
+                      L(selectedTrip.tripDestinationName || ""),
+                      L(shortStopName(toStop.name)),
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -7156,10 +7208,28 @@ const downloadTicketPdf = async () => {
                     {selectedTrip.operatorName} ({selectedTrip.regNo})
                   </span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span className="text-slate-500">{L("Route Segment:")}</span>
-                  <span className="font-bold text-slate-800">
+                  <span className="font-bold text-slate-800 text-right">
                     {fromStop.name.split("(")[0]} → {toStop.name.split("(")[0]}
+                    {selectedTrip.isSegmentTrip && (
+                      <span className="block font-medium text-slate-500">
+                        {L(
+                          "This trip runs {0} → {1}. You get down at {2}.",
+                          L(selectedTrip.tripOriginName || ""),
+                          L(selectedTrip.tripDestinationName || ""),
+                          L(shortStopName(toStop.name)),
+                        )}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-500">{L("Boarding")} / {L("Drop")}:</span>
+                  <span className="font-bold text-slate-800 text-right">
+                    {L(selectedTrip.passengerBoardingPoint || shortStopName(fromStop.name))}
+                    {" → "}
+                    {L(selectedTrip.passengerDropPoint || shortStopName(toStop.name))}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -7453,6 +7523,26 @@ const downloadTicketPdf = async () => {
                               {(latestBooking.seats || []).join(", ")}
                             </div>
                           </div>
+                          {(latestBooking.boardingPoint ||
+                            latestBooking.dropPoint) && (
+                            <div className="col-span-2 text-slate-600">
+                              <i className="fa-solid fa-location-dot text-[#008CFF] mr-1"></i>
+                              {L("Boarding")}: {L(latestBooking.boardingPoint || "")}
+                              {"  ·  "}
+                              <i className="fa-solid fa-flag-checkered text-emerald-500 mr-1"></i>
+                              {L("Drop")}: {L(latestBooking.dropPoint || "")}
+                              {selectedTrip?.isSegmentTrip && (
+                                <div className="text-slate-500 mt-0.5">
+                                  {L(
+                                    "This trip runs {0} → {1}. You get down at {2}.",
+                                    L(selectedTrip.tripOriginName || ""),
+                                    L(selectedTrip.tripDestinationName || ""),
+                                    L(shortStopName(toStop.name)),
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
                           <div className="col-span-2">
                             <div className="text-slate-400 font-medium">
                               {t("ticket.dateTime")}
@@ -8141,6 +8231,35 @@ const downloadTicketPdf = async () => {
                     const vehicle = vehicles.find(
                       (v) => v.id === trip?.vehicleId,
                     );
+                    // Segment booking: boarding/drop are the passenger's
+                    // cities. Older bookings copied the trip's final drop
+                    // point (e.g. Ballia) onto a Ghazipur booking — show
+                    // the passenger's city instead (19 Dec 2026).
+                    const bkgBoardingPoint =
+                      bkg.originId !== trip?.originId &&
+                      (!bkg.boardingPoint ||
+                        bkg.boardingPoint === trip?.boardingPoint)
+                        ? orig
+                          ? shortStopName(orig.name)
+                          : bkg.boardingPoint
+                        : bkg.boardingPoint || trip?.boardingPoint;
+                    const bkgDropPoint =
+                      bkg.destinationId !== trip?.destinationId &&
+                      (!bkg.dropPoint || bkg.dropPoint === trip?.dropPoint)
+                        ? dest
+                          ? shortStopName(dest.name)
+                          : bkg.dropPoint
+                        : bkg.dropPoint || trip?.dropPoint;
+                    const bkgTripOrigin = AUTHORIZED_STOPS.find(
+                      (s) => s.id === trip?.originId,
+                    );
+                    const bkgTripDestination = AUTHORIZED_STOPS.find(
+                      (s) => s.id === trip?.destinationId,
+                    );
+                    const bkgIsSegmentTrip =
+                      !!trip &&
+                      (bkg.originId !== trip.originId ||
+                        bkg.destinationId !== trip.destinationId);
                     // The trip was cancelled by the operator, but the
                     // booking record may still say CONFIRMED until the
                     // reconciliation (function or client effect) lands —
@@ -8256,10 +8375,14 @@ const downloadTicketPdf = async () => {
                                 fareRow("ConfirmSeats fee (₹20 × " + ((bkg.seats || []).length || 1) + ")", "₹" + fee, 750, "#059669");
                                 fareRow("Total", "₹" + totalPayable, 792, "#0F172A", 800);
                                 fareRow("Pay at boarding", "₹" + payAtBoarding, 838, "#008CFF", 800, 30);
-                                try { const QR = (await import("qrcode")).default; const qr = await QR.toDataURL(bkg.id, { width: 220, margin: 1 }); const img = new Image(); await new Promise((res) => { img.onload = res; img.src = qr; }); x.drawImage(img, 70, 892, 180, 180); } catch { /* QR optional */ }
+                                // Same payload as the screen QR (19 Dec 2026):
+                                // plain booking-id QRs could not be read by
+                                // the operator boarding scanner.
+                                try { const QR = (await import("qrcode")).default; const qr = await QR.toDataURL(ticketQrPayload(bkg, trip?.date), { width: 220, margin: 1 }); const img = new Image(); await new Promise((res) => { img.onload = res; img.src = qr; }); x.drawImage(img, 70, 892, 180, 180); } catch { /* QR optional */ }
                                 x.fillStyle = "#64748b"; x.fillText(clip("Booking ID", 490, 24, 700), 280, 922);
                                 x.fillStyle = "#0F172A"; x.fillText(clip(String(bkg.id || ""), 490, 28, 800), 280, 960);
                                 x.fillStyle = "#64748b"; x.fillText(clip("Show this QR to the conductor", 490, 25), 280, 1006); x.fillText(clip("at boarding.", 490, 25), 280, 1042);
+                                x.fillStyle = "#0F172A"; x.fillText(clip("Boarding: " + (bkgBoardingPoint || "") + " · Drop: " + (bkgDropPoint || ""), 490, 24, 700), 280, 1086);
                                 x.fillStyle = "#fff"; x.textAlign = "center"; x.fillText(clip("Reach 15 minutes early · Carry a valid ID", 740, 24), 420, 1196); x.textAlign = "left";
 const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = bkg.id + "-ticket.png"; a.click();
                               }}>{L("Download ticket")}</button>
@@ -8375,13 +8498,23 @@ const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.down
                             <div className="text-xs text-slate-500">
                               {trip?.operatorName}
                             </div>
-                            {(bkg.boardingPoint || bkg.dropPoint || trip?.boardingPoint || trip?.dropPoint) && (
+                            {(bkgBoardingPoint || bkgDropPoint) && (
                               <div className="text-xs text-slate-600 mt-1">
                                 <i className="fa-solid fa-location-dot text-[#008CFF] mr-1"></i>
-                                {L("Boarding")}: {L(bkg.boardingPoint || trip?.boardingPoint || "")}
+                                {L("Boarding")}: {L(bkgBoardingPoint || "")}
                                 {"  ·  "}
                                 <i className="fa-solid fa-flag-checkered text-emerald-500 mr-1"></i>
-                                {L("Drop")}: {L(bkg.dropPoint || trip?.dropPoint || "")}
+                                {L("Drop")}: {L(bkgDropPoint || "")}
+                              </div>
+                            )}
+                            {bkgIsSegmentTrip && (
+                              <div className="text-xs text-slate-500 mt-0.5">
+                                {L(
+                                  "This trip runs {0} → {1}. You get down at {2}.",
+                                  L(bkgTripOrigin ? shortStopName(bkgTripOrigin.name) : ""),
+                                  L(bkgTripDestination ? shortStopName(bkgTripDestination.name) : ""),
+                                  L(dest ? shortStopName(dest.name) : ""),
+                                )}
                               </div>
                             )}
                           </div>

@@ -1,7 +1,10 @@
 // ConfirmSeats — real QR-code ticket (qrcode package, MIT).
-// The QR encodes real booking data so a conductor can verify the ticket:
-// booking id, route, date, seats, passenger and fare. Download saves the QR
-// as a PNG; Share uses the Web Share API with a clipboard fallback.
+// The QR carries only what boarding verification needs — booking id,
+// passenger route segment, date and seats. No passenger name, phone or
+// fare in the QR (19 Dec 2026): the operator Scan looks the booking up
+// by id and shows the boarding detail from the booking record itself.
+// Download saves the QR as a PNG; Share uses the Web Share API with a
+// clipboard fallback.
 import React, { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 
@@ -14,9 +17,6 @@ export function ticketQrPayload(booking, travelDate) {
     // Travel date, not the booking time (15 Dec 2026).
     date: travelDate || booking.travelDate || booking.date || booking.bookingTime,
     seats: booking.seats,
-    name: booking.passengerName,
-    fare: booking.totalFare,
-    advance: booking.advancePaid,
   });
 }
 
