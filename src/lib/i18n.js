@@ -1926,6 +1926,7 @@ export const HI_TEXT = {
   "· Arrival:": "· आगमन:",
   "· Get help": "· मदद पाएँ",
   "• Booking platform connecting passengers with verified independent operators.": "• सत्यापित स्वतंत्र ऑपरेटरों से यात्रियों को जोड़ने वाला बुकिंग प्लेटफ़ॉर्म।",
+  "ConfirmSeats is a proprietorship owned by Raghavendra Nath Chaturvedi.": "ConfirmSeats एक प्रोप्राइटरशिप है, जिसके मालिक Raghavendra Nath Chaturvedi हैं।",
   "• Registration:": "• पंजीकरण:",
   "₹20 Advance Earned": "₹20 अग्रिम कमाया",
   "₹20 Flat Advance": "₹20 तय अग्रिम",

@@ -211,6 +211,7 @@ export default function LegalDocContent({ doc, L = (s) => s }) {
       <h3 className="text-lg font-bold text-brand-navy">{L(d.title)}</h3>
       <p className="text-slate-400">{L("Last updated: 11 December 2026")}</p>
       <p>{L(d.intro)}</p>
+      <p>{L("ConfirmSeats is a proprietorship owned by Raghavendra Nath Chaturvedi.")}</p>
       {d.sections.map(([heading, text], i) => (
         <div key={i}>
           <h4 className="font-bold text-slate-900 text-sm mb-1">

@@ -81,6 +81,9 @@ export default function AppFooter({ onNavigate, onLegal, L = (s) => s }) {
               </button>
             ))}
           </div>
+          <p className="text-[11px] text-slate-500 text-center md:text-right leading-relaxed">
+            {L("ConfirmSeats is a proprietorship owned by Raghavendra Nath Chaturvedi.")}
+          </p>
           <p className="text-[11px] text-slate-400 text-center md:text-right leading-relaxed">
             © {new Date().getFullYear()} {L("ConfirmSeats • Uttar Pradesh, India")}
             <span className="hidden sm:inline">
