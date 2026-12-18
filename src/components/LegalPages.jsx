@@ -120,7 +120,11 @@ export function TermsOfUse({ onNavigate }) {
       <Section title="9. Contact us">
         <p>
           For questions about these terms, use the Support section in the
-          ConfirmSeats app.
+          ConfirmSeats app or email us at{" "}
+          <a href="mailto:support@confirmseats.in" className="text-brand-teal font-bold hover:underline">
+            support@confirmseats.in
+          </a>
+          .
         </p>
       </Section>
       <div className="border-t border-slate-200 pt-4 text-[13px]">
@@ -398,7 +402,11 @@ export function PrivacyPolicy() {
       <Section title="9. Contact us">
         <p>
           For questions about your data, use the Support section in the
-          ConfirmSeats app.
+          ConfirmSeats app or email us at{" "}
+          <a href="mailto:support@confirmseats.in" className="text-brand-teal font-bold hover:underline">
+            support@confirmseats.in
+          </a>
+          .
         </p>
       </Section>
     </>
