@@ -1690,6 +1690,7 @@ export const HI_TEXT = {
   "This domain is not authorized for Google sign-in yet. Please use email or phone OTP login.": "यह डोमेन अभी गूगल साइन इन के लिए अधिकृत नहीं है। कृपया ईमेल या फ़ोन ओटीपी लॉगिन का इस्तेमाल करें।",
   "This is an operator account. Choose Operator Login to sign in.": "यह एक ऑपरेटर खाता है। साइन इन करने के लिए ऑपरेटर लॉगिन चुनें।",
   "This month": "इस महीने",
+  "This trip runs {0} → {1}. You get down at {2}.": "ये यात्रा {0} → {1} जाती है। आप {2} उतरेंगे।",
   "This phone number is already linked to another account. Sign in with that account, or use a different number.": "यह फ़ोन नंबर पहले से ही किसी अन्य खाते से जुड़ा है। उस खाते से साइन इन करें, या कोई अन्य नंबर उपयोग करें।",
   "This phone number is already registered with another ConfirmSeats account. Skip linking, or sign in with phone OTP to use that account.": "यह फ़ोन नंबर पहले से ही किसी अन्य ConfirmSeats खाते में पंजीकृत है। लिंक करना छोड़ दें, या उस खाते का उपयोग करने के लिए फ़ोन ओटीपी से साइन इन करें।",
   "This policy explains what personal information ConfirmSeats collects, how it is used, what is shared, and the choices you have. By using the Service you agree to this policy.": "यह नीति बताती है कि ConfirmSeats कौन-सी व्यक्तिगत जानकारी एकत्र करता है, उसका इस्तेमाल कैसे होता है, क्या साझा किया जाता है और आपके पास कौन-से विकल्प हैं। सेवा का इस्तेमाल करके आप इस नीति से सहमत होते हैं।",
