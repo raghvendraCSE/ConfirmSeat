@@ -894,7 +894,7 @@ function App() {
     document.title =
       language === "HI"
         ? "ConfirmSeats — लखनऊ से गाज़ीपुर बस और कार बुकिंग | पूर्वांचल एक्सप्रेसवे"
-        : "ConfirmSeats — Lucknow to Ghazipur Bus & Car Booking | Purvanchal Expressway";
+        : "ConfirmSeats — Lucknow to Ghazipur Private Car, Taxi & Bus Booking | Purvanchal Expressway";
   }, [language]);
   // Trip-result filters (MMT style).
   const [resultSort, setResultSort] = useState("RECOMMENDED");
@@ -5707,7 +5707,7 @@ const downloadTicketPdf = async () => {
                     {L("Your Journey. Your Seat. Confirmed.")}
                   </p>
                   <p className="text-slate-600 text-sm mt-1.5 leading-relaxed">
-                    {L("Book confirmed seats on Purvanchal Expressway buses & cars.")}
+                    {L("Book confirmed seats in Purvanchal Expressway private cars, taxis & buses.")}
                   </p>
                 </div>
                 <div className="relative z-10 space-y-3 text-sm">

@@ -26,7 +26,7 @@ export const STRINGS = {
     "nav.policy": "Policy",
     "hero.badge": "Lucknow ↔ Ghazipur • Purvanchal Expressway",
     "hero.titleA": "Book Confirmed Seats on",
-    "hero.titleB": "Buses & Cars",
+    "hero.titleB": "Private Cars, Taxis & Buses",
     "hero.titleC": "",
     "hero.sub":
       "Comfortable travel across 8 cities with verified operators — lock your seat with just ₹20 advance.",
@@ -372,7 +372,7 @@ export const STRINGS = {
     "nav.portal": "पोर्टल",
     "nav.policy": "नीति",
     "hero.badge": "लखनऊ ↔ गाजीपुर • पूर्वांचल एक्सप्रेसवे",
-    "hero.titleA": "बसों और कारों में",
+    "hero.titleA": "प्राइवेट कार, टैक्सी व बस में",
     "hero.titleB": "पक्की सीट",
     "hero.titleC": "बुक करें",
     "hero.sub":
