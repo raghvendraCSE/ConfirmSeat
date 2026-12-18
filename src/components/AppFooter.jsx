@@ -82,9 +82,6 @@ export default function AppFooter({ onNavigate, onLegal, L = (s) => s }) {
             ))}
           </div>
           <p className="text-[11px] text-slate-500 text-center md:text-right leading-relaxed">
-            {L("ConfirmSeats is a proprietorship owned by Raghavendra Nath Chaturvedi.")}
-          </p>
-          <p className="text-[11px] text-slate-500 text-center md:text-right leading-relaxed">
             {L("Support email:")}{" "}
             <a href="mailto:support@confirmseats.in" className="font-semibold text-[#008CFF] hover:underline">
               support@confirmseats.in
