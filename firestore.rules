@@ -125,10 +125,14 @@ service cloud.firestore {
         'passengerId', 'operatorId', 'tripId', 'vehicleId', 'passengerName',
         'passengerPhone', 'passengerEmail', 'seats', 'originId', 'destinationId',
         'originSeq', 'destSeq', 'totalFare', 'advancePaid', 'balanceDue',
+        // Payment model (19 Dec 2026): operatorFare = totalFare (full fare
+        // at boarding = balanceDue); platformFee = advancePaid (₹20 per
+        // passenger to ConfirmSeats); totalPayable = fare + fee.
+        'operatorFare', 'platformFee', 'totalPayable',
         'paymentStatus', 'balanceStatus', 'balanceMethod',
         'operatorReportedCollected', 'bookingTime', 'groupSize',
         'razorpayPaymentId', 'paymentMode', 'status',
-        // v2.1: UTR reference for direct-UPI bookings; cash-collected flag.
+        // UTR reference for admin-UPI bookings; legacy cash-collected flag.
         'utr', 'cashCollected',
         // Phase 4 (Dec 2026): reschedule link — "" normally, the old booking
         // id when this booking replaces a cancelled one. Required on EVERY
@@ -142,12 +146,13 @@ service cloud.firestore {
     // active operator, and seat claims written in the SAME transaction/batch
     // (seatMaps/{tripId} must, after the write, hold this booking's first and
     // last seat-segment keys).
-    // v2.1: three payment modes share the fare/claim checks; each mode has
-    // its own status + payment proof:
+    // Payment model (19 Dec 2026): the ₹20-per-passenger ConfirmSeats
+    // platform fee is ALWAYS paid online to the admin — there is no
+    // cash-only booking. Two modes share the fare/claim checks:
     // - RAZORPAY: CONFIRMED + ADVANCE_PAID + a pay_... payment id.
-    // - CASH: CONFIRMED + PENDING (advance due at boarding), no payment id.
-    // - UPI_MANUAL: PENDING_VERIFICATION + PENDING + a non-empty UTR (<=64).
-    // cashCollected is always false at creation; utr is empty except UPI_MANUAL.
+    // - UPI_MANUAL: PENDING_VERIFICATION + PENDING + UTR (admin confirms).
+    // balanceDue is the operator's FULL fare, paid at boarding.
+    // cashCollected is always false at creation; utr empty except UPI_MANUAL.
     function validNewBooking(bookingId) {
       let b = request.resource.data;
       let trip = get(/databases/$(database)/documents/trips/$(b.tripId)).data;
@@ -176,9 +181,12 @@ service cloud.firestore {
         && b.destSeq > b.originSeq
         && b.groupSize == b.seats.size()
         && b.advancePaid == 20 * b.seats.size()
+        && b.platformFee == b.advancePaid
         && b.totalFare is number
-        && b.totalFare >= b.advancePaid
-        && b.balanceDue == b.totalFare - b.advancePaid
+        && b.totalFare >= 0
+        && b.operatorFare == b.totalFare
+        && b.balanceDue == b.totalFare
+        && b.totalPayable == b.totalFare + b.platformFee
         && b.balanceStatus == 'PENDING'
         && b.operatorReportedCollected == false
         && b.cashCollected == false
@@ -190,11 +198,6 @@ service cloud.firestore {
             && b.paymentStatus == 'ADVANCE_PAID'
             && isPaymentId(b.razorpayPaymentId)
             && b.utr == '')
-          || (b.paymentMode == 'CASH'
-            && b.status == 'CONFIRMED'
-            && b.paymentStatus == 'PENDING'
-            && b.razorpayPaymentId == null
-            && b.utr == '')
           || (b.paymentMode == 'UPI_MANUAL'
             && b.status == 'PENDING_VERIFICATION'
             && b.paymentStatus == 'PENDING'
@@ -202,11 +205,12 @@ service cloud.firestore {
             && b.utr is string
             && b.utr.size() >= 1
             && b.utr.size() <= 64
-            // A UTR can be used once per operator: it must be normalised
-            // (upper-case letters/digits) and its utrClaims document must be
-            // created in the SAME transaction (create fails if it exists).
+            // A UTR can be used once across the whole site (the fee goes
+            // to the ConfirmSeats admin UPI): normalised, and its
+            // utrClaims/CONFIRMSEATS_<UTR> doc must be created in the SAME
+            // transaction (create fails if it already exists).
             && b.utr.matches('[A-Z0-9]{6,64}')
-            && existsAfter(/databases/$(database)/documents/utrClaims/$(b.operatorId + '_' + b.utr)))
+            && existsAfter(/databases/$(database)/documents/utrClaims/$('CONFIRMSEATS_' + b.utr)))
         )
         && trip.status in ['SCHEDULED', 'IN_PROGRESS']
         // Admin-blocked passengers cannot create bookings (batch 4).
@@ -219,8 +223,7 @@ service cloud.firestore {
           || get(/databases/$(database)/documents/operatorApplications/$(b.operatorId)).data.status != 'SUSPENDED')
         && trip.get('operatorId', '') == b.operatorId
         && trip.get('vehicleId', '') == b.vehicleId
-        // Per-trip fee (16 Dec 2026): no activation gate on booking —
-        // a published trip stays bookable.
+        // Trip publishing is free; a published trip stays bookable.
         && seatMap.lastBookingId == bookingId
         && seatMap.claims[firstKey] == bookingId
         && seatMap.claims[lastKey] == bookingId;
@@ -302,14 +305,9 @@ service cloud.firestore {
             exists(bookingPath)
             && get(bookingPath).data.status in ['CONFIRMED', 'PENDING_VERIFICATION']
             && bk.status == 'CANCELLED'
-            // RELEASE: the passenger (cancel), or the booking's OPERATOR but
-            // only when rejecting a PENDING_VERIFICATION direct-UPI payment —
-            // the same transition the bookings update rule allows the operator.
-            && (
-              bk.passengerId == request.auth.uid
-              || (bk.operatorId == request.auth.uid
-                  && get(bookingPath).data.status == 'PENDING_VERIFICATION')
-            )
+            // RELEASE: the passenger (cancel). Admin rejection of a
+            // pending UPI fee releases via the admin branch below.
+            && bk.passengerId == request.auth.uid
             && delta.affectedKeys() == delta.removedKeys()
             && delta.removedKeys().size() == expected
             && claimsBefore()[firstKey] == after.lastBookingId
@@ -351,100 +349,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Public operator status: readable by all signed-in users (UPI ID at
-    // checkout, free-publishing flag, trial stamps). Writes are fenced
-    // per-field below: operator UPI ID, admin freePublish, trial set-once.
+    // Legacy public operator status docs (old UPI ID / trial /
+    // free-publishing fields). Trip publishing is free and the ₹20 fee
+    // goes to the admin UPI, so nothing writes here any more; old docs
+    // stay readable so existing data does not break.
     match /operatorStatus/{operatorId} {
       allow get, list: if signedIn();
-      // The operator may change ONLY their UPI ID (and updatedAt) on
-      // their own doc, so the UPI ID can be set or cleared at any time.
-      allow update: if isApprovedOperator()
-        && request.auth.uid == operatorId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['upiId', 'updatedAt'])
-        && (!('upiId' in request.resource.data)
-          || request.resource.data.upiId == ''
-          || isVpa(request.resource.data.upiId));
-      // An approved operator may CREATE their doc with ONLY a UPI ID.
-      allow create: if isApprovedOperator()
-        && request.auth.uid == operatorId
-        && request.resource.data.operatorId == operatorId
-        && request.resource.data.keys().hasOnly(['operatorId', 'upiId', 'updatedAt'])
-        && isVpa(request.resource.data.upiId)
-        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
-      // Per-trip fee (16 Dec 2026): ADMIN free-publishing toggle. Only an
-      // admin may set freePublish; the operator's own rules above never
-      // include it in their allowlists, so an operator cannot exempt
-      // themselves. Merge writes touch only freePublish/updatedAt.
-      allow create: if isAdmin()
-        && request.resource.data.operatorId == operatorId
-        && request.resource.data.keys().hasOnly([
-          'operatorId', 'freePublish', 'updatedAt'
-        ])
-        && request.resource.data.freePublish is bool
-        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
-      allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'freePublish', 'updatedAt'
-        ])
-        && request.resource.data.freePublish is bool
-        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
-      // 14-day free trial (16 Dec 2026): an approved operator may set
-      // their trial exactly ONCE — at first publish if it was not set
-      // at approval. trialStartedAt must be the server time and the
-      // trial may end at most 14 days (+5 min grace) later, so an
-      // operator can never restart or extend their own trial.
-      allow create: if isApprovedOperator()
-        && request.auth.uid == operatorId
-        && request.resource.data.operatorId == operatorId
-        && request.resource.data.keys().hasOnly([
-          'operatorId', 'trialStartedAt', 'trialEndsAt', 'updatedAt'
-        ])
-        && request.resource.data.trialStartedAt == request.time
-        && request.resource.data.trialEndsAt is timestamp
-        && request.resource.data.trialEndsAt > request.time
-        && request.resource.data.trialEndsAt.toMillis()
-          <= request.time.toMillis() + 14 * 24 * 60 * 60 * 1000 + 300000
-        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
-      allow update: if isApprovedOperator()
-        && request.auth.uid == operatorId
-        && !('trialEndsAt' in resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'operatorId', 'trialStartedAt', 'trialEndsAt', 'updatedAt'
-        ])
-        && request.resource.data.operatorId == operatorId
-        && request.resource.data.trialStartedAt == request.time
-        && request.resource.data.trialEndsAt is timestamp
-        && request.resource.data.trialEndsAt > request.time
-        && request.resource.data.trialEndsAt.toMillis()
-          <= request.time.toMillis() + 14 * 24 * 60 * 60 * 1000 + 300000
-        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
-      // ADMIN trial set/reset/extend: at operator approval, or a reset
-      // from the admin panel. Trial end stays bounded (max 14 days
-      // from now for a reset; approval uses the same window).
-      allow create: if isAdmin()
-        && request.resource.data.operatorId == operatorId
-        && request.resource.data.keys().hasOnly([
-          'operatorId', 'trialStartedAt', 'trialEndsAt', 'updatedAt'
-        ])
-        && request.resource.data.trialStartedAt == request.time
-        && request.resource.data.trialEndsAt is timestamp
-        && request.resource.data.trialEndsAt > request.time
-        && request.resource.data.trialEndsAt.toMillis()
-          <= request.time.toMillis() + 14 * 24 * 60 * 60 * 1000 + 300000
-        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
-      allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'operatorId', 'trialStartedAt', 'trialEndsAt', 'updatedAt'
-        ])
-        && request.resource.data.operatorId == operatorId
-        && request.resource.data.trialEndsAt is timestamp
-        && request.resource.data.trialEndsAt > request.time
-        && request.resource.data.trialEndsAt.toMillis()
-          <= request.time.toMillis() + 14 * 24 * 60 * 60 * 1000 + 300000
-        && (!('trialStartedAt' in request.resource.data.diff(resource.data).affectedKeys())
-          || request.resource.data.trialStartedAt == request.time)
-        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
     match /paymentsConfig/{configId} {
@@ -457,57 +368,17 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Per-trip publish fee records (16 Dec 2026): one doc per published
-    // trip, id {paymentId}_{tripId}, written in the SAME batch as the
-    // trip. PAID (amount 49) needs a Razorpay-shaped payment id
-    // (client-supplied friction, not verification — same as bookings);
-    // FREE (amount 0) is only for operators an admin marked
-    // freePublish; TRIAL (amount 0) only during the 14-day free trial.
-    // No update, no delete.
+    // Legacy per-trip publish fee records. Publishing is free now, so
+    // no new records may be created; old records stay readable by the
+    // admin and their operator.
     match /tripPayments/{paymentRecordId} {
       allow get, list: if isAdmin()
         || (signedIn() && resource.data.operatorId == request.auth.uid);
-      allow create: if isApprovedOperator()
-        && request.resource.data.operatorId == request.auth.uid
-        && paymentRecordId == request.resource.data.paymentId + '_' + request.resource.data.tripId
-        && request.resource.data.keys().hasOnly([
-          'tripId', 'operatorId', 'amount', 'paymentId',
-          'publishAttemptId', 'status', 'createdAt'
-        ])
-        && request.resource.data.tripId is string
-        && request.resource.data.publishAttemptId is string
-        && request.resource.data.publishAttemptId.size() >= 1
-        && request.resource.data.publishAttemptId.size() <= 64
-        && request.resource.data.createdAt == request.time
-        && getAfter(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.operatorId == request.auth.uid
-        && (
-          (request.resource.data.status == 'PAID'
-            && canPayRazorpay()
-            && request.resource.data.amount == 49
-            && isPaymentId(request.resource.data.paymentId))
-          || (request.resource.data.status == 'MANUAL_PENDING'
-            && request.resource.data.amount == 49
-            && request.resource.data.paymentId is string
-            && request.resource.data.paymentId.size() >= 6)
-          || (request.resource.data.status == 'FREE'
-            && request.resource.data.amount == 0
-            && request.resource.data.paymentId == 'FREE_ADMIN'
-            && exists(/databases/$(database)/documents/operatorStatus/$(request.auth.uid))
-            && get(/databases/$(database)/documents/operatorStatus/$(request.auth.uid)).data.get('freePublish', false) == true)
-          // TRIAL: amount 0 only while the operator's one 14-day trial
-          // is running. getAfter covers the first-publish batch that
-          // sets trialEndsAt and the trip together.
-          || (request.resource.data.status == 'TRIAL'
-            && request.resource.data.amount == 0
-            && request.resource.data.paymentId == 'FREE_TRIAL'
-            && getAfter(/databases/$(database)/documents/operatorStatus/$(request.auth.uid)).data.trialEndsAt is timestamp
-            && getAfter(/databases/$(database)/documents/operatorStatus/$(request.auth.uid)).data.trialEndsAt > request.time)
-        );
-      allow update, delete: if false;
+      allow create, update, delete: if false;
     }
 
-    // Admin payment config — the ConfirmSeats UPI ID passengers/operators
-    // pay directly. Readable by every signed-in user (checkout shows it);
+    // Admin payment config — the ConfirmSeats UPI ID passengers pay the
+    // ₹20-per-passenger platform fee to. Readable by signed-in users;
     // writable only by an admin.
     match /config/payment {
       allow get: if signedIn();
@@ -583,10 +454,9 @@ service cloud.firestore {
       allow create: if isApprovedOperator()
         && request.resource.data.operatorId == request.auth.uid
         && request.resource.data.id == tripId
+        // Publishing is free: approved operators create SCHEDULED trips
+        // directly (legacy imports keep their historical statuses).
         && (request.resource.data.status == 'SCHEDULED'
-          || (request.resource.data.status == 'SUSPENDED'
-            && request.resource.data.manualPaymentUtr is string
-            && request.resource.data.manualPaymentUtr.size() >= 6)
           || (('legacyImportedAt' in request.resource.data)
             && request.resource.data.status in ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED']))
         // v2.6 (11 Dec 2026, P0 #6 — approved vehicles are snapshots): a
@@ -606,7 +476,7 @@ service cloud.firestore {
           'originId', 'destinationId', 'boardingPoint', 'dropPoint',
           'departureTime', 'estimatedArrivalTime',
           'date', 'farePerKm', 'baseFare', 'acceptedPaymentMethods', 'status',
-          'safetyInspectionCompleted', 'legacyImportedAt', 'legacyImportedBy', 'manualPaymentUtr', 'manualPaymentAmount'
+          'safetyInspectionCompleted', 'legacyImportedAt', 'legacyImportedBy'
         ])
         && (!('operatorPhoto' in request.resource.data)
           || request.resource.data.operatorPhoto is string)
@@ -718,7 +588,7 @@ service cloud.firestore {
         && entryId == request.resource.data.tripId + '_' + request.auth.uid
         && request.resource.data.keys().hasOnly(['tripId', 'operatorId', 'passengerId', 'createdAt'])
         && request.resource.data.tripId is string
-        && request.resource.data.operatorId is string;
+        && request.resource.data.operatorId == 'CONFIRMSEATS';
       allow delete: if verifiedUser() && (
         resource.data.passengerId == request.auth.uid || isAdmin()
       );
@@ -949,7 +819,7 @@ service cloud.firestore {
         && (validNewBooking(bookingId) || validLegacyCancelledBooking());
       allow update: if verifiedUser() && (
         (resource.data.passengerId == request.auth.uid
-          // v2.1: a pending direct-UPI booking can be cancelled the same way
+          // A pending admin-UPI booking can be cancelled the same way
           // as a confirmed one; its seat claims are released with it.
           && resource.data.status in ['CONFIRMED', 'PENDING_VERIFICATION']
           && request.resource.data.status == 'CANCELLED'
@@ -1003,26 +873,8 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['noShow', 'updatedAt'])
           && request.resource.data.noShow is bool)
         ||
-        // v2.1: operator decides a direct-UPI payment (PENDING_VERIFICATION):
-        // confirm -> CONFIRMED + ADVANCE_PAID, or reject -> CANCELLED with
-        // the full advance recorded as the refund (returned via UPI off-app).
-        (resource.data.operatorId == request.auth.uid
-          && resource.data.status == 'PENDING_VERIFICATION'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt'])
-          && request.resource.data.status == 'CONFIRMED'
-          && request.resource.data.paymentStatus == 'ADVANCE_PAID')
-        ||
-        (resource.data.operatorId == request.auth.uid
-          && resource.data.status == 'PENDING_VERIFICATION'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'refundAmount', 'updatedAt'])
-          && request.resource.data.status == 'CANCELLED'
-          && (!('refundAmount' in request.resource.data)
-            || (request.resource.data.refundAmount is number
-              && request.resource.data.refundAmount >= 0
-              && request.resource.data.refundAmount <= resource.data.advancePaid)))
-        ||
-        // v2.1: operator marks the cash advance collected on their own
-        // CASH booking (paid at boarding). Nothing else may change.
+        // Legacy: operator marks cash collected on an old CASH booking
+        // (paid at boarding). New bookings never use CASH mode.
         (resource.data.operatorId == request.auth.uid
           && resource.data.status == 'CONFIRMED'
           && resource.data.paymentMode == 'CASH'
@@ -1190,12 +1042,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // v2.3: utrClaims/{operatorId_UTR} — one document per (operator, UTR), created
-    // in the same transaction as the UPI_MANUAL booking that uses it. Rules cannot
-    // query, but they CAN refuse to create a document that already exists, so a
-    // reused UTR makes the whole booking transaction fail. Documents are never
-    // updated; only an admin may delete one (e.g. an operator rejected a genuine
-    // payment by mistake and the passenger must be allowed to reuse the UTR).
+    // utrClaims/CONFIRMSEATS_<UTR> — one document per UTR across the whole
+    // site (the ₹20 fee is paid to the ConfirmSeats admin UPI), created in
+    // the same transaction as the UPI_MANUAL booking that uses it. Rules
+    // cannot query, but they CAN refuse to create a document that already
+    // exists, so a reused UTR makes the whole booking transaction fail.
+    // Documents are never updated; only an admin may delete one (e.g. a
+    // genuine payment was rejected by mistake and the passenger must be
+    // allowed to reuse the UTR). Old per-operator claims stay as they are.
     match /utrClaims/{claimId} {
       allow get: if verifiedUser();
       allow list: if false;
@@ -1211,7 +1065,6 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
         && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.passengerId == request.auth.uid
         && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.paymentMode == 'UPI_MANUAL'
-        && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.operatorId == request.resource.data.operatorId
         && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.utr == request.resource.data.utr;
       allow update: if false;
       allow delete: if isAdmin();

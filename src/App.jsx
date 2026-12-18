@@ -49,7 +49,6 @@ import {
   saveAdminPaymentConfig,
 } from "./lib/adminPaymentConfig.js";
 import {
-  saveOperatorUpiId,
   subscribeOperatorStatus,
 } from "./lib/operatorStatus.js";
 import {
@@ -64,7 +63,6 @@ import {
   updateDoc,
   writeBatch,
   serverTimestamp,
-  Timestamp,
 } from "firebase/firestore";
 import {
   getOperatorApplication,
@@ -139,17 +137,6 @@ import {
   canUseRazorpay,
   openRazorpayCheckout,
 } from "./lib/razorpay.js";
-import {
-  tripPublishFeeRupees,
-  publishFeeRupees,
-  isFreePublishOperator,
-  hasTrialStarted,
-  isTrialActive,
-  trialDaysLeft,
-  FREE_TRIAL_DURATION_MS,
-  tripPaymentDocId,
-  buildTripPaymentRecord,
-} from "./lib/tripPayments.js";
 import { verifyVehicleRc } from "./lib/rcVerification.js";
 import { logAdminAction, subscribeAdminAuditLog } from "./lib/adminAudit.js";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
@@ -901,11 +888,8 @@ function App() {
   const [resultAcOnly, setResultAcOnly] = useState(false);
   const [resultWomenOnly, setResultWomenOnly] = useState(false);
   const [resultTimeOfDay, setResultTimeOfDay] = useState("ALL");
-  // Per-trip publish fee (16 Dec 2026): flat ₹49 per trip, including women-only trips.
-  const [publishPayProcessing, setPublishPayProcessing] = useState(false);
-  // A paid-but-not-yet-published attempt is remembered so a retry after a
-  // failed trip write never charges the operator twice for the same trip.
-  const paidPublishAttemptRef = useRef(null);
+  // Payment model (19 Dec 2026): passengers pay the Rs20 ConfirmSeats
+  // fee online; the operator receives their full fare at boarding.
   // Past Trips list: show 2 at first, expand with Show more.
   const [showAllPastTrips, setShowAllPastTrips] = useState(false);
   // Real-time seat locks from Firestore (local locks stay as fallback).
@@ -1128,7 +1112,7 @@ function App() {
   }, [seatLocks, remoteSeatLocks]);
 
   // Operator status (public collection) — holds the operator UPI ID and
-  // the admin-granted freePublish flag; users/{uid} docs are private.
+  // legacy operator status; users/{uid} docs are private.
   const [operatorStatusMap, setOperatorStatusMap] = useState({});
   useEffect(() => {
     if (!currentUser?.id) {
@@ -1306,13 +1290,11 @@ function App() {
   // True while the ticket PDF is being rendered for download.
   const [downloadingTicket, setDownloadingTicket] = useState(false);
   const [paymentSimState, setPaymentSimState] = useState("IDLE"); // IDLE, PROCESSING, SUCCESS, FAILED
-  // Checkout payment mode: RAZORPAY (online), CASH (pay at boarding), or
-  // UPI_MANUAL (pay the operator directly via UPI, operator confirms).
-  const [payMode, setPayMode] = useState("RAZORPAY");
+  // Checkout payment mode: RAZORPAY (online, admin account) or
+  // UPI_MANUAL (₹20/passenger platform fee to admin UPI, admin confirms).
+  // The operator's full fare is always paid at boarding.
+  const [payMode, setPayMode] = useState("UPI_MANUAL");
   const [utrInput, setUtrInput] = useState("");
-  // Operator's own UPI ID (VPA) for direct payments — set in Profile settings.
-  const [upiIdInput, setUpiIdInput] = useState("");
-  const [upiIdSaving, setUpiIdSaving] = useState(false);
   const [toastMsg, setToastMsg] = useState(null);
   // Admin access must be verified using the trusted Firestore record.
   const [isAdminVerified, setIsAdminVerified] = useState(false);
@@ -2920,8 +2902,8 @@ const downloadTicketPdf = async () => {
         const availableSeatsCount = Math.max(0, capacity - occupied.length);
         const totalTripFare = calculateFare(t, fromStop.id, toStop.id);
         const totalGroupFare = totalTripFare * searchQuery.passengersCount;
-        const groupAdvance = 20 * searchQuery.passengersCount;
-        const groupBalance = totalGroupFare - groupAdvance;
+        const groupPlatformFee = 20 * searchQuery.passengersCount;
+        const groupBalance = totalGroupFare;
 
         return {
           ...t,
@@ -2931,7 +2913,7 @@ const downloadTicketPdf = async () => {
           availableCount: availableSeatsCount,
           farePerPassenger: totalTripFare,
           totalGroupFare,
-          groupAdvance,
+          groupPlatformFee,
           groupBalance,
           canFitGroup: availableSeatsCount >= searchQuery.passengersCount,
         };
@@ -3193,48 +3175,34 @@ const downloadTicketPdf = async () => {
     setActiveLockTimer(600); // 600 seconds
     setCurrentView("CHECKOUT");
     // Default payment mode: online when Razorpay is configured, else cash.
-    setPayMode(canUseRazorpay(isAdminVerified) ? "RAZORPAY" : "CASH");
+    setPayMode(canUseRazorpay(isAdminVerified) ? "RAZORPAY" : "UPI_MANUAL");
     setUtrInput("");
     showToast(
-      L("Seats temporarily locked for 10:00 minutes. Please complete advance payment."),
+      L("Seats temporarily locked for 10:00 minutes. Please complete the ₹20 per passenger ConfirmSeats fee payment."),
       "info",
     );
   };
 
-  // This trip's operator UPI ID (public operatorStatus doc) and the
-  // upi://pay link shown at checkout for direct-UPI bookings.
-  const operatorUpiId =
-    operatorStatusMap[selectedTrip?.operatorId || ""]?.upiId || "";
-  // Admin UPI (config/payment) — shown to non-admin users for manual UPI
-  // payment until Razorpay live arrives.
+  // Admin UPI (config/payment) — the ₹20-per-passenger platform fee is
+  // paid only to ConfirmSeats; the operator UPI is never a fallback.
   useEffect(() => subscribeAdminPaymentConfig((cfg) => {
     setAdminUpiId(cfg?.adminUpiId || "");
     setAdminUpiInput((prev) => prev || cfg?.adminUpiId || "");
   }), []);
-  const checkoutUpiId = adminUpiId || operatorUpiId;
+  const checkoutUpiId = adminUpiId || "";
   const upiPayString =
     checkoutUpiId && selectedTrip
       ? `upi://pay?pa=${encodeURIComponent(checkoutUpiId)}&pn=${encodeURIComponent(
-          adminUpiId ? "ConfirmSeats" : selectedTrip.operatorName || "ConfirmSeats",
+          "ConfirmSeats",
         )}&am=${20 * selectedSeats.length}&cu=INR`
       : "";
 
-  // Pre-fill the operator's UPI ID field when the profile settings open.
-  useEffect(() => {
-    if (showProfileSettings && currentUser?.role === "OPERATOR") {
-      setUpiIdInput(operatorStatusMap[currentUser.id]?.upiId || "");
-    }
-    // Only sync on open — operatorStatusMap is intentionally not a dep so
-    // typing in the field is never overwritten by the live subscription.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showProfileSettings, currentUser?.id, currentUser?.role]);
-
-  // Razorpay Checkout for the ₹20/passenger advance. Fails closed: with no
+  // Razorpay Checkout for the ₹20/passenger platform fee. Fails closed: with no
   // Razorpay key (or if checkout cannot open) NO booking is confirmed.
   const handleRazorpayPayment = async () => {
     if (!canUseRazorpay(isAdminVerified)) {
       showToast(t("checkout.onlineComingSoon"), "warning");
-      setPayMode("CASH");
+      setPayMode("UPI_MANUAL");
       return;
     }
     if (!isRazorpayConfigured()) {
@@ -3248,7 +3216,7 @@ const downloadTicketPdf = async () => {
     try {
       await openRazorpayCheckout({
         amountRupees: 20 * selectedSeats.length,
-        description: L("ConfirmSeats advance — {0} to {1}, seats {2}", fromStop.id, toStop.id, selectedSeats.join(", ")),
+        description: L("ConfirmSeats platform fee — {0} to {1}, seats {2}", fromStop.id, toStop.id, selectedSeats.join(", ")),
         prefill: {
           name: passengerDetails.fullName,
           email: passengerDetails.email,
@@ -3277,88 +3245,6 @@ const downloadTicketPdf = async () => {
     }
   };
 
-  // Admin Action: toggle free publishing for an operator (per-trip fee
-  // exemption). Stored on operatorStatus/{uid}.freePublish; rules allow
-  // only admins to change it, operators can never grant it to themselves.
-  const handleToggleFreePublish = async (operatorId, nextValue) => {
-    if (!currentUser || !operatorId) return;
-    try {
-      await setDoc(
-        doc(db, "operatorStatus", operatorId),
-        {
-          operatorId,
-          freePublish: nextValue,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
-      recordAdminAudit(
-        nextValue ? "FREE_PUBLISHING_ON" : "FREE_PUBLISHING_OFF",
-        "operator",
-        operatorId,
-        "Free publishing " + (nextValue ? "turned ON" : "turned OFF") + " for operator " + operatorId + ".",
-      );
-      showToast(
-        nextValue ? t("tripFee.freeOn") : t("tripFee.freeOff"),
-        "success",
-      );
-    } catch (error) {
-      console.error("Free publishing toggle could not be saved:", error);
-      showToast(
-        L("Could not save this right now. Please try again."),
-        "error",
-      );
-    }
-  };
-
-  // Admin Action: reset/extend an operator's one 14-day free trial.
-  // Rules allow only admins to change trial fields once set; operators
-  // can set them exactly once (first publish) and never extend them.
-  const handleResetTrial = async (operatorId) => {
-    if (!currentUser || !operatorId) return;
-    try {
-      await setDoc(
-        doc(db, "operatorStatus", operatorId),
-        {
-          operatorId,
-          trialStartedAt: serverTimestamp(),
-          trialEndsAt: Timestamp.fromMillis(
-            Date.now() + FREE_TRIAL_DURATION_MS,
-          ),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
-      recordAdminAudit(
-        "TRIAL_RESET",
-        "operator",
-        operatorId,
-        "14-day free trial reset for operator " + operatorId + ".",
-      );
-      showToast(t("tripFee.trialResetDone"), "success");
-    } catch (error) {
-      console.error("Trial reset could not be saved:", error);
-      showToast(
-        L("Could not save this right now. Please try again."),
-        "error",
-      );
-    }
-  };
-
-  // Which publish-fee note an operator should see right now.
-  const publishFeeNote = (operatorId) => {
-    const status = operatorStatusMap[operatorId];
-    if (isFreePublishOperator(status)) return t("tripFee.freeNote");
-    if (isTrialActive(status)) {
-      return t("tripFee.trialNote").replace(
-        "{days}",
-        String(trialDaysLeft(status)),
-      );
-    }
-    if (!hasTrialStarted(status)) return t("tripFee.trialNotStarted");
-    return t("tripFee.trialEnded");
-  };
-
   // Fields every booking carries, whatever the payment mode.
   const buildBookingBase = () => {
     const totalFare = selectedTrip.farePerPassenger * selectedSeats.length;
@@ -3380,8 +3266,11 @@ const downloadTicketPdf = async () => {
       originSeq: Math.min(fromStop.sequence, toStop.sequence),
       destSeq: Math.max(fromStop.sequence, toStop.sequence),
       totalFare,
-      advancePaid, // Strict rule: ₹20 belongs strictly to operator
-      balanceDue: totalFare - advancePaid,
+      operatorFare: totalFare,
+      advancePaid, // ₹20/passenger ConfirmSeats platform fee (paid online to admin)
+      platformFee: advancePaid,
+      totalPayable: totalFare + advancePaid,
+      balanceDue: totalFare, // operator's full fare, paid at boarding
       balanceStatus: "PENDING",
       balanceMethod:
         selectedTrip.acceptedPaymentMethods === "APP" ? "APP" : "ON_BOARD",
@@ -3391,7 +3280,7 @@ const downloadTicketPdf = async () => {
         .replace("T", " ")
         .substring(0, 16),
       groupSize: selectedSeats.length,
-      // Payment-fallback fields: empty / false unless the mode sets them.
+      // UTR / legacy cash fields: empty / false unless the mode sets them.
       utr: "",
       cashCollected: false,
       // Phase 4: reschedule link — "" for a normal booking, the old booking
@@ -3413,7 +3302,7 @@ const downloadTicketPdf = async () => {
   };
 
   // Save a booking to Firestore first (booking + seat claims in one
-  // transaction), then show the ticket. Shared by all three payment modes.
+  // transaction), then show the ticket. Shared by both payment modes.
   // Returns false (and shows an error toast) when the booking could not be
   // saved — no ticket is shown in that case.
   const finalizeBooking = async (
@@ -3512,32 +3401,10 @@ const downloadTicketPdf = async () => {
     return true;
   };
 
-  // Cash at boarding: no money moves now. The booking is CONFIRMED with
-  // paymentMode CASH; the operator collects the advance at boarding and
-  // marks it collected from their manifest.
-  const handleCashBooking = async () => {
-    if (paymentSimState === "PROCESSING") return;
-    setPaymentSimState("PROCESSING");
-    const base = buildBookingBase();
-    const newBooking = {
-      ...base,
-      paymentStatus: "PENDING",
-      razorpayPaymentId: null,
-      paymentMode: "CASH",
-      status: "CONFIRMED",
-    };
-    await finalizeBooking(
-      newBooking,
-      L("Those seats were just taken by another passenger. No payment was taken."),
-      L("The booking could not be saved. No payment was taken — please try again."),
-      L("Seat confirmed! Pay ₹{0} cash to the operator when you board.", base.advancePaid),
-      L("Booking {0} confirmed (cash at boarding): ₹{1} advance due at boarding for seats [{2}] on route {3}->{4}.", base.id, base.advancePaid, selectedSeats.join(", "), fromStop.id, toStop.id),
-    );
-  };
-
-  // Direct UPI: the passenger has already paid the operator's UPI ID and
-  // enters the UTR. The booking is PENDING_VERIFICATION with its seats held
-  // until the operator confirms (or rejects) the payment.
+  // Admin UPI: the passenger pays the ₹20-per-passenger platform fee to
+  // the ConfirmSeats admin UPI and enters the UTR. The booking is
+  // PENDING_VERIFICATION with seats held until the admin confirms.
+  // The operator's full fare is paid in cash at boarding.
   const handleUpiBooking = async () => {
     if (paymentSimState === "PROCESSING") return;
     const utr = utrInput.trim();
@@ -3545,7 +3412,7 @@ const downloadTicketPdf = async () => {
       showToast(t("checkout.utrRequired"), "error");
       return;
     }
-    if (await isUtrAlreadyUsed(selectedTrip?.operatorId || "", utr)) {
+    if (await isUtrAlreadyUsed(utr)) {
       showToast(
         L("This UTR was already used for another booking. Please check the UTR and try again."),
         "error",
@@ -3564,14 +3431,14 @@ const downloadTicketPdf = async () => {
     };
     await finalizeBooking(
       newBooking,
-      L("Those seats were just taken by another passenger. Please contact the operator with your UTR for a refund."),
-      L("The booking could not be saved. Please contact the operator with your UTR — your UPI payment went directly to them."),
-      L("Payment sent! Your seats are held while the operator confirms UTR {0}.", utr),
-      L("Booking {0} created (UPI manual, UTR {1}): ₹{2} advance paid directly to operator, awaiting verification, seats [{3}] on route {4}->{5}.", base.id, utr, base.advancePaid, selectedSeats.join(", "), fromStop.id, toStop.id),
+      L("Those seats were just taken by another passenger. Please contact ConfirmSeats Help & Support with your UTR for a refund."),
+      L("The booking could not be saved. Please contact ConfirmSeats Help & Support with your UTR — your UPI payment went to ConfirmSeats."),
+      L("Payment sent! Your seats are held while ConfirmSeats confirms UTR {0}. Pay the full operator fare at boarding.", utr),
+      L("Booking {0} created (UPI manual, UTR {1}): ₹{2} ConfirmSeats platform fee paid to admin UPI, awaiting verification, seats [{3}] on route {4}->{5}.", base.id, utr, base.advancePaid, selectedSeats.join(", "), fromStop.id, toStop.id),
     );
   };
 
-  // Execute ₹20 Advance Payment
+  // Execute ₹20 platform-fee payment (Razorpay, admin account)
   const executeAdvancePayment = () => {
     setPaymentSimState("PROCESSING");
 
@@ -3602,8 +3469,8 @@ const downloadTicketPdf = async () => {
         newBooking,
         L("Those seats were just taken by another passenger. Payment {0} will need a refund — please contact support.", razorpayPaymentIdRef.current),
         L("Your payment {0} went through but the booking could not be saved. Please contact support with this payment ID.", razorpayPaymentIdRef.current),
-        L("Seat confirmed! ₹{0} operator advance authorized.", base.advancePaid),
-        L("Booking {0} confirmed: ₹{1} advance paid for seats [{2}] on route {3}->{4}.", base.id, base.advancePaid, selectedSeats.join(", "), fromStop.id, toStop.id),
+        L("Seat confirmed! ₹{0} ConfirmSeats platform fee paid. Pay the full operator fare at boarding.", base.advancePaid),
+        L("Booking {0} confirmed: ₹{1} platform fee paid for seats [{2}] on route {3}->{4}.", base.id, base.advancePaid, selectedSeats.join(", "), fromStop.id, toStop.id),
       );
     }, 1200);
   };
@@ -3665,7 +3532,7 @@ const downloadTicketPdf = async () => {
     const bkg = bookings.find((b) => b.id === bookingId);
     if (!bkg) return;
 
-    // Refund policy: Advance of ₹20 has operator processing terms.
+    // Refund policy: ₹20 platform fee has ConfirmSeats processing terms.
     // CASH bookings paid nothing yet, so their refund is 0.
     const refundAmt =
       bkg.paymentMode === "CASH"
@@ -3692,7 +3559,7 @@ const downloadTicketPdf = async () => {
     showToast(
       bkg.paymentMode === "CASH"
         ? L("Booking cancelled. No payment had been taken.")
-        : L("Booking cancelled. ₹{0} operator advance refund processed under pilot policy.", refundAmt),
+        : L("Booking cancelled. ₹{0} platform fee refund processed under pilot policy.", refundAmt),
       "info",
     );
   };
@@ -4314,15 +4181,15 @@ const downloadTicketPdf = async () => {
     );
   };
 
-  // Operator Action: confirm or reject a direct-UPI payment
+  // Admin Action: confirm or reject an admin-UPI platform-fee payment
   // (PENDING_VERIFICATION booking). Confirm makes the ticket CONFIRMED;
-  // reject cancels it and releases the seats; the operator returns the
-  // advance to the passenger directly via UPI.
+  // reject cancels it and releases the seats; ConfirmSeats returns the
+  // platform fee to the passenger via UPI.
   const handleDecideUpiPayment = async (bookingId, decision) => {
     const bkg = bookings.find((b) => b.id === bookingId);
-    if (!bkg || bkg.operatorId !== currentUser?.id) return;
+    if (!bkg || !isAdminVerified) return;
     try {
-      await decideUpiPayment(bkg, decision, currentUser);
+      await decideUpiPayment(bkg, decision, currentUser, isAdminVerified);
     } catch (error) {
       console.error("UPI payment decision could not be saved:", error);
       showToast(
@@ -4349,12 +4216,12 @@ const downloadTicketPdf = async () => {
     showToast(
       decision === "CONFIRM"
         ? L("UPI payment confirmed for {0}. The ticket is now confirmed.", bookingId)
-        : L("UPI payment rejected for {0}. The booking is cancelled and the seats are released — please return the advance to the passenger via UPI.", bookingId),
+        : L("UPI payment rejected for {0}. The booking is cancelled and the seats are released — return the platform fee to the passenger via UPI.", bookingId),
       decision === "CONFIRM" ? "success" : "info",
     );
   };
 
-  // Operator Action: mark the cash advance collected for a CASH booking.
+  // Operator Action: mark cash collected for a legacy CASH booking.
   const handleMarkCashCollected = async (bookingId) => {
     const bkg = bookings.find((b) => b.id === bookingId);
     if (!bkg || bkg.operatorId !== currentUser?.id) return;
@@ -4378,33 +4245,7 @@ const downloadTicketPdf = async () => {
         b.id === bookingId ? { ...b, cashCollected: true } : b,
       ),
     );
-    showToast(L("Cash advance marked as collected for {0}.", bookingId), "success");
-  };
-
-  // Operator Action: save their UPI ID (VPA) for direct passenger payments.
-  // The UPI ID lives on the public operatorStatus doc; it can be saved at
-  // any time (the rules allow creating the doc with only a UPI ID) — no
-  // Razorpay payment needed for this step.
-  const handleSaveUpiId = async () => {
-    if (!currentUser || upiIdSaving) return;
-    const clean = upiIdInput.trim();
-    if (clean !== "" && !/^[^@\s]+@[^@\s]+$/.test(clean)) {
-      showToast(t("operator.upiIdInvalid"), "error");
-      return;
-    }
-    setUpiIdSaving(true);
-    try {
-      await saveOperatorUpiId(currentUser.id, clean);
-      showToast(t("operator.upiIdSaved"), "success");
-    } catch (error) {
-      console.error("UPI ID could not be saved:", error);
-      showToast(
-        L("Could not save the UPI ID. Please check the format (name@bank) and try again."),
-        "error",
-      );
-    } finally {
-      setUpiIdSaving(false);
-    }
+    showToast(L("Cash marked as collected for {0}.", bookingId), "success");
   };
 
   // Admin Action: approve or reject a driver application. The write is
@@ -4461,31 +4302,6 @@ const downloadTicketPdf = async () => {
       }
     }
     // Operator approval is stored in operatorApplications/{uid}; do not mutate a browser user list.
-
-    // 14-day free trial starts at approval for new operators. If this
-    // write fails (e.g. rules not deployed yet), the trial instead
-    // starts at the operator's first publish attempt — same one trial.
-    if (approved && isFirestoreRequest) {
-      try {
-        const statusSnap = await getDoc(doc(db, "operatorStatus", u.id));
-        if (!statusSnap.exists() || !hasTrialStarted(statusSnap.data())) {
-          await setDoc(
-            doc(db, "operatorStatus", u.id),
-            {
-              operatorId: u.id,
-              trialStartedAt: serverTimestamp(),
-              trialEndsAt: Timestamp.fromMillis(
-                Date.now() + FREE_TRIAL_DURATION_MS,
-              ),
-              updatedAt: serverTimestamp(),
-            },
-            { merge: true },
-          );
-        }
-      } catch (error) {
-        console.warn("Trial start at approval could not be saved:", error);
-      }
-    }
 
     const hasSignupVehicle = Boolean(u.operatorProfile?.vehicle?.regNo);
     if (approved && hasSignupVehicle) {
@@ -5721,7 +5537,7 @@ const downloadTicketPdf = async () => {
                     <span className="w-8 h-8 shrink-0 rounded-lg bg-[#EAF4FF] flex items-center justify-center text-[#008CFF]">
                       <i className="fa-solid fa-indian-rupee-sign"></i>
                     </span>
-                    {L("Just ₹20 flat advance")}
+                    {L("Just ₹20 per passenger ConfirmSeats fee")}
                   </div>
                   <div className="flex items-center gap-2.5 bg-white rounded-2xl border border-slate-200/70 shadow-sm px-3.5 py-3 font-semibold text-slate-800">
                     <span className="w-8 h-8 shrink-0 rounded-lg bg-[#EAF4FF] flex items-center justify-center text-[#008CFF]">
@@ -6671,13 +6487,13 @@ const downloadTicketPdf = async () => {
                             ):
                           </div>
                           <div className="text-3xl font-black text-[#0F172A]">
-                            ₹{trip.totalGroupFare}
+                            ₹{trip.totalGroupFare + trip.groupPlatformFee}
                           </div>
                           <div className="text-xs text-amber-700 font-semibold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                            {t("results.payAdvance")} ₹{trip.groupAdvance} {t("results.advanceNow")}
+                            {t("results.payAdvance")} ₹{trip.groupPlatformFee} {t("results.advanceNow")}
                           </div>
                           <div className="text-xs text-slate-400">
-                            {L("Balance ₹")}{trip.groupBalance} {t("results.balance")}
+                            {L("Operator fare ₹")}{trip.groupBalance} {t("results.balance")}
                           </div>
                         </div>
 
@@ -6709,7 +6525,7 @@ const downloadTicketPdf = async () => {
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
                   { icon: "fa-circle-check", tint: "from-teal-500 to-emerald-500", title: L("Verified Operators"), text: L("Only approved operators with valid permits can list trips.") },
-                  { icon: "fa-indian-rupee-sign", tint: "from-amber-500 to-orange-500", title: L("₹20 Flat Advance"), text: L("Pay a tiny advance now; the balance goes to the operator on board.") },
+                  { icon: "fa-indian-rupee-sign", tint: "from-amber-500 to-orange-500", title: L("₹20 ConfirmSeats Fee"), text: L("Pay ₹20 per passenger online to ConfirmSeats; the operator's full fare goes to the operator on board.") },
                   { icon: "fa-lock", tint: "from-sky-500 to-indigo-500", title: L("Atomic Seat Locking"), text: L("Your selected seats are locked instantly — no double booking.") },
                   { icon: "fa-triangle-exclamation", tint: "from-rose-500 to-red-500", title: L("SOS Emergency Help"), text: L("One-tap emergency support on every journey, day or night.") },
                 ].map((f) => (
@@ -7240,9 +7056,7 @@ const downloadTicketPdf = async () => {
                     <span>
                       ₹
                       {selectedTrip.farePerPassenger *
-                        selectedSeats.length -
-                        20 *
-                          selectedSeats.length}
+                        selectedSeats.length}
                     </span>
                   </div>
                   <div className="pt-2 border-t border-slate-200 flex justify-between font-extrabold text-sm text-brand-navy">
@@ -7250,7 +7064,8 @@ const downloadTicketPdf = async () => {
                     <span>
                       ₹
                       {selectedTrip.farePerPassenger *
-                        selectedSeats.length}
+                        selectedSeats.length +
+                        20 * selectedSeats.length}
                     </span>
                   </div>
                 </div>
@@ -7286,7 +7101,7 @@ const downloadTicketPdf = async () => {
                     ) : (
                       <>
                         {t("seats.lockBtn")} ₹{20 * selectedSeats.length}{" "}
-                        {L("Advance")}
+                        {L("ConfirmSeats fee")}
                       </>
                     )}
                   </span>
@@ -7304,7 +7119,7 @@ const downloadTicketPdf = async () => {
         )}
 
         {/* =========================================================================
-                VIEW 3: CHECKOUT & ₹20 ADVANCE PAYMENT GATEWAY
+                VIEW 3: CHECKOUT & ₹20 PLATFORM FEE PAYMENT
             ========================================================================== */}
         {currentView === "CHECKOUT" && selectedTrip && (
           <div className="max-w-2xl mx-auto space-y-6">
@@ -7317,11 +7132,9 @@ const downloadTicketPdf = async () => {
                 </div>
                 <div className="text-right">
                   <div className="text-xs text-slate-400">
-                    {payMode === "CASH"
-                      ? t("checkout.amountBoarding")
-                      : payMode === "UPI_MANUAL"
-                        ? t("checkout.amountUpi")
-                        : t("checkout.amount")}
+                    {payMode === "UPI_MANUAL"
+                      ? t("checkout.amountUpi")
+                      : t("checkout.amount")}
                   </div>
                   <div className="text-2xl font-black text-brand-teal">
                     ₹{20 * selectedSeats.length}
@@ -7356,6 +7169,18 @@ const downloadTicketPdf = async () => {
                     {passengerDetails.fullName} ({passengerDetails.phone})
                   </span>
                 </div>
+                <div className="flex justify-between border-t border-slate-200 pt-2">
+                  <span className="text-slate-500">{L("Operator fare (full, pay at boarding):")}</span>
+                  <span className="font-bold text-slate-800">₹{selectedTrip.farePerPassenger * selectedSeats.length}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{L("ConfirmSeats fee (₹20 × {0} passenger, pay online now):", selectedSeats.length)}</span>
+                  <span className="font-bold text-slate-800">₹{20 * selectedSeats.length}</span>
+                </div>
+                <div className="flex justify-between font-extrabold text-brand-navy">
+                  <span>{L("Total payable:")}</span>
+                  <span>₹{selectedTrip.farePerPassenger * selectedSeats.length + 20 * selectedSeats.length}</span>
+                </div>
               </div>
 
               {/* Payment Method Selector — real modes, not display-only */}
@@ -7363,7 +7188,7 @@ const downloadTicketPdf = async () => {
                 <label className="block text-xs font-bold text-slate-600 uppercase">
                   {t("checkout.method")}
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {[
                     {
                       id: "RAZORPAY",
@@ -7373,13 +7198,6 @@ const downloadTicketPdf = async () => {
                       disabledNote: isRazorpayTestMode()
                         ? t("checkout.onlineComingSoon")
                         : t("checkout.onlineUnavailable"),
-                    },
-                    {
-                      id: "CASH",
-                      label: t("checkout.modeCash"),
-                      icon: "fa-solid fa-money-bill-wave",
-                      disabled: false,
-                      disabledNote: "",
                     },
                     {
                       id: "UPI_MANUAL",
@@ -7405,11 +7223,6 @@ const downloadTicketPdf = async () => {
                   ))}
                 </div>
 
-                {payMode === "CASH" && (
-                  <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-900">
-                    {t("checkout.cashNote")}
-                  </div>
-                )}
                 {payMode === "UPI_MANUAL" && checkoutUpiId && (
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-3">
                     <p className="font-medium text-slate-600">
@@ -7472,17 +7285,11 @@ const downloadTicketPdf = async () => {
               {/* Operational Policy Disclosures */}
               <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
                 <p className="font-bold">
-                  <i className="fa-solid fa-shield-halved mr-1"></i> {L("Operator Revenue Escrow Notice:")}
+                  <i className="fa-solid fa-shield-halved mr-1"></i> {L("Payment breakup:")}
                 </p>
                 <p>
-                  {L("The")} <strong>{L("₹20 advance")}</strong> {L("per seat is part of your total journey fare (not an app surcharge) and is credited directly to")} <strong>{selectedTrip.operatorName}</strong> {L("upon boarding validation. The balance of")}
-                  <strong>
-                    {" "}
-                    ₹
-                    {selectedTrip.farePerPassenger * selectedSeats.length -
-                      20 * selectedSeats.length}
-                  </strong>{" "}
-                  {L("will be payable on board.")}
+                  {L("The")} <strong>{L("₹20 per passenger ConfirmSeats fee")}</strong> {L("is paid online to ConfirmSeats and is separate from the operator fare. The operator receives their full fare of")}{" "}
+                  <strong>₹{selectedTrip.farePerPassenger * selectedSeats.length}</strong> {L("in cash at boarding.")}
                 </p>
               </div>
 
@@ -7490,11 +7297,9 @@ const downloadTicketPdf = async () => {
               <div className="space-y-3 pt-2">
                 <button
                   onClick={
-                    payMode === "CASH"
-                      ? handleCashBooking
-                      : payMode === "UPI_MANUAL"
-                        ? handleUpiBooking
-                        : handleRazorpayPayment
+                    payMode === "UPI_MANUAL"
+                      ? handleUpiBooking
+                      : handleRazorpayPayment
                   }
                   disabled={
                     selectedSeats.length === 0 ||
@@ -7516,11 +7321,9 @@ const downloadTicketPdf = async () => {
                     <>
                       <i className="fa-solid fa-circle-check"></i>
                       <span>
-                        {payMode === "CASH"
-                          ? t("checkout.payCashBtn")
-                          : payMode === "UPI_MANUAL"
-                            ? t("checkout.payUpiBtn")
-                            : t("checkout.payBtn")}
+                        {payMode === "UPI_MANUAL"
+                          ? t("checkout.payUpiBtn")
+                          : t("checkout.payBtn")}
                       </span>
                     </>
                   )}
@@ -7797,7 +7600,7 @@ const downloadTicketPdf = async () => {
                   ))}
                 </div>
               )}
-              <p className="text-xs text-slate-500">{L("Only ₹20 advance online, balance paid to the operator at boarding.")}</p>
+              <p className="text-xs text-slate-500">{L("₹20 per passenger ConfirmSeats fee online; the operator full fare is paid to the operator at boarding.")}</p>
             </div>
           </div>
         );
@@ -8168,36 +7971,6 @@ const downloadTicketPdf = async () => {
                       : L("Send password reset email")}
                   </button>
                 </div>
-                {currentUser?.role === "OPERATOR" && (
-                  <div className="border-t border-slate-100 pt-4">
-                    <h3 className="font-bold text-slate-800">
-                      {t("operator.upiIdTitle")}
-                    </h3>
-                    <p className="text-sm text-slate-500 mt-1">
-                      {t("operator.upiIdHint")}
-                    </p>
-                    {(
-                      <div className="flex flex-col sm:flex-row gap-2 mt-3">
-                        <input
-                          value={upiIdInput}
-                          onChange={(e) => setUpiIdInput(e.target.value)}
-                          placeholder={t("operator.upiIdPlaceholder")}
-                          inputMode="text"
-                          autoComplete="off"
-                          className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 font-mono focus:outline-none focus:border-[#008CFF] focus:ring-2 focus:ring-[#008CFF]/30 transition-shadow"
-                        />
-                        <button
-                          type="button"
-                          disabled={upiIdSaving}
-                          onClick={handleSaveUpiId}
-                          className="rounded-xl bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-extrabold px-5 py-2.5"
-                        >
-                          {t("operator.upiIdSave")}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
                 <p className="text-xs text-slate-400">
                   {L("Preferences are saved in this browser. These switches do not send notifications yet.")}
                 </p>
@@ -8440,8 +8213,8 @@ const downloadTicketPdf = async () => {
                                 x.fillText("Seat: " + (bkg.seats || []).join(", "), 70, 562);
                                 x.fillText("Bus No.: " + (vehicle?.registrationNumber || vehicle?.regNo || ""), 70, 614);
                                 x.fillText("Total fare: ₹" + (bkg.totalFare || 0), 70, 690);
-                                x.fillStyle = "#059669"; x.fillText("Advance paid: − ₹" + (bkg.advancePaid || 0), 70, 742);
-                                x.fillStyle = "#008CFF"; x.font = "800 32px system-ui"; x.fillText("Pay at boarding: ₹" + (bkg.balanceDue ?? Math.max(0, (bkg.totalFare || 0) - (bkg.advancePaid || 0))), 70, 798);
+                                x.fillStyle = "#059669"; x.fillText("ConfirmSeats fee paid online: ₹" + (bkg.advancePaid || 0), 70, 742);
+                                x.fillStyle = "#008CFF"; x.font = "800 32px system-ui"; x.fillText("Pay operator at boarding (full fare): ₹" + (bkg.balanceDue ?? bkg.totalFare ?? 0), 70, 798);
                                 try { const QR = (await import("qrcode")).default; const qr = await QR.toDataURL(bkg.id, { width: 220, margin: 1 }); const img = new Image(); await new Promise((res) => { img.onload = res; img.src = qr; }); x.drawImage(img, 70, 840, 180, 180); } catch { /* QR optional */ }
                                 x.fillStyle = "#0F172A"; x.font = "800 28px system-ui"; x.fillText("Booking ID: " + bkg.id, 280, 910);
                                 x.font = "25px system-ui"; x.fillStyle = "#64748b"; x.fillText("Show this QR to the conductor", 280, 955); x.fillText("at boarding.", 280, 992);
@@ -8835,21 +8608,6 @@ const downloadTicketPdf = async () => {
             ========================================================================== */}
         {currentUser?.role === "OPERATOR" && currentView === "OPERATOR_DASH" && (
             <div className="space-y-6">
-              {/* Per-trip publish fee — flat ₹49 for every trip */}
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-sm flex items-start gap-3">
-                <div className="w-11 h-11 shrink-0 rounded-xl flex items-center justify-center text-white bg-emerald-600 shadow-md shadow-emerald-500/30">
-                  <i className="fa-solid fa-ticket text-lg"></i>
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-brand-navy text-base">
-                    {t("tripFee.title")}
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
-                    {publishFeeNote(currentUser.id)}
-                  </p>
-                </div>
-              </div>
-
               {/* Operator Stats Cards */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
@@ -8876,7 +8634,7 @@ const downloadTicketPdf = async () => {
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                   <div className="text-xs text-slate-500">
-                    {L("₹20 Advance Earned")}
+                    {L("Fare Collected at Boarding")}
                   </div>
                   <div className="text-2xl font-black text-emerald-700">
                     ₹
@@ -8884,17 +8642,17 @@ const downloadTicketPdf = async () => {
                       .filter(
                         (b) =>
                           b.status === "CONFIRMED" &&
-                          b.paymentStatus === "ADVANCE_PAID",
+                          b.operatorReportedCollected,
                       )
-                      .reduce((acc, b) => acc + b.advancePaid, 0)}
+                      .reduce((acc, b) => acc + (Number(b.balanceDue) || 0), 0)}
                   </div>
                   <div className="text-xs text-emerald-600 font-semibold mt-1">
-                    {L("Directly Credited to Operator")}
+                    {L("Full fare received from passengers")}
                   </div>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                   <div className="text-xs text-slate-500">
-                    {L("Uncollected Balance")}
+                    {L("Uncollected Fare")}
                   </div>
                   <div className="text-2xl font-black text-amber-700">
                     ₹
@@ -9109,10 +8867,10 @@ const downloadTicketPdf = async () => {
                       safetyInspectionCompleted: true,
                     };
 
-                    // Build every trip this publish creates FIRST (outward,
-                    // plus return unless unticked/duplicate), because the
-                    // fee is a flat ₹49 per trip, including women-only
-                    // trips (return ₹98 total).
+                    // Build every trip this publish creates FIRST
+                    // (outward, plus return unless unticked/duplicate).
+                    // Approved operators publish directly — no
+                    // per-trip fee, no trial.
                     const tripsToPublish = [newTrip];
                     if (tripForm.alsoReturnTrip !== false) {
                       const toMinutes = (t) => {
@@ -9150,158 +8908,12 @@ const downloadTicketPdf = async () => {
                     }
                     const returnPublished = tripsToPublish.length > 1;
 
-                    // Idempotency: one publish attempt per schedule. If
-                    // payment succeeded but the trip write failed, retrying
-                    // the same form reuses the paid attempt (same trip ids
-                    // + payment id) instead of charging again.
-                    const attemptKey = [
-                      currentUser.id, vehicle.id, from.id, to.id,
-                      tripForm.date, tripForm.departureTime,
-                      tripsToPublish.length,
-                    ].join("|");
-                    let attempt = paidPublishAttemptRef.current;
-                    if (!attempt || attempt.key !== attemptKey) {
-                      attempt = {
-                        key: attemptKey,
-                        publishAttemptId:
-                          "pub_" + Date.now().toString(36) +
-                          Math.random().toString(36).slice(2, 8),
-                        tripIds: tripsToPublish.map((trip) => trip.id),
-                        paymentId: null,
-                      };
-                      paidPublishAttemptRef.current = attempt;
-                    } else {
-                      tripsToPublish.forEach((trip, index) => {
-                        trip.id = attempt.tripIds[index] || trip.id;
-                      });
-                    }
-
-                    // Admin-granted free publishing or 14-day free
-                    // trial? Check fresh, so a just-granted exemption
-                    // or trial reset is honoured immediately. Operators
-                    // approved before the trial existed start their one
-                    // trial at this first publish attempt (set-once in
-                    // rules, written in the same batch as the trip).
-                    let statusRecord = operatorStatusMap[currentUser.id];
-                    try {
-                      const statusSnap = await getDoc(
-                        doc(db, "operatorStatus", currentUser.id),
-                      );
-                      if (statusSnap.exists()) {
-                        statusRecord = statusSnap.data();
-                      }
-                    } catch {
-                      // Keep the subscribed value if the fresh read fails.
-                    }
-                    const freePublish = isFreePublishOperator(statusRecord);
-                    const startTrial =
-                      !freePublish && !hasTrialStarted(statusRecord);
-                    const trialPublish =
-                      !freePublish &&
-                      (startTrial || isTrialActive(statusRecord));
-
-                    if (!freePublish && !trialPublish && !attempt.paymentId) {
-                      if (!canUseRazorpay(isAdminVerified)) {
-                        if (!adminUpiId) {
-                          throw new Error(L("Online payment is coming soon. Please contact Help & Support to publish this trip."));
-                        }
-                        const utr = window.prompt(
-                          L("Pay ₹{0} to ConfirmSeats UPI ID {1}, then enter the UTR / transaction reference here. The trip will stay hidden until admin verifies the payment.", publishFeeRupees(tripsToPublish.length), adminUpiId),
-                        );
-                        if (!utr || utr.trim().length < 6) {
-                          throw new Error(L("UTR is required. Trip was not published."));
-                        }
-                        attempt.paymentId = utr.trim().toUpperCase();
-                        attempt.manualUpi = true;
-                      }
-                      const amountRupees = publishFeeRupees(
-                        tripsToPublish.length,
-                      );
-                      setPublishPayProcessing(true);
-                      try {
-                        if (attempt.manualUpi) {
-                          // UTR already collected above; admin verifies.
-                        } else if (!isRazorpayConfigured()) {
-                          attempt.paymentId =
-                            "pay_DEMO" + Date.now().toString(36).toUpperCase();
-                        } else {
-                          attempt.paymentId = await new Promise((resolve, reject) => {
-                            openRazorpayCheckout({
-                              amountRupees,
-                              description: L(
-                                "ConfirmSeats trip publish fee — ₹{0} per trip",
-                                tripPublishFeeRupees(),
-                              ),
-                              prefill: {
-                                name: currentUser.businessName || currentUser.fullName || "",
-                                email: currentUser.email || "",
-                                phone: normalizeIndianMobile(currentUser.phone || ""),
-                              },
-                              onSuccess: (response) =>
-                                response?.razorpay_payment_id
-                                  ? resolve(response.razorpay_payment_id)
-                                  : reject(new Error("PAYMENT_NOT_CONFIRMED")),
-                              onDismiss: () =>
-                                reject(new Error("PAYMENT_DISMISSED")),
-                            }).catch(reject);
-                          });
-                        }
-                      } finally {
-                        setPublishPayProcessing(false);
-                      }
-                    }
-
-                    // Trips + one payment record per trip in ONE batch:
-                    // either everything publishes or nothing does.
-                    const existingSnap = await getDoc(
-                      doc(db, "trips", tripsToPublish[0].id),
-                    );
-                    if (!existingSnap.exists()) {
-                      const batch = writeBatch(db);
-                      if (startTrial) {
-                        batch.set(
-                          doc(db, "operatorStatus", currentUser.id),
-                          {
-                            operatorId: currentUser.id,
-                            trialStartedAt: serverTimestamp(),
-                            trialEndsAt: Timestamp.fromMillis(
-                              Date.now() + FREE_TRIAL_DURATION_MS,
-                            ),
-                            updatedAt: serverTimestamp(),
-                          },
-                          { merge: true },
-                        );
-                      }
-                      tripsToPublish.forEach((trip) => {
-                        batch.set(doc(db, "trips", trip.id), attempt.manualUpi
-                          ? { ...trip, status: "SUSPENDED", manualPaymentUtr: attempt.paymentId, manualPaymentAmount: 49 }
-                          : trip);
-                        const paymentId = freePublish
-                          ? "FREE_ADMIN"
-                          : trialPublish
-                            ? "FREE_TRIAL"
-                            : attempt.paymentId;
-                        batch.set(
-                          doc(db, "tripPayments", tripPaymentDocId(paymentId, trip.id)),
-                          buildTripPaymentRecord({
-                            tripId: trip.id,
-                            operatorId: currentUser.id,
-                            paymentId,
-                            publishAttemptId: attempt.publishAttemptId,
-                            createdAt: serverTimestamp(),
-                            status: freePublish
-                              ? "FREE"
-                              : trialPublish
-                                ? "TRIAL"
-                                : attempt.manualUpi
-                                  ? "MANUAL_PENDING"
-                                  : "PAID",
-                          }),
-                        );
-                      });
-                      await batch.commit();
-                    }
-                    paidPublishAttemptRef.current = null;
+                    // Write the trip(s) in one batch.
+                    const batch = writeBatch(db);
+                    tripsToPublish.forEach((trip) => {
+                      batch.set(doc(db, "trips", trip.id), trip);
+                    });
+                    await batch.commit();
 
                     // Do not append to React state or localStorage here.
                     // The Firestore onSnapshot listener is the single source of
@@ -9319,14 +8931,7 @@ const downloadTicketPdf = async () => {
                   } catch (error) {
                     console.error("Firestore trip publishing failed:", error);
 
-                    if (error?.message === "PAYMENT_DISMISSED") {
-                      showToast(t("tripFee.dismissed"), "warning");
-                    } else if (paidPublishAttemptRef.current?.paymentId) {
-                      showToast(
-                        L("Payment {0} went through but the trip could not be published. Press publish again — you will not be charged twice.", paidPublishAttemptRef.current.paymentId),
-                        "error",
-                      );
-                    } else {
+                    {
                       showToast(
                         error?.code === "permission-denied"
                           ? L("Permission denied. Check operator approval and Firestore rules.")
@@ -9354,7 +8959,7 @@ const downloadTicketPdf = async () => {
                           {L("Publish a schedule for customers. Only admin-approved vehicles can be listed.")}
                         </p>
                         <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mt-2">
-                          {publishFeeNote(currentUser.id)}
+                          {L("Passengers pay a ₹20 per passenger ConfirmSeats fee online; you receive your full fare at boarding.")}
                         </p>
                       </div>
                       <button
@@ -9619,35 +9224,16 @@ const downloadTicketPdf = async () => {
                             checked={tripForm.alsoReturnTrip !== false}
                             onChange={(e) => setTripForm((p) => ({ ...p, alsoReturnTrip: e.target.checked }))}
                           />
-                          {isFreePublishOperator(operatorStatusMap[currentUser.id]) ||
-                          !hasTrialStarted(operatorStatusMap[currentUser.id]) ||
-                          isTrialActive(operatorStatusMap[currentUser.id])
-                            ? L("Also publish return trip")
-                            : L(
-                                "Also publish return trip (+₹{0})",
-                                tripPublishFeeRupees(),
-                              )}
+                          {L("Also publish return trip")}
                         </label>
                         <div className="sm:col-span-2 lg:col-span-3">
                           <button
                             type="submit"
-                            disabled={publishPayProcessing}
+                            disabled={false}
                             className="bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-bold rounded-xl px-5 py-3"
                           >
                             <i className="fa-solid fa-plus mr-2"></i>
-                            {publishPayProcessing
-                              ? t("tripFee.processing")
-                              : isFreePublishOperator(operatorStatusMap[currentUser.id])
-                                ? t("tripFee.freeBtn")
-                                : !hasTrialStarted(operatorStatusMap[currentUser.id]) ||
-                                    isTrialActive(operatorStatusMap[currentUser.id])
-                                  ? t("tripFee.trialBtn")
-                                  : t("tripFee.payBtn").replace(
-                                    "{amount}",
-                                    publishFeeRupees(
-                                      tripForm.alsoReturnTrip !== false ? 2 : 1,
-                                    ),
-                                  )}
+                            {L("Publish Trip")}
                           </button>
                         </div>
                       </form>
@@ -9782,7 +9368,7 @@ const downloadTicketPdf = async () => {
                                               )}
                                               {tripPassengers.length > 0 && ["COMPLETED", "CANCELLED", "EXPIRED", "AWAITING_COMPLETION"].includes(trip.status) && (
                                                 <button type="button" className="ml-2 font-bold text-[#008CFF] hover:underline" onClick={() => {
-                                                  const rows = [["Booking", "Passenger", "Phone", "Seats", "From", "To", "Status", "Total fare", "Advance", "Balance"]];
+                                                  const rows = [["Booking", "Passenger", "Phone", "Seats", "From", "To", "Status", "Total fare", "ConfirmSeats fee", "Fare at boarding"]];
                                                   tripPassengers.forEach((b) => rows.push([b.id, b.passengerName || "", b.passengerPhone || "", (b.seats || []).join(" "), b.originId || "", b.destinationId || "", b.status || "", b.totalFare ?? "", b.advancePaid ?? "", b.balanceDue ?? ""]));
                                                   const csv = rows.map((r) => r.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\n");
                                                   const a = document.createElement("a");
@@ -9890,7 +9476,7 @@ const downloadTicketPdf = async () => {
                                             <button type="button" className="col-span-2 sm:col-span-1 text-xs font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const reason = window.prompt(L("Reason for cancelling this trip (passengers will see it)"));
                                               if (!reason) return;
-                                              if (!window.confirm(L("Cancel this trip? Booked passengers will be refunded. The publish fee is not refunded."))) return;
+                                              if (!window.confirm(L("Cancel this trip? Booked passengers will be refunded."))) return;
                                               try { await updateDoc(doc(db, "trips", trip.id), { status: "CANCELLED", cancelledAt: serverTimestamp(), cancelReason: reason }); showToast(L("Trip cancelled."), "success"); }
                                               catch { showToast(L("Could not cancel trip."), "error"); }
                                             }}>{L("Cancel trip")}</button>
@@ -10155,7 +9741,7 @@ const downloadTicketPdf = async () => {
                     <button
                       type="button"
                       onClick={() => {
-                        const rows = [[L("Booking"),L("Passenger"),L("Phone"),L("Boarding"),L("Drop"),L("Seats"),L("Advance"),L("Balance")]];
+                        const rows = [[L("Booking"),L("Passenger"),L("Phone"),L("Boarding"),L("Drop"),L("Seats"),L("ConfirmSeats fee"),L("Fare at boarding")]];
                         manifestBookings.forEach((b) => rows.push([b.id,b.passengerName||"",b.passengerPhone||"",b.originId||"",b.destinationId||"", (b.seats||[]).join(" "), b.advancePaid||0, b.balanceDue||0]));
                         const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n");
                         const a = document.createElement("a");
@@ -10270,7 +9856,7 @@ const downloadTicketPdf = async () => {
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-xs">
                         <span className="text-emerald-700 font-bold">
-                          {L("Advance ₹")}{bkg.advancePaid}
+                          {L("ConfirmSeats fee ₹")}{bkg.advancePaid}
                         </span>
                         {bkg.paymentMode === "CASH" ? (
                           <span className="bg-slate-100 text-slate-700 font-bold px-2 py-0.5 rounded">
@@ -10306,27 +9892,7 @@ const downloadTicketPdf = async () => {
                         )}
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {bkg.status === "PENDING_VERIFICATION" &&
-                        bkg.operatorId === currentUser?.id ? (
-                          <>
-                            <button
-                              onClick={() =>
-                                handleDecideUpiPayment(bkg.id, "CONFIRM")
-                              }
-                              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded shadow-sm"
-                            >
-                              {t("operator.confirmUpi")}
-                            </button>
-                            <button
-                              onClick={() =>
-                                handleDecideUpiPayment(bkg.id, "REJECT")
-                              }
-                              className="bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 text-xs font-bold px-3 py-2 rounded shadow-sm"
-                            >
-                              {t("operator.rejectUpi")}
-                            </button>
-                          </>
-                        ) : null}
+                        {bkg.status === "PENDING_VERIFICATION" ? (<span className="bg-amber-100 text-amber-800 text-xs font-bold px-3 py-2 rounded">{L("Admin verification pending")}</span>) : null}
                         {bkg.paymentMode === "CASH" &&
                         bkg.status === "CONFIRMED" &&
                         !bkg.cashCollected &&
@@ -10421,7 +9987,7 @@ const downloadTicketPdf = async () => {
                         <th className="py-2.5 px-3">{L("Passenger")}</th>
                         <th className="py-2.5 px-3">{L("Segment (Board → Drop)")}</th>
                         <th className="py-2.5 px-3">{L("Seats")}</th>
-                        <th className="py-2.5 px-3">{L("Advance")}</th>
+                        <th className="py-2.5 px-3">{L("ConfirmSeats fee")}</th>
                         <th className="py-2.5 px-3">{t("operator.payment")}</th>
                         <th className="py-2.5 px-3">{L("Balance Status")}</th>
                         <th className="py-2.5 px-3 text-right">{L("Action")}</th>
@@ -10503,27 +10069,7 @@ const downloadTicketPdf = async () => {
                           </td>
                           <td className="py-3 px-3 text-right">
                             <div className="flex flex-col items-end gap-1.5">
-                              {bkg.status === "PENDING_VERIFICATION" &&
-                              bkg.operatorId === currentUser?.id ? (
-                                <>
-                                  <button
-                                    onClick={() =>
-                                      handleDecideUpiPayment(bkg.id, "CONFIRM")
-                                    }
-                                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded shadow-sm"
-                                  >
-                                    {t("operator.confirmUpi")}
-                                  </button>
-                                  <button
-                                    onClick={() =>
-                                      handleDecideUpiPayment(bkg.id, "REJECT")
-                                    }
-                                    className="bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 text-xs font-bold px-3 py-1.5 rounded shadow-sm"
-                                  >
-                                    {t("operator.rejectUpi")}
-                                  </button>
-                                </>
-                              ) : null}
+                              {bkg.status === "PENDING_VERIFICATION" ? (<span className="bg-amber-100 text-amber-800 text-xs font-bold px-3 py-2 rounded">{L("Admin verification pending")}</span>) : null}
                               {bkg.paymentMode === "CASH" &&
                               bkg.status === "CONFIRMED" &&
                               !bkg.cashCollected &&
@@ -10620,7 +10166,12 @@ const downloadTicketPdf = async () => {
                 const occupancyTrips = trips.filter((tr) => tr.operatorId === currentUser?.id && inRange.some((b) => b.tripId === tr.id));
                 const seatsBooked = inRange.reduce((a, b) => a + (b.seats || []).length, 0);
                 const seatsTotal = occupancyTrips.reduce((a, tr) => a + (vehicles.find((v) => v.id === tr.vehicleId)?.approvedCapacity || 0), 0);
-                const collectedOf = (b) => (b.paymentMode !== "CASH" || b.cashCollected || b.operatorReportedCollected ? Number(b.advancePaid) || 0 : 0) + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0);
+                // New model: the ₹20 fee belongs to ConfirmSeats, so the
+                // operator collects only the full fare at boarding. Legacy
+                // bookings (no platformFee field) keep the old advance math.
+                const collectedOf = (b) => b.platformFee != null
+                  ? (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0)
+                  : (b.paymentMode !== "CASH" || b.cashCollected || b.operatorReportedCollected ? Number(b.advancePaid) || 0 : 0) + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0);
                 const pendingOf = (b) => b.operatorReportedCollected ? 0 : b.paymentMode === "CASH" && !b.cashCollected ? (Number(b.totalFare) || 0) : Number(b.balanceDue) || 0;
                 const sumBy = (mode) => inRange.filter((b) => b.paymentMode === mode).reduce((a, b) => a + collectedOf(b), 0);
                 const totalCollected = inRange.reduce((a, b) => a + collectedOf(b), 0);
@@ -10770,7 +10321,7 @@ const downloadTicketPdf = async () => {
                                 </div>
                               );
                             })()}
-                            <div>{L("Advance collected")} ₹{inRange.reduce((a, b) => a + (b.paymentMode !== "CASH" || b.cashCollected || b.operatorReportedCollected ? Number(b.advancePaid) || 0 : 0), 0)} · {L("Balance collected")} ₹{inRange.reduce((a, b) => a + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0), 0)}</div>
+                            <div>{L("Fare collected at boarding")} ₹{inRange.reduce((a, b) => a + (b.operatorReportedCollected ? Number(b.balanceDue) || 0 : 0), 0)}</div>
                             <div>{L("Cancelled booking loss")} ₹{bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "CANCELLED").reduce((a, b) => a + (Number(b.totalFare) || 0), 0)}</div>
                           </div>
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
@@ -10791,15 +10342,14 @@ const downloadTicketPdf = async () => {
                           </div>
                         </div>
                         <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
-                          <div className="text-sm font-extrabold text-brand-navy">{L("UTR pending — confirm payment")}</div>
+                          <div className="text-sm font-extrabold text-brand-navy">{L("UTR pending — ConfirmSeats admin verifies")}</div>
                           {bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "PENDING_VERIFICATION").length === 0 ? (
                             <p className="text-slate-500">{L("No UTR pending.")}</p>
                           ) : bookings.filter((b) => b.operatorId === currentUser?.id && b.status === "PENDING_VERIFICATION").map((b) => (
                             <div key={b.id} className="flex flex-wrap items-center gap-2 bg-white border border-amber-200 rounded-lg px-3 py-2">
                               <span className="font-bold">{b.passengerName}</span><span>{b.passengerPhone}</span>
                               <span>UTR {b.utr}</span><span className="font-extrabold">₹{b.advancePaid}</span>
-                              <button type="button" className="bg-emerald-600 text-white font-bold px-3 py-1.5 rounded-lg" onClick={() => handleDecideUpiPayment(b.id, "CONFIRM")}>{L("Confirm")}</button>
-                              <button type="button" className="bg-rose-600 text-white font-bold px-3 py-1.5 rounded-lg" onClick={() => handleDecideUpiPayment(b.id, "REJECT")}>{L("Reject")}</button>
+                              <span className="bg-amber-100 text-amber-800 font-bold px-3 py-1.5 rounded-lg">{L("Admin verification pending")}</span>
                             </div>
                           ))}
                         </div>
@@ -10825,10 +10375,6 @@ const downloadTicketPdf = async () => {
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
                             <div className="text-sm font-extrabold text-brand-navy mb-1">{L("Seat occupancy")}</div>
                             {seatsBooked} / {seatsTotal} {L("seats booked")}{seatsTotal ? " (" + Math.round((seatsBooked / seatsTotal) * 100) + "%)" : ""}
-                          </div>
-                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
-                            <div className="text-sm font-extrabold text-brand-navy mb-1">{t("tripFee.title")}</div>
-                            {publishFeeNote(currentUser.id)}
                           </div>
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
                             <div className="text-sm font-extrabold text-brand-navy">{L("Refunds")}</div>
@@ -11792,13 +11338,13 @@ const downloadTicketPdf = async () => {
                 })()}
               </div>
 
-              {/* Free publishing (admin) — per-trip fee exemption toggle */}
+              {/* Approved operators — admin can suspend */}
               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <h3 className="text-lg font-extrabold text-brand-navy">
-                  {t("tripFee.adminTitle")}
+                  {L("Approved operators")}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1 mb-4">
-                  {t("tripFee.adminNote")}
+                  {L("Suspend an operator to stop publishing and hide their scheduled trips.")}
                 </p>
                 {(() => {
                   const approved = firestoreOperatorRequests.filter(
@@ -11807,7 +11353,7 @@ const downloadTicketPdf = async () => {
                   if (approved.length === 0) {
                     return (
                       <p className="text-sm text-slate-500">
-                        {t("tripFee.noOperators")}
+                        {L("No approved operators yet.")}
                       </p>
                     );
                   }
@@ -11815,9 +11361,6 @@ const downloadTicketPdf = async () => {
                     <div className="space-y-3">
                       {approved.map((r) => {
                         const operatorId = r.uid || r.id;
-                        const free = isFreePublishOperator(
-                          operatorStatusMap[operatorId],
-                        );
                         const name =
                           r.operatorProfile?.businessName ||
                           operatorStatusMap[operatorId]?.businessName ||
@@ -11830,30 +11373,7 @@ const downloadTicketPdf = async () => {
                           >
                             <div>
                               <div className="font-bold text-sm text-slate-800">{name}</div>
-                              <div className="text-xs text-slate-500">
-                                {free ? t("tripFee.freeOn") : t("tripFee.freeOff")}
-                                {" · "}
-                                {isTrialActive(operatorStatusMap[operatorId])
-                                  ? t("tripFee.trialNote").replace(
-                                      "{days}",
-                                      String(
-                                        trialDaysLeft(
-                                          operatorStatusMap[operatorId],
-                                        ),
-                                      ),
-                                    )
-                                  : hasTrialStarted(operatorStatusMap[operatorId])
-                                    ? t("tripFee.trialEnded")
-                                    : t("tripFee.trialNotStarted")}
-                              </div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleResetTrial(operatorId)}
-                              className="rounded-full font-bold text-xs px-4 py-2.5 text-white bg-sky-600 hover:bg-sky-700"
-                            >
-                              {t("tripFee.trialReset")}
-                            </button>
                             <button
                               type="button"
                               onClick={() => askAdminConfirm({
@@ -11867,16 +11387,6 @@ const downloadTicketPdf = async () => {
                               className="rounded-full font-bold text-xs px-4 py-2.5 text-white bg-rose-600 hover:bg-rose-700"
                             >
                               {L("Suspend operator")}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleToggleFreePublish(operatorId, !free)
-                              }
-                              aria-pressed={free}
-                              className={`rounded-full font-bold text-xs px-4 py-2.5 text-white ${free ? "bg-emerald-600 hover:bg-emerald-700" : "bg-slate-400 hover:bg-slate-500"}`}
-                            >
-                              {free ? t("tripFee.freeOn") : t("tripFee.freeOff")}
                             </button>
                           </div>
                         );
@@ -12209,7 +11719,6 @@ const downloadTicketPdf = async () => {
                               <div className="text-slate-500">
                                 {tr.operatorName || tr.operatorId} · {tr.regNo} · {L(tr.status || "UNKNOWN")} · {liveBookings} {L("live booking(s)")}
                                 {tr.adminHidden ? ` · ${L("Hidden by admin")}` : ""}
-                                {tr.manualPaymentUtr ? ` · ${L("Manual UPI UTR")}: ${tr.manualPaymentUtr}` : ""}
                               </div>
                             </div>
                             <div className="flex flex-wrap gap-2">
@@ -12222,15 +11731,7 @@ const downloadTicketPdf = async () => {
                                   onConfirm: (reason) => handleAdminTripHide(tr, true, reason),
                                 })}>{L("Hide trip")}</button>
                               )}
-                              {tr.status === "SUSPENDED" && tr.manualPaymentUtr && (
-                                <button type="button" className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white" onClick={() => askAdminConfirm({
-                                  title: L("Approve manual UPI payment?"),
-                                  message: L("UTR {0} verified? Trip {1} will become live.", tr.manualPaymentUtr, tr.id),
-                                  confirmLabel: L("Approve & publish"),
-                                  onConfirm: () => handleAdminTripHide(tr, false, ""),
-                                })}>{L("Approve UPI & publish")}</button>
-                              )}
-                              {tr.status === "SUSPENDED" && tr.adminHidden && (
+                              {tr.status === "SUSPENDED" && (tr.adminHidden || tr.manualPaymentUtr) && (
                                 <button type="button" className="rounded-lg border border-emerald-300 px-3 py-1.5 text-xs font-bold text-emerald-800" onClick={() => handleAdminTripHide(tr, false, "")}>{L("Restore trip")}</button>
                               )}
                               {["SCHEDULED", "IN_PROGRESS"].includes(tr.status) && (
@@ -12333,7 +11834,7 @@ const downloadTicketPdf = async () => {
 
               <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
                 <h3 className="text-lg font-extrabold text-brand-navy">{L("ConfirmSeats UPI ID (manual payments)")}</h3>
-                <p className="text-xs text-slate-500">{L("Shown to passengers and operators for UPI payment until online payment goes live. They submit a UTR; you verify and approve.")}</p>
+                <p className="text-xs text-slate-500">{L("Passengers pay the ₹20 per passenger ConfirmSeats fee to this UPI ID and submit a UTR; you verify and approve below. Operators receive their full fare at boarding.")}</p>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input value={adminUpiInput} onChange={(e) => setAdminUpiInput(e.target.value)} placeholder="name@okhdfc" className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
                   <button type="button" className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white" onClick={async () => {
@@ -12342,6 +11843,33 @@ const downloadTicketPdf = async () => {
                   }}>{L("Save UPI ID")}</button>
                 </div>
                 {adminUpiId && <p className="text-xs font-bold">{L("Current")}: {adminUpiId}</p>}
+                <div className="border-t border-slate-100 pt-3 space-y-2">
+                  <h4 className="font-extrabold text-brand-navy">{L("Pending ₹20 fee UTRs — verify & confirm")}</h4>
+                  {bookings.filter((b) => b.status === "PENDING_VERIFICATION" && b.paymentMode === "UPI_MANUAL").length === 0 ? (
+                    <p className="text-xs text-slate-500">{L("No UTR pending.")}</p>
+                  ) : bookings.filter((b) => b.status === "PENDING_VERIFICATION" && b.paymentMode === "UPI_MANUAL").map((b) => (
+                    <div key={b.id} className="flex flex-wrap items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-xs">
+                      <span className="font-bold">{b.passengerName}</span>
+                      <span>{b.passengerPhone}</span>
+                      <span>{b.originId} → {b.destinationId}</span>
+                      <span>{L("Seats")} {(b.seats || []).join(", ")}</span>
+                      <span>UTR {b.utr}</span>
+                      <span className="font-extrabold">₹{b.advancePaid}</span>
+                      <button type="button" className="bg-emerald-600 text-white font-bold px-3 py-1.5 rounded-lg" onClick={() => askAdminConfirm({
+                        title: L("Confirm this UPI payment?"),
+                        message: L("Booking {0} for {1}: UTR {2}, ₹{3} received in the ConfirmSeats UPI account?", b.id, b.passengerName || "", b.utr || "", b.advancePaid || 0),
+                        confirmLabel: L("Confirm payment"),
+                        onConfirm: () => handleDecideUpiPayment(b.id, "CONFIRM"),
+                      })}>{L("Confirm")}</button>
+                      <button type="button" className="bg-rose-600 text-white font-bold px-3 py-1.5 rounded-lg" onClick={() => askAdminConfirm({
+                        title: L("Reject this UPI payment?"),
+                        message: L("Booking {0} for {1} will be cancelled and seats released. Return the ₹{2} platform fee via UPI if it was received.", b.id, b.passengerName || "", b.advancePaid || 0),
+                        confirmLabel: L("Reject payment"),
+                        onConfirm: () => handleDecideUpiPayment(b.id, "REJECT"),
+                      })}>{L("Reject")}</button>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               {/* Booking overview for support and reconciliation; payment status is still demo-only. */}
@@ -12782,10 +12310,10 @@ const downloadTicketPdf = async () => {
 
                 <div>
                   <h4 className="font-bold text-slate-900 text-sm mb-1">
-                    {L("2. The ₹20 Advance Settlement Model")}
+                    {L("2. The ₹20 ConfirmSeats Fee Model")}
                   </h4>
                   <p>
-                    {L("For online payments, every passenger pays a flat ₹20 advance at booking time to guarantee their seat. This ₹20 belongs entirely to the vehicle driver/operator and is subtracted from the total agreed fare. The remaining balance is paid directly to the operator or driver upon boarding. Cash at boarding bookings carry no online advance — the full fare is settled with the operator at boarding.")}
+                    {L("Every passenger pays a flat ₹20 per passenger ConfirmSeats platform fee online at booking time to guarantee their seat. This ₹20 goes to ConfirmSeats and is separate from the operator fare — it is not subtracted from the fare. The operator receives their full fare directly from the passenger upon boarding.")}
                   </p>
                 </div>
 
@@ -12794,7 +12322,7 @@ const downloadTicketPdf = async () => {
                     {L("3. Cancellation & Refund Policy")}
                   </h4>
                   <p>
-                    {L("Cancellations made more than 2 hours prior to scheduled origin departure are entitled to a refund of the ₹20 advance minus a ₹10 processing fee. In the rare event of operator cancellation or vehicle breakdown, the advance is refunded 100% in full.")}
+                    {L("Cancellations made more than 2 hours prior to scheduled origin departure are entitled to a refund of the ₹20 platform fee minus a ₹10 processing fee. In the rare event of operator cancellation or vehicle breakdown, the platform fee is refunded 100% in full by ConfirmSeats.")}
                   </p>
                 </div>
 
@@ -12803,7 +12331,7 @@ const downloadTicketPdf = async () => {
                     {L("4. Operator Trip Fee & Commercial Terms")}
                   </h4>
                   <p>
-                    {L("Publishing a trip costs a flat ₹49 per trip, including women-only trips; the return trip costs the same again. Published trips stay visible to passengers. Editing a trip is free and cancelling a trip does not refund the publish fee. Passenger booking stays completely zero-commission.")}
+                    {L("The operator receives their full fare from passengers at boarding; ConfirmSeats charges passengers a separate ₹20 per passenger platform fee online.")}
                   </p>
                 </div>
 

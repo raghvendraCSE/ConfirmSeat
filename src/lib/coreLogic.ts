@@ -3,58 +3,47 @@
 // Pure functions only (no Firebase) so unit tests run in plain Node.
 
 export const SEAT_LOCK_TTL_MS: number = 10 * 60 * 1000;
-// Per-trip publish fee (16 Dec 2026): flat ₹49 per trip, including women-only trips.
-export const TRIP_PUBLISH_FEE_RUPEES: number = 49;
+// Passenger platform fee (19 Dec 2026): every passenger pays a flat
+// ₹20 per seat to ConfirmSeats (admin UPI / Razorpay admin account),
+// ON TOP of the operator fare. The operator receives their full fare
+// at boarding; the ₹20 is never deducted from that fare. Operators
+// There is no per-trip publish fee or trial.
+export const PLATFORM_FEE_PER_PASSENGER_RUPEES: number = 20;
 
-export function tripPublishFeeRupees(): number {
-  return TRIP_PUBLISH_FEE_RUPEES;
+export function platformFeeRupees(passengerCount: number): number {
+  const count =
+    Number.isInteger(passengerCount) && passengerCount > 0
+      ? passengerCount
+      : 0;
+  return count * PLATFORM_FEE_PER_PASSENGER_RUPEES;
 }
 
-export function publishFeeRupees(tripCount: number): number {
-  const count = Number.isInteger(tripCount) && tripCount > 0 ? tripCount : 0;
-  return count * tripPublishFeeRupees();
+export interface BookingAmounts {
+  operatorFare: number;
+  platformFee: number;
+  totalPayable: number;
+  balanceDue: number;
 }
 
-// One 14-day free trial per approved operator (16 Dec 2026), then the
-// flat per-trip fee. Trial end is stored as a Firestore timestamp.
-export const FREE_TRIAL_DAYS: number = 14;
-export const FREE_TRIAL_DURATION_MS: number =
-  FREE_TRIAL_DAYS * 24 * 60 * 60 * 1000;
-
-export interface OperatorTrial {
-  trialEndsAt?: number | { toMillis?: () => number; seconds?: number } | null;
-}
-
-export function trialEndsAtMs(
-  record: OperatorTrial | null | undefined,
-): number | null {
-  const v = record?.trialEndsAt;
-  if (!v) return null;
-  if (typeof v === "number") return v;
-  if (typeof v.toMillis === "function") return v.toMillis();
-  if (typeof v.seconds === "number") return v.seconds * 1000;
-  return null;
-}
-
-export function isFreeTrialActive(
-  record: OperatorTrial | null | undefined,
-  now: number = Date.now(),
-): boolean {
-  const ends = trialEndsAtMs(record);
-  return ends !== null && ends > now;
-}
-
-export function freeTrialDaysLeft(
-  record: OperatorTrial | null | undefined,
-  now: number = Date.now(),
-): number {
-  const ends = trialEndsAtMs(record);
-  if (ends === null || ends <= now) return 0;
-  return Math.ceil((ends - now) / (24 * 60 * 60 * 1000));
-}
-
-export function computeTrialEndsAt(startMs: number): number {
-  return startMs + FREE_TRIAL_DURATION_MS;
+// operatorFare is the operator's full fare for the group (paid to the
+// operator at boarding = balanceDue); platformFee is paid online to
+// ConfirmSeats at booking time.
+export function bookingAmounts(
+  farePerPassenger: number,
+  passengerCount: number,
+): BookingAmounts {
+  const count =
+    Number.isInteger(passengerCount) && passengerCount > 0
+      ? passengerCount
+      : 0;
+  const operatorFare = farePerPassenger * count;
+  const platformFee = platformFeeRupees(count);
+  return {
+    operatorFare,
+    platformFee,
+    totalPayable: operatorFare + platformFee,
+    balanceDue: operatorFare,
+  };
 }
 
 export function seatClaimKeys(

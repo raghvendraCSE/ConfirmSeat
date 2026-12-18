@@ -4,7 +4,7 @@ import React, { useEffect } from "react";
   Legal pages for ConfirmSeats — original text written for this app.
   Structure follows the common travel-booking pattern (a short consent
   line in the login box linking to these three pages), but every word
-  below is written for ConfirmSeats's own rules: the Rs. 20 advance,
+  below is written for ConfirmSeats's own rules: the Rs. 20 ConfirmSeats fee,
   the 10-minute seat lock, the 2-hour cancellation rule and the
   operator model of this app. Nothing is copied from another site.
 */
@@ -83,7 +83,7 @@ export function TermsOfUse({ onNavigate }) {
       <Section title="4. Bookings are governed by the Terms of Service">
         <p>
           Every booking made through ConfirmSeats is also governed by our
-          Terms of Service, which cover fares, the booking advance,
+          Terms of Service, which cover fares, the booking fee,
           cancellation and refunds. By making a booking you accept those
           terms as well.
         </p>
@@ -199,7 +199,7 @@ export function Disclaimer() {
       <Section title="7. Limitation of liability">
         <p>
           ConfirmSeats&rsquo;s liability for any booking is limited to
-          the advance amount paid for that booking. ConfirmSeats is not
+          the platform fee amount paid for that booking. ConfirmSeats is not
           liable for losses caused by delays, cancellations, missed
           buses, or the operator&rsquo;s actions or omissions.
         </p>
@@ -220,9 +220,9 @@ export function TermsOfService() {
       <Section title="1. How booking works">
         <p>
           Search for a trip, choose your seats, and pay a flat &#8377;20
-          advance online to confirm the booking. The remaining fare
-          (balance) is paid directly to the operator or conductor when
-          you board. Once you proceed to select seats, your seats are
+          per passenger ConfirmSeats platform fee online to confirm the
+          booking. The operator&rsquo;s full fare is paid directly to
+          the operator or conductor when you board. Once you proceed to select seats, your seats are
           locked for 10 minutes. If you do not confirm the booking
           within those 10 minutes, the lock expires and the seats are
           released for other passengers.
@@ -238,12 +238,12 @@ export function TermsOfService() {
           booking is confirmed.
         </p>
       </Section>
-      <Section title="3. The Rs. 20 advance">
+      <Section title="3. The Rs. 20 ConfirmSeats fee">
         <p>
-          The &#8377;20 advance is paid online through the payment method
-          shown at checkout. It belongs to the vehicle operator and is
-          adjusted against your total fare — it is not an extra charge on
-          top of the fare. The balance is collected by the operator on
+          The &#8377;20 per passenger fee is paid online to ConfirmSeats
+          through the payment method shown at checkout. It is separate
+          from the operator fare and is not subtracted from it. The
+          operator&rsquo;s full fare is collected by the operator on
           boarding, and the operator is responsible for reporting that
           collection.
         </p>
@@ -251,16 +251,17 @@ export function TermsOfService() {
       <Section title="4. Cancellation by you">
         <p>
           If you cancel more than 2 hours before the scheduled departure
-          from your boarding point, your &#8377;20 advance is refunded
+          from your boarding point, your &#8377;20 platform fee is refunded
           minus a &#8377;10 processing fee. If you cancel within 2 hours
-          of departure, or you do not board the bus, the advance is not
-          refunded.
+          of departure, or you do not board the bus, the platform fee is
+          not refunded.
         </p>
       </Section>
       <Section title="5. Cancellation by the operator">
         <p>
           If the operator cancels the trip or the vehicle breaks down, your
-          &#8377;20 advance is refunded in full (100%). Refunds are made
+          &#8377;20 platform fee is refunded in full (100%) by
+          ConfirmSeats. Refunds are made
           to the original payment method within 7 working days.
         </p>
       </Section>
@@ -270,7 +271,7 @@ export function TermsOfService() {
           Operators must run the trip as published, keep their driving
           licence, vehicle permit, fitness certificate and insurance
           valid, and inform passengers of any delay or cancellation.
-          Operators collect the balance fare on boarding.
+          Operators collect their full fare on boarding.
         </p>
       </Section>
       <Section title="7. Passenger responsibilities">
@@ -294,18 +295,15 @@ export function TermsOfService() {
           ConfirmSeats is the booking facilitator. The operator is
           responsible for the journey, the vehicle and passenger safety
           during the trip. ConfirmSeats&rsquo;s liability for any booking
-          is limited to the advance amount paid for that booking.
+          is limited to the platform fee amount paid for that booking.
         </p>
       </Section>
-      <Section title="10. Operator trip fee">
+      <Section title="10. Operator trip publishing">
         <p>
-          Every approved operator receives one 14-day free trial for
-          publishing trips. After the trial, publishing a trip costs a
-          flat &#8377;49 per trip, including women-only trips, and the
-          return trip costs the same again.
-          Published trips stay visible to
-          passengers. Editing a trip is
-          free, and cancelling a trip does not refund the publish fee.
+          The operator receives
+          their full fare from passengers at boarding; ConfirmSeats
+          charges passengers a separate &#8377;20 per passenger
+          platform fee online.
         </p>
       </Section>
       <Section title="11. Governing law">
@@ -358,7 +356,7 @@ export function PrivacyPolicy() {
         <p>
           We share your booking details with the bus operator of your
           trip, so they can confirm your seat. We share payment details
-          only with the payment gateway that processes your advance.
+          only with the payment gateway that processes your platform fee.
           Your data is processed by our service providers (Firebase /
           Google and Cloudinary) to run the app. We do not sell or rent
           your personal data to anyone. We disclose data to legal

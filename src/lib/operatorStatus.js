@@ -1,20 +1,11 @@
 // ConfirmSeats — public operator status (operatorStatus/{operatorId}).
 //
-// Holds the fields passengers/admin need to read about an operator while
-// users/{uid} docs stay private: upiId (direct-payment VPA shown at
-// checkout), freePublish (admin free-publishing toggle) and the 14-day
-// free-trial stamps. The trial/freePublish writes live in App.jsx and
-// are fenced by firestore.rules; this file owns the live listener and
-// the operator's own UPI ID save.
+// Legacy public operator status docs. The passenger ₹20 platform
+// fee goes to the admin UPI, so nothing here is
+// written any more; the listener stays so old docs remain readable.
 
 import { db } from "./firebase.js";
-import {
-  collection,
-  doc,
-  onSnapshot,
-  serverTimestamp,
-  setDoc,
-} from "firebase/firestore";
+import { collection, onSnapshot } from "firebase/firestore";
 
 export const OPERATOR_STATUS_COLLECTION = "operatorStatus";
 
@@ -39,29 +30,4 @@ export function subscribeOperatorStatus(onData, onError) {
     if (onError) onError(error);
     return () => {};
   }
-}
-
-// UPI ID (VPA) for direct passenger payments. Stored on the public
-// operatorStatus doc because passengers must read it at checkout while
-// users/{uid} docs are private. Owner-only write, fenced by firestore.rules:
-// a valid VPA (one @, no spaces) or an empty string to clear it.
-export function isValidUpiId(value) {
-  const clean = String(value || "").trim();
-  return clean === "" || /^[^@\s]+@[^@\s]+$/.test(clean);
-}
-
-export async function saveOperatorUpiId(uid, upiId) {
-  const clean = String(upiId || "").trim();
-  if (!isValidUpiId(clean)) {
-    throw new Error("Enter a valid UPI ID (for example name@okhdfc).");
-  }
-  await setDoc(
-    doc(db, OPERATOR_STATUS_COLLECTION, uid),
-    {
-      operatorId: uid,
-      upiId: clean,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
 }

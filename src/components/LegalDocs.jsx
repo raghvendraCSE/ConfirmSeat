@@ -32,7 +32,7 @@ const DOCS = {
       ],
       [
         "Using the Service",
-        "You may search scheduled vehicles, reserve seats, pay the booking advance, track your trip, rate completed trips and contact support. You must board only at the authorised stop shown on your ticket. Boarding from the expressway carriageway, ramps or unauthorised kilometre stones is strictly prohibited. You must follow the operator's reasonable instructions during the journey.",
+        "You may search scheduled vehicles, reserve seats, pay the ₹20 per passenger ConfirmSeats fee, track your trip, rate completed trips and contact support. You must board only at the authorised stop shown on your ticket. Boarding from the expressway carriageway, ramps or unauthorised kilometre stones is strictly prohibited. You must follow the operator's reasonable instructions during the journey.",
       ],
       [
         "Fair use",
@@ -71,15 +71,15 @@ const DOCS = {
     sections: [
       [
         "The service",
-        "ConfirmSeats lets you search scheduled passenger vehicles, reserve seats, hold seats while you complete a booking, pay the advance online or at boarding, track your trip, and rate completed trips. Seat availability and trip details are published by the operator and shown to you before you book.",
+        "ConfirmSeats lets you search scheduled passenger vehicles, reserve seats, hold seats while you complete a booking, pay the ₹20 per passenger ConfirmSeats fee online, pay the operator full fare at boarding, track your trip, and rate completed trips. Seat availability and trip details are published by the operator and shown to you before you book.",
       ],
       [
-        "Fares and the ₹20 advance",
-        "The fare shown at booking is the total fare for your segment. Every online booking carries a flat ₹20 advance, payable online at booking time. Cash at boarding bookings carry no online advance. The ₹20 belongs entirely to the vehicle operator and is adjusted against your total fare — it is not a platform fee. The remaining balance is paid directly to the operator or conductor when you board.",
+        "Fares and the ₹20 ConfirmSeats fee",
+        "The fare shown at booking is the operator fare for your segment. Every booking carries a flat ₹20 per passenger ConfirmSeats platform fee, payable online at booking time. The ₹20 goes to ConfirmSeats and is separate from the operator fare — it is not subtracted from the fare. The operator full fare is paid directly to the operator or conductor when you board.",
       ],
       [
         "Payment methods",
-        "You can pay the advance online (Razorpay), pay the balance in cash at boarding, or pay by UPI where the operator has saved a UPI ID. Manual UPI bookings stay PENDING_VERIFICATION until the operator confirms or rejects the payment; a duplicate UTR for the same operator is not accepted. Always check the operator's UPI ID on your ticket before paying.",
+        "You pay the ₹20 per passenger ConfirmSeats fee online (Razorpay or UPI to the ConfirmSeats admin UPI ID) and the operator full fare in cash at boarding. Manual UPI bookings stay PENDING_VERIFICATION until the ConfirmSeats admin confirms or rejects the payment; a UTR can be used only once. Always check the ConfirmSeats UPI ID shown at checkout before paying.",
       ],
       [
         "Seat lock",
@@ -87,11 +87,11 @@ const DOCS = {
       ],
       [
         "Cancellation and refunds",
-        "If you cancel more than 2 hours before the scheduled departure from your boarding stop, your ₹20 advance is refunded minus a ₹10 processing fee. If you cancel within 2 hours of departure, or do not show up, the advance is non-refundable. If the operator cancels the trip or the vehicle breaks down, your advance is refunded 100%. Refunds go to your original payment method within 7 working days; bank processing time may vary.",
+        "If you cancel more than 2 hours before the scheduled departure from your boarding stop, your ₹20 platform fee is refunded minus a ₹10 processing fee. If you cancel within 2 hours of departure, or do not show up, the platform fee is non-refundable. If the operator cancels the trip or the vehicle breaks down, your platform fee is refunded 100% by ConfirmSeats. Refunds go to your original payment method within 7 working days; bank processing time may vary.",
       ],
       [
         "Operator terms",
-        "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Every approved operator receives one 14-day free trial for publishing trips; after the trial, publishing a trip costs a flat ₹49 per trip, including women-only trips, and the return trip costs the same again; published trips stay visible to passengers. Editing a trip is free; cancelling a trip does not refund the publish fee. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.",
+        "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.",
       ],
       [
         "Boarding rules",
@@ -99,7 +99,7 @@ const DOCS = {
       ],
       [
         "No-show and conduct",
-        "If you do not board, the advance is forfeited. Abusive behaviour towards operators, conductors or fellow passengers, or repeated no-shows, may lead to suspension of your account.",
+        "If you do not board, the ₹20 platform fee is forfeited. Abusive behaviour towards operators, conductors or fellow passengers, or repeated no-shows, may lead to suspension of your account.",
       ],
       [
         "Ratings",
@@ -107,7 +107,7 @@ const DOCS = {
       ],
       [
         "Trip changes by the operator",
-        "An operator may change or cancel a trip. If your trip is cancelled by the operator, you will be notified in the app and your advance will be refunded in full as per the cancellation section above.",
+        "An operator may change or cancel a trip. If your trip is cancelled by the operator, you will be notified in the app and your ₹20 platform fee will be refunded in full by ConfirmSeats as per the cancellation section above.",
       ],
       [
         "Our role",
@@ -122,7 +122,7 @@ const DOCS = {
     sections: [
       [
         "What we collect",
-        "When you create an account and book, we collect your name, phone number, email address and password (stored hashed, never in plain text), your bookings and trips, ratings and support messages. Operators additionally provide identity and licence details, an Aadhaar number (only the last 4 digits of the Aadhaar number are stored, and it is checked by the admin during operator approval), vehicle RC, permit, fitness and insurance details, and a UPI ID where applicable. When you use Track Bus we use your trip details and approximate device information to show the trip status.",
+        "When you create an account and book, we collect your name, phone number, email address and password (stored hashed, never in plain text), your bookings and trips, ratings and support messages. Operators additionally provide identity and licence details, an Aadhaar number (only the last 4 digits of the Aadhaar number are stored, and it is checked by the admin during operator approval), vehicle RC, permit, fitness and insurance details,  When you use Track Bus we use your trip details and approximate device information to show the trip status.",
       ],
       [
         "How we use it",
