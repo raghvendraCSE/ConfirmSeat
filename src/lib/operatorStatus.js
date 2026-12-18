@@ -1,7 +1,7 @@
 // ConfirmSeats — public operator status (operatorStatus/{operatorId}).
 //
-// Legacy public operator status docs. Trip publishing is free and the
-// passenger ₹20 platform fee goes to the admin UPI, so nothing here is
+// Legacy public operator status docs. The passenger ₹20 platform
+// fee goes to the admin UPI, so nothing here is
 // written any more; the listener stays so old docs remain readable.
 
 import { db } from "./firebase.js";

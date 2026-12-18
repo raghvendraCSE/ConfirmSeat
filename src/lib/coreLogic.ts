@@ -7,7 +7,7 @@ export const SEAT_LOCK_TTL_MS: number = 10 * 60 * 1000;
 // ₹20 per seat to ConfirmSeats (admin UPI / Razorpay admin account),
 // ON TOP of the operator fare. The operator receives their full fare
 // at boarding; the ₹20 is never deducted from that fare. Operators
-// publish trips free — there is no per-trip publish fee or trial.
+// There is no per-trip publish fee or trial.
 export const PLATFORM_FEE_PER_PASSENGER_RUPEES: number = 20;
 
 export function platformFeeRupees(passengerCount: number): number {

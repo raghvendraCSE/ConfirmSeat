@@ -349,7 +349,7 @@ describe("bookings (verified passenger)", () => {
     }));
   });
 
-  it("no new tripPayments records (publishing is free)", async () => {
+  it("no new tripPayments records", async () => {
     const db = testEnv.authenticatedContext(OPERATOR.sub, OPERATOR).firestore();
     await assertFails(setDoc(doc(db, "tripPayments", "pay_x_TRIP1"), {
       tripId: "TRIP1", operatorId: "op1", amount: 49, paymentId: "pay_x",

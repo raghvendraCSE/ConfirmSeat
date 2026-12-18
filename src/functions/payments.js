@@ -33,7 +33,7 @@ const SECRETS = [KEY_ID, KEY_SECRET];
 
 // ₹20 per passenger ConfirmSeats platform fee, paid to the admin
 // Razorpay account on top of the operator fare (19 Dec 2026). Trip
-// publishing is free — there is no operator activation/publish fee.
+// There is no operator activation/publish fee.
 const PLATFORM_FEE_PER_SEAT = 20; // rupees
 
 // Keep identical to AUTHORIZED_STOPS in src/data/seedData.js.

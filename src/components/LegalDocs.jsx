@@ -91,7 +91,7 @@ const DOCS = {
       ],
       [
         "Operator terms",
-        "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Publishing a trip is completely free for approved operators, including return and women-only trips. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.",
+        "Operators publish trips only after identity, licence, vehicle RC, permit, fitness and insurance verification. Operators must keep their documents valid, publish accurate timings and fares, and honour confirmed bookings. False details lead to rejection or removal.",
       ],
       [
         "Boarding rules",

@@ -5,7 +5,7 @@
 ## Key facts
 
 - Cities covered (8, both directions, return trips available): Lucknow, Ayodhya, Azamgarh, Gorakhpur, Mau, Varanasi, Ghazipur, Ballia. Only these 8 cities are bookable; other district names in search help users find their nearest city.
-- ConfirmSeats fee: ₹20 per passenger paid online to ConfirmSeats confirms a seat; the operator receives their full fare at boarding. Operators publish trips free.
+- ConfirmSeats fee: ₹20 per passenger paid online to ConfirmSeats confirms a seat; the operator receives their full fare at boarding.
 - Vehicles: private cars, taxis, cabs and buses from verified operators; single-seat and whole-car booking where offered.
 - Live GPS: booked passengers can track the car, taxi, cab or bus when the operator starts live sharing.
 - Cancellation/refund: cancelling more than 2 hours before departure refunds the ₹20 platform fee minus a ₹10 processing fee; cancelling within 2 hours or not showing up makes the platform fee non-refundable; if the operator cancels or the vehicle breaks down, the platform fee is refunded 100% by ConfirmSeats. Refunds go to the original payment method within 7 working days.

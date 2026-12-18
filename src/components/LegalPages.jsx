@@ -300,8 +300,7 @@ export function TermsOfService() {
       </Section>
       <Section title="10. Operator trip publishing">
         <p>
-          Publishing a trip is completely free for approved operators,
-          including return and women-only trips. The operator receives
+          The operator receives
           their full fare from passengers at boarding; ConfirmSeats
           charges passengers a separate &#8377;20 per passenger
           platform fee online.

@@ -888,9 +888,8 @@ function App() {
   const [resultAcOnly, setResultAcOnly] = useState(false);
   const [resultWomenOnly, setResultWomenOnly] = useState(false);
   const [resultTimeOfDay, setResultTimeOfDay] = useState("ALL");
-  // Trip publishing is free for approved operators (19 Dec 2026).
-  // A paid-but-not-yet-published attempt is remembered so a retry after a
-  // failed trip write never charges the operator twice for the same trip.
+  // Payment model (19 Dec 2026): passengers pay the Rs20 ConfirmSeats
+  // fee online; the operator receives their full fare at boarding.
   // Past Trips list: show 2 at first, expand with Show more.
   const [showAllPastTrips, setShowAllPastTrips] = useState(false);
   // Real-time seat locks from Firestore (local locks stay as fallback).
@@ -8870,8 +8869,8 @@ const downloadTicketPdf = async () => {
 
                     // Build every trip this publish creates FIRST
                     // (outward, plus return unless unticked/duplicate).
-                    // Publishing is completely free for approved
-                    // operators — no per-trip fee, no trial.
+                    // Approved operators publish directly — no
+                    // per-trip fee, no trial.
                     const tripsToPublish = [newTrip];
                     if (tripForm.alsoReturnTrip !== false) {
                       const toMinutes = (t) => {
@@ -8909,7 +8908,7 @@ const downloadTicketPdf = async () => {
                     }
                     const returnPublished = tripsToPublish.length > 1;
 
-                    // Free publishing: write the trip(s) in one batch.
+                    // Write the trip(s) in one batch.
                     const batch = writeBatch(db);
                     tripsToPublish.forEach((trip) => {
                       batch.set(doc(db, "trips", trip.id), trip);
@@ -8960,7 +8959,7 @@ const downloadTicketPdf = async () => {
                           {L("Publish a schedule for customers. Only admin-approved vehicles can be listed.")}
                         </p>
                         <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mt-2">
-                          {L("Trip publishing is free for approved operators. Passengers pay a ₹20 per passenger ConfirmSeats fee online; you receive your full fare at boarding.")}
+                          {L("Passengers pay a ₹20 per passenger ConfirmSeats fee online; you receive your full fare at boarding.")}
                         </p>
                       </div>
                       <button
@@ -9225,7 +9224,7 @@ const downloadTicketPdf = async () => {
                             checked={tripForm.alsoReturnTrip !== false}
                             onChange={(e) => setTripForm((p) => ({ ...p, alsoReturnTrip: e.target.checked }))}
                           />
-                          {L("Also publish return trip (free)")}
+                          {L("Also publish return trip")}
                         </label>
                         <div className="sm:col-span-2 lg:col-span-3">
                           <button
@@ -9234,7 +9233,7 @@ const downloadTicketPdf = async () => {
                             className="bg-brand-teal hover:bg-brand-tealDark disabled:opacity-60 text-white font-bold rounded-xl px-5 py-3"
                           >
                             <i className="fa-solid fa-plus mr-2"></i>
-                            {L("Publish Trip (Free)")}
+                            {L("Publish Trip")}
                           </button>
                         </div>
                       </form>
@@ -9477,7 +9476,7 @@ const downloadTicketPdf = async () => {
                                             <button type="button" className="col-span-2 sm:col-span-1 text-xs font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-2 text-center sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-0 sm:text-left hover:underline" onClick={async () => {
                                               const reason = window.prompt(L("Reason for cancelling this trip (passengers will see it)"));
                                               if (!reason) return;
-                                              if (!window.confirm(L("Cancel this trip? Booked passengers will be refunded. The publish fee is not refunded."))) return;
+                                              if (!window.confirm(L("Cancel this trip? Booked passengers will be refunded."))) return;
                                               try { await updateDoc(doc(db, "trips", trip.id), { status: "CANCELLED", cancelledAt: serverTimestamp(), cancelReason: reason }); showToast(L("Trip cancelled."), "success"); }
                                               catch { showToast(L("Could not cancel trip."), "error"); }
                                             }}>{L("Cancel trip")}</button>
@@ -10376,10 +10375,6 @@ const downloadTicketPdf = async () => {
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
                             <div className="text-sm font-extrabold text-brand-navy mb-1">{L("Seat occupancy")}</div>
                             {seatsBooked} / {seatsTotal} {L("seats booked")}{seatsTotal ? " (" + Math.round((seatsBooked / seatsTotal) * 100) + "%)" : ""}
-                          </div>
-                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
-                            <div className="text-sm font-extrabold text-brand-navy mb-1">{L("Free trip publishing")}</div>
-                            {L("No publish fee. You receive your full fare at boarding.")}
                           </div>
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
                             <div className="text-sm font-extrabold text-brand-navy">{L("Refunds")}</div>
@@ -11343,13 +11338,13 @@ const downloadTicketPdf = async () => {
                 })()}
               </div>
 
-              {/* Approved operators — publishing is free; admin can suspend */}
+              {/* Approved operators — admin can suspend */}
               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <h3 className="text-lg font-extrabold text-brand-navy">
                   {L("Approved operators")}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1 mb-4">
-                  {L("Approved operators publish trips free. Suspend an operator to stop publishing and hide their scheduled trips.")}
+                  {L("Suspend an operator to stop publishing and hide their scheduled trips.")}
                 </p>
                 {(() => {
                   const approved = firestoreOperatorRequests.filter(
@@ -11378,7 +11373,6 @@ const downloadTicketPdf = async () => {
                           >
                             <div>
                               <div className="font-bold text-sm text-slate-800">{name}</div>
-                              <div className="text-xs text-slate-500">{L("Free trip publishing")}</div>
                             </div>
                             <button
                               type="button"
@@ -11840,7 +11834,7 @@ const downloadTicketPdf = async () => {
 
               <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
                 <h3 className="text-lg font-extrabold text-brand-navy">{L("ConfirmSeats UPI ID (manual payments)")}</h3>
-                <p className="text-xs text-slate-500">{L("Passengers pay the ₹20 per passenger ConfirmSeats fee to this UPI ID and submit a UTR; you verify and approve below. Operators publish free and receive their full fare at boarding.")}</p>
+                <p className="text-xs text-slate-500">{L("Passengers pay the ₹20 per passenger ConfirmSeats fee to this UPI ID and submit a UTR; you verify and approve below. Operators receive their full fare at boarding.")}</p>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input value={adminUpiInput} onChange={(e) => setAdminUpiInput(e.target.value)} placeholder="name@okhdfc" className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
                   <button type="button" className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white" onClick={async () => {
@@ -12337,7 +12331,7 @@ const downloadTicketPdf = async () => {
                     {L("4. Operator Trip Fee & Commercial Terms")}
                   </h4>
                   <p>
-                    {L("Publishing a trip is completely free for approved operators, including return and women-only trips. The operator receives their full fare from passengers at boarding; ConfirmSeats charges passengers a separate ₹20 per passenger platform fee online.")}
+                    {L("The operator receives their full fare from passengers at boarding; ConfirmSeats charges passengers a separate ₹20 per passenger platform fee online.")}
                   </p>
                 </div>
 
