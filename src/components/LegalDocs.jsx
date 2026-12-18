@@ -60,7 +60,7 @@ const DOCS = {
       ],
       [
         "Contact",
-        "Questions about these terms can be raised through Help & Support inside the app.",
+        "Questions about these terms can be raised through Help & Support inside the app or by email at support@confirmseats.in.",
       ],
     ],
   },
@@ -158,7 +158,7 @@ const DOCS = {
       ],
       [
         "Changes and contact",
-        "This policy may be updated from time to time; the updated policy applies from the date it is published in the app. Questions about your privacy can be raised through Help & Support inside the app.",
+        "This policy may be updated from time to time; the updated policy applies from the date it is published in the app. Questions about your privacy can be raised through Help & Support inside the app or by email at support@confirmseats.in.",
       ],
     ],
   },
