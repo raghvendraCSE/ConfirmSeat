@@ -8609,21 +8609,6 @@ const downloadTicketPdf = async () => {
             ========================================================================== */}
         {currentUser?.role === "OPERATOR" && currentView === "OPERATOR_DASH" && (
             <div className="space-y-6">
-              {/* Free publishing for approved operators */}
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-sm flex items-start gap-3">
-                <div className="w-11 h-11 shrink-0 rounded-xl flex items-center justify-center text-white bg-emerald-600 shadow-md shadow-emerald-500/30">
-                  <i className="fa-solid fa-ticket text-lg"></i>
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-brand-navy text-base">
-                    {L("Free trip publishing")}
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
-                    {L("Approved operators publish trips free. Each passenger pays a ₹20 ConfirmSeats fee online, and you receive your full fare at boarding.")}
-                  </p>
-                </div>
-              </div>
-
               {/* Operator Stats Cards */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
