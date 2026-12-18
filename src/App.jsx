@@ -8333,57 +8333,81 @@ const downloadTicketPdf = async () => {
                               )}
                               <button type="button" className="font-bold border border-slate-300 px-2.5 py-1 rounded-full" onClick={() => { setSearchQuery((q) => ({ ...q, fromStopId: bkg.originId, toStopId: bkg.destinationId })); setCurrentView("HOME"); }}>{L("Book again")}</button>
                               <button type="button" className="font-bold border border-slate-300 px-2.5 py-1 rounded-full" onClick={async () => {
-                                const c = document.createElement("canvas"); c.width = 840; c.height = 1260;
+                                const c = document.createElement("canvas"); c.width = 1000; c.height = 1420;
                                 const x = c.getContext("2d");
-                                // Ticket PNG (19 Dec 2026 overlap fix): every line is
-                                // measured and shrunk to fit its box — long status,
-                                // passenger names, seat lists and booking ids used
-                                // to run past the card edge and overlap each other.
-                                const fit = (text, maxW, size, weight = 400) => { let s = size; x.font = `${weight} ${s}px system-ui`; while (x.measureText(text).width > maxW && s > 16) { s -= 2; x.font = `${weight} ${s}px system-ui`; } return text; };
+                                // Ticket PNG in the same format as the PDF/screen
+                                // ticket (19 Dec 2026, Raghavendra: "jaise is pdf
+                                // me ticket format hai waise kar do"): navy
+                                // ConfirmSeats header, green confirmed banner,
+                                // operator left + big QR right, route box,
+                                // amber fare box. Every line is measured and
+                                // shrunk/clipped to fit its box.
+                                const fit = (text, maxW, size, weight = 400) => { let s = size; x.font = `${weight} ${s}px system-ui`; while (x.measureText(text).width > maxW && s > 15) { s -= 2; x.font = `${weight} ${s}px system-ui`; } return text; };
                                 const clip = (text, maxW, size, weight = 400) => { fit(text, maxW, size, weight); if (x.measureText(text).width <= maxW) return text; let t = text; while (t.length > 1 && x.measureText(t + "…").width > maxW) t = t.slice(0, -1); return t + "…"; };
-                                const grad = x.createLinearGradient(0, 0, 840, 1260); grad.addColorStop(0, "#0F172A"); grad.addColorStop(1, "#123a6d");
-                                x.fillStyle = grad; x.fillRect(0, 0, 840, 1260);
-                                const statusLabel = bkg.status === "PENDING_VERIFICATION" ? "Payment pending" : bkg.status === "TRIP_CANCELLED" ? "Trip cancelled" : String(bkg.status || "");
-                                x.font = "800 24px system-ui"; const pillW = Math.min(330, x.measureText(statusLabel).width + 44);
-                                x.fillStyle = "#fff"; x.fillText(clip("ConfirmSeats", 792 - pillW - 64, 52, 900), 48, 84);
-                                x.globalAlpha = 0.85; x.fillText(clip("Your Journey. Your Seat. Confirmed.", 700, 24), 48, 122); x.globalAlpha = 1;
-                                x.fillStyle = "#F59E0B"; x.beginPath(); x.roundRect(792 - pillW, 44, pillW, 48, 24); x.fill();
-                                x.fillStyle = "#111"; x.textAlign = "center"; x.fillText(clip(statusLabel, pillW - 24, 24, 800), 792 - pillW / 2, 77); x.textAlign = "left";
-                                x.fillStyle = "#065f46"; x.beginPath(); x.roundRect(36, 150, 768, 56, 16); x.fill();
-                                x.fillStyle = "#fff"; x.fillText(clip((trip?.delayMinutes ? "Delayed by " + trip.delayMinutes + " min" : "On time") + " · Live status: app dekhein", 720, 26, 700), 60, 187);
-                                x.fillStyle = "#fff"; x.beginPath(); x.roundRect(36, 230, 768, 900, 28); x.fill();
-                                x.fillStyle = "#0F172A"; x.fillText(clip(bkg.originId || "", 280, 72, 900), 70, 340);
-                                x.textAlign = "right"; x.fillText(clip(bkg.destinationId || "", 280, 72, 900), 770, 340);
-                                x.textAlign = "center"; x.fillStyle = "#008CFF"; x.font = "800 48px system-ui"; x.fillText("→", 420, 338); x.textAlign = "left";
-                                x.fillStyle = "#64748b"; x.fillText(clip(orig?.name || "", 310, 28), 70, 382);
-                                x.textAlign = "right"; x.fillText(clip(dest?.name || "", 310, 28), 770, 382); x.textAlign = "left";
-                                x.fillStyle = "#008CFF"; x.fillText(clip(trip?.departureTime || "", 310, 34, 800), 70, 428);
-                                x.textAlign = "right"; x.fillText(clip(trip?.estimatedArrivalTime || "", 310, 34, 800), 770, 428); x.textAlign = "left";
-                                x.fillStyle = "#0F172A";
-                                x.fillText(clip("Passenger: " + (bkg.passengerName || ""), 700, 28, 700), 70, 492);
-                                x.fillText(clip("Date: " + (trip?.date || ""), 700, 28), 70, 540);
-                                x.fillText(clip("Seat: " + (bkg.seats || []).join(", "), 700, 28), 70, 588);
-                                x.fillText(clip("Bus No.: " + (vehicle?.registrationNumber || vehicle?.regNo || ""), 700, 28), 70, 636);
+                                const rr = (a, b, w, h, r) => { x.beginPath(); x.roundRect(a, b, w, h, r); };
+                                const pending = bkg.status === "PENDING_VERIFICATION";
+                                x.fillStyle = "#F1F5F9"; x.fillRect(0, 0, 1000, 1420);
+                                x.fillStyle = "#fff"; rr(24, 24, 952, 1372, 36); x.fill();
+                                x.strokeStyle = "#E2E8F0"; x.lineWidth = 2; x.stroke();
+                                // Navy header
+                                x.save(); rr(24, 24, 952, 1372, 36); x.clip();
+                                x.fillStyle = "#0B1F3A"; x.fillRect(24, 24, 952, 76);
+                                x.fillStyle = "#fff"; x.textAlign = "center";
+                                x.fillText(clip("ConfirmSeats", 900, 36, 900), 500, 74);
+                                // Green / amber banner
+                                x.fillStyle = pending ? "#F59E0B" : "#059669"; x.fillRect(24, 100, 952, 238);
+                                x.fillStyle = "#fff"; x.beginPath(); x.arc(500, 168, 38, 0, Math.PI * 2); x.fill();
+                                x.strokeStyle = pending ? "#D97706" : "#059669"; x.lineWidth = 8; x.lineCap = "round"; x.lineJoin = "round";
+                                x.beginPath(); x.moveTo(482, 168); x.lineTo(495, 182); x.lineTo(520, 152); x.stroke();
+                                x.fillStyle = "#fff";
+                                x.fillText(clip(pending ? "Payment sent — waiting for confirmation" : "Your Seat is Confirmed!", 900, 46, 900), 500, 262);
+                                x.globalAlpha = 0.9;
+                                x.fillText(clip("Booking Reference: " + String(bkg.id || ""), 900, 27), 500, 306);
+                                x.globalAlpha = 1; x.textAlign = "left";
+                                // Operator left, QR right
+                                x.fillStyle = "#F0FDFA"; rr(64, 560, 480, 44, 8); x.fill();
+                                x.strokeStyle = "#99F6E4"; x.lineWidth = 2; x.stroke();
+                                x.fillStyle = "#0D9488"; x.textAlign = "center";
+                                x.fillText(clip("AUTHORIZED EXPRESSWAY MANIFEST ENTRY", 460, 21, 800), 304, 589);
+                                x.textAlign = "left"; x.fillStyle = "#0B1F3A";
+                                x.fillText(clip(trip?.operatorName || "ConfirmSeats", 470, 42, 900), 64, 656);
+                                x.fillStyle = "#64748B";
+                                x.fillText(clip("Vehicle Reg: " + (vehicle?.registrationNumber || vehicle?.regNo || trip?.regNo || ""), 470, 26), 64, 700);
+                                x.fillStyle = "#fff"; rr(600, 386, 336, 380, 24); x.fill();
+                                x.strokeStyle = "#E2E8F0"; x.stroke();
+                                try { const QR = (await import("qrcode")).default; const qr = await QR.toDataURL(ticketQrPayload(bkg, trip?.date), { width: 300, margin: 1, color: { dark: "#0F172A", light: "#FFFFFF" } }); const img = new Image(); await new Promise((res) => { img.onload = res; img.src = qr; }); x.drawImage(img, 618, 404, 300, 300); } catch { /* QR optional */ }
+                                x.fillStyle = "#94A3B8"; x.textAlign = "center";
+                                x.fillText(clip("Conductor Scan", 320, 24), 768, 742);
+                                x.textAlign = "left";
+                                x.strokeStyle = "#E2E8F0"; x.beginPath(); x.moveTo(64, 812); x.lineTo(936, 812); x.stroke();
+                                // Route box
+                                x.fillStyle = "#F8FAFC"; rr(64, 844, 872, 300, 20); x.fill();
+                                x.strokeStyle = "#E2E8F0"; x.stroke();
+                                const field = (label, value, fx, fy, color = "#1E293B", size = 31, weight = 800) => { x.fillStyle = "#94A3B8"; x.fillText(clip(label, 400, 24, 600), fx, fy); x.fillStyle = color; x.fillText(clip(value, 400, size, weight), fx, fy + 42); };
+                                field("From:", orig?.name || bkg.originId || "", 96, 896);
+                                field("To:", dest?.name || bkg.destinationId || "", 520, 896);
+                                field("Passenger Name:", bkg.passengerName || "", 96, 986, "#1E293B", 28);
+                                field("Confirmed Seat Numbers:", (bkg.seats || []).join(", "), 520, 986, "#0D9488", 34, 900);
+                                x.fillStyle = "#475569";
+                                x.fillText(clip("Boarding: " + (bkgBoardingPoint || "") + "  ·  Drop: " + (bkgDropPoint || ""), 810, 26, 600), 96, 1062);
+                                x.fillStyle = "#94A3B8"; x.fillText(clip("Date & Time:", 400, 24, 600), 96, 1100);
+                                x.fillStyle = "#1E293B";
+                                x.fillText(clip((trip?.date || "") + " • " + (trip?.departureTime || "") + " → " + (trip?.estimatedArrivalTime || ""), 810, 29, 800), 96, 1136);
+                                // Fare box
                                 const fee = Number(bkg.platformFee ?? bkg.advancePaid) || 0;
                                 const operatorFare = Number(bkg.operatorFare ?? bkg.totalFare) || 0;
                                 const totalPayable = Number(bkg.totalPayable) || operatorFare + fee;
                                 const payAtBoarding = Number(bkg.balanceDue ?? operatorFare) || 0;
-                                x.fillStyle = "#FFFBEB"; x.beginPath(); x.roundRect(60, 664, 720, 196, 18); x.fill();
-                                x.strokeStyle = "#FDE68A"; x.lineWidth = 2; x.stroke();
-                                const fareRow = (label, value, y, color, weight = 400, size = 27) => { x.fillStyle = color; x.fillText(clip(label, 500, size, weight), 84, y); x.textAlign = "right"; x.fillText(clip(value, 190, size, 800), 756, y); x.textAlign = "left"; };
-                                fareRow("Operator fare", "₹" + operatorFare, 708, "#0F172A");
-                                fareRow("ConfirmSeats fee (₹20 × " + ((bkg.seats || []).length || 1) + ")", "₹" + fee, 750, "#059669");
-                                fareRow("Total", "₹" + totalPayable, 792, "#0F172A", 800);
-                                fareRow("Pay at boarding", "₹" + payAtBoarding, 838, "#008CFF", 800, 30);
-                                // Same payload as the screen QR (19 Dec 2026):
-                                // plain booking-id QRs could not be read by
-                                // the operator boarding scanner.
-                                try { const QR = (await import("qrcode")).default; const qr = await QR.toDataURL(ticketQrPayload(bkg, trip?.date), { width: 220, margin: 1 }); const img = new Image(); await new Promise((res) => { img.onload = res; img.src = qr; }); x.drawImage(img, 70, 892, 180, 180); } catch { /* QR optional */ }
-                                x.fillStyle = "#64748b"; x.fillText(clip("Booking ID", 490, 24, 700), 280, 922);
-                                x.fillStyle = "#0F172A"; x.fillText(clip(String(bkg.id || ""), 490, 28, 800), 280, 960);
-                                x.fillStyle = "#64748b"; x.fillText(clip("Show this QR to the conductor", 490, 25), 280, 1006); x.fillText(clip("at boarding.", 490, 25), 280, 1042);
-                                x.fillStyle = "#0F172A"; x.fillText(clip("Boarding: " + (bkgBoardingPoint || "") + " · Drop: " + (bkgDropPoint || ""), 490, 24, 700), 280, 1086);
-                                x.fillStyle = "#fff"; x.textAlign = "center"; x.fillText(clip("Reach 15 minutes early · Carry a valid ID", 740, 24), 420, 1196); x.textAlign = "left";
+                                x.fillStyle = "#FFFBEB"; rr(64, 1168, 872, 204, 20); x.fill();
+                                x.strokeStyle = "#FDE68A"; x.stroke();
+                                const fareRow = (label, value, y, color = "#92400E", weight = 600, size = 27) => { x.fillStyle = "#92400E"; x.fillText(clip(label, 640, size, weight), 96, y); x.fillStyle = color; x.textAlign = "right"; x.fillText(clip(value, 170, size, 800), 904, y); x.textAlign = "left"; };
+                                fareRow("Operator Fare:", "₹" + operatorFare, 1214);
+                                fareRow((bkg.paymentMode === "UPI_MANUAL" ? "ConfirmSeats fee paid via UPI (awaiting confirmation):" : "ConfirmSeats Fee Paid Online:") + " (₹20 × " + ((bkg.seats || []).length || 1) + ")", "₹" + fee, 1254, "#059669");
+                                fareRow("Total:", "₹" + totalPayable, 1294);
+                                x.strokeStyle = "#FDE68A"; x.beginPath(); x.moveTo(96, 1310); x.lineTo(904, 1310); x.stroke();
+                                fareRow("Operator Full Fare Due on Boarding:", "₹" + payAtBoarding, 1342, "#92400E", 900, 29);
+                                if (bkg.utr) { x.fillStyle = "#92400E"; x.fillText(clip("UTR: " + bkg.utr, 810, 24), 96, 1374); }
+                                x.restore();
 const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = bkg.id + "-ticket.png"; a.click();
                               }}>{L("Download ticket")}</button>
                               {trip?.status === "COMPLETED" && bkg.status === "CONFIRMED" && !rated && (
