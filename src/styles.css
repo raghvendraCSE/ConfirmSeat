@@ -270,3 +270,16 @@
 .dark .cs-switch-btn.is-active,
 .dark .cs-switch-btn.is-active-admin,
 .dark .cs-switch-btn.is-active-operator { color: #fff; }
+
+/* Downloaded/printed ticket stays light in dark mode (19 Dec 2026):
+   the PDF is captured from this card, and dark overrides turned the
+   amber fare box text pale-yellow on pale-amber. */
+.dark #print-ticket { background-color: #ffffff !important; }
+.dark #print-ticket .bg-slate-50 { background-color: #f8fafc !important; }
+.dark #print-ticket .bg-teal-50 { background-color: #eaf4ff !important; }
+.dark #print-ticket .text-slate-800 { color: #1e293b !important; }
+.dark #print-ticket .text-slate-500, .dark #print-ticket .text-slate-400 { color: #64748b !important; }
+.dark #print-ticket .text-brand-navy { color: #0f172a !important; }
+.dark #print-ticket .text-amber-800, .dark #print-ticket .text-amber-900 { color: #92400e !important; }
+.dark #print-ticket .text-emerald-700 { color: #047857 !important; }
+.dark #print-ticket .border-slate-200 { border-color: #e2e8f0 !important; }
