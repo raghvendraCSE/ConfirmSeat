@@ -337,23 +337,23 @@ test("manifest empty state: everyone-checked-in only when true", () => {
   );
 });
 
-test("operator Hindi labels and private-car-first wording are present", () => {
+test("operator Hindi labels and commercial-car-first wording are present", () => {
   assert.equal(HI_TEXT["Collection"], "कलेक्शन");
   assert.equal(HI_TEXT["Add Vehicle"], "वाहन जोड़ें");
   assert.ok(STRINGS.hi["seats.advance"].includes("ConfirmSeats"));
   assert.equal(STRINGS.en["track.title"], "Track Your Bus or Car — Live");
-  assert.equal(STRINGS.en["hero.titleB"], "Private Cars, Taxis & Buses");
-  assert.equal(STRINGS.hi["hero.titleA"], "प्राइवेट कार, टैक्सी व बस में");
+  assert.equal(STRINGS.en["hero.titleB"], "Commercial Cars, Taxis & Buses");
+  assert.equal(STRINGS.hi["hero.titleA"], "कमर्शियल कार, टैक्सी व बस में");
   assert.ok(STRINGS.hi["checkout.modeUpi"].includes("ConfirmSeats"));
   const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
-  assert.ok(app.includes("Lucknow to Ghazipur Private Car, Taxi & Bus Booking"));
-  assert.ok(app.includes("Purvanchal Expressway private cars, taxis & buses"));
+  assert.ok(app.includes("Lucknow to Ghazipur Commercial Car, Taxi & Bus Booking"));
+  assert.ok(app.includes("Purvanchal Expressway commercial cars, taxis & buses"));
   assert.ok(!app.includes("Lucknow to Ghazipur Bus Booking"));
   assert.ok(!app.includes("buses & vans"));
   const manifest = readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8");
-  assert.ok(manifest.includes("private car, taxi & bus booking"));
+  assert.ok(manifest.includes("commercial car, taxi & bus booking"));
   const index = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.ok(index.includes("Lucknow to Ghazipur Private Car, Taxi &amp; Bus Booking"));
+  assert.ok(index.includes("Lucknow to Ghazipur Commercial Car, Taxi &amp; Bus Booking"));
   assert.ok(!manifest.includes("bus booking. Search buses,"));
 });
 
