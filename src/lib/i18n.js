@@ -26,7 +26,7 @@ export const STRINGS = {
     "nav.policy": "Policy",
     "hero.badge": "Lucknow ↔ Ghazipur • Purvanchal Expressway",
     "hero.titleA": "Book Confirmed Seats on",
-    "hero.titleB": "Private Cars, Taxis & Buses",
+    "hero.titleB": "Commercial Cars, Taxis & Buses",
     "hero.titleC": "",
     "hero.sub":
       "Comfortable travel across 8 cities with verified operators — lock your seat with a ₹20 per passenger ConfirmSeats fee.",
@@ -335,7 +335,7 @@ export const STRINGS = {
     "nav.portal": "पोर्टल",
     "nav.policy": "नीति",
     "hero.badge": "लखनऊ ↔ गाजीपुर • पूर्वांचल एक्सप्रेसवे",
-    "hero.titleA": "प्राइवेट कार, टैक्सी व बस में",
+    "hero.titleA": "कमर्शियल कार, टैक्सी व बस में",
     "hero.titleB": "पक्की सीट",
     "hero.titleC": "बुक करें",
     "hero.sub":
